@@ -37,7 +37,25 @@ impl<'a> Generator<'a> {
             return id;
         }
         self.imports_environment = true;
-        let import_params: Vec<_> = params
+        let (import_params, results) = self.environment_signature(&params, &return_);
+        let import = self.host_import(module, name, &import_params, &results);
+        let index = if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string())
+        {
+            self.code_environment_call(&global_name, import, &params, &return_)
+        } else {
+            import
+        };
+        self.add_function_to_globals(global_name, index)
+    }
+
+    /// The wasm types of the params and of the results of a function of the
+    /// environment with the Gleam types `params` and `return_`.
+    pub(super) fn environment_signature(
+        &mut self,
+        params: &[Arc<Type>],
+        return_: &Arc<Type>,
+    ) -> (Vec<ValType>, Vec<ValType>) {
+        let params = params
             .iter()
             .flat_map(|param| {
                 if param.is_string() {
@@ -50,16 +68,9 @@ impl<'a> Generator<'a> {
         let results = if return_.is_nil() {
             vec![]
         } else {
-            vec![self.val_type(&return_)]
+            vec![self.val_type(return_)]
         };
-        let import = self.host_import(module, name, &import_params, &results);
-        let index = if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string())
-        {
-            self.code_environment_call(&global_name, import, &params, &return_)
-        } else {
-            import
-        };
-        self.add_function_to_globals(global_name, index)
+        (params, results)
     }
 
     /// Calls `import` with the arguments, a `String` copied to the arena,

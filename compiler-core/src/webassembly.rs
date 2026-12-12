@@ -2038,12 +2038,8 @@ impl<'a> Generator<'a> {
         let Some((params, results)) = self.linker.import_type(WASI_MODULE, name).cloned() else {
             return Ok(());
         };
-        let got_params = self.val_types(function.arguments.iter().map(|arg| arg.type_.clone()));
-        let got_results = if function.return_type.is_nil() {
-            vec![]
-        } else {
-            vec![self.val_type(&function.return_type)]
-        };
+        let (got_params, got_results) =
+            self.environment_signature(&function_params_types(function), &function.return_type);
         if (&got_params, &got_results) == (&params, &results) {
             return Ok(());
         }

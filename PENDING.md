@@ -17,11 +17,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-The numbers are the ones of `plans/review-findings.md`.
-
-- **A WASI external with a `String` param is refused** (F005), when the runtime
-  imports the same function, such as `random_get`. The message shows the types
-  of `walrus`.
 - **A false warning on WebAssembly**: "Unused value" for a call of an external
   of JavaScript only, such as `check.eq(1, 1)` of sgleam. The JavaScript target
   does not give it. Reported in the `PENDING.md` of sgleam, not reproduced

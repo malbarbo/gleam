@@ -209,6 +209,23 @@ pub fn main() { exit(3) }
     assert_eq!(output.status.code(), Some(3), "{}", output.stderr);
 }
 
+/// A function of WASI that the runtime imports too, with a `String`, which
+/// is an address and a size.
+#[test]
+fn wasi_function_with_a_string() {
+    let output = super::run_wasm_with_config(
+        r#"
+@external(webassembly, "wasi_snapshot_preview1", "random_get")
+fn random(bytes: String) -> Int
+
+pub fn main() { assert random("abcdefgh") == 0 }
+"#,
+        vec![],
+        super::wasm_config(WasmInt::I32, WasmFloat::F64),
+    );
+    assert!(output.status.success(), "{}", output.stderr);
+}
+
 /// A function of WASI that the runtime imports has to have the same
 /// signature.
 #[test]

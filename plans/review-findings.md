@@ -42,12 +42,10 @@ deletes it from this file when it closes it.
 
 ## Files and long functions
 
-- **F005**, medium, bug, `compiler-core/src/webassembly.rs:2012`: Five
-  branches repeat the same error, and signatures are shown with Debug in three
-  places, one of them in a message to users that shows a String param wrongly.
+- **F005**, medium, `compiler-core/src/webassembly.rs:2012`: Five branches
+  repeat the same error, and signatures are shown with Debug in three places.
   Extract one helper that takes the expected text and whether the signature is
   valid, and one function that writes a wasm signature with readable names.
-  Show a String param of a WASI external as its two i32.
 - **F017**, medium, `compiler-core/src/webassembly.rs:3598`: A match of 300
   lines with the same add_const call in most arms. Add helpers
   add_null_ref_const and add_string_const, one that pushes
