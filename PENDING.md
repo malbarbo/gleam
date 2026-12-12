@@ -24,9 +24,9 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
-- **The smoke test of `builtins-wasm` fails** (F199): `smoke.mjs` expects
-  `"-0.0"`, which is `"0.0"` since 722afe7e9, and stops there. The CI runs it,
-  but never on this branch (F204).
+- **The CI never runs on this branch** (F204 of `plans/review-findings.md`):
+  it runs on a pull request or a push to `main`, so a failure of `smoke.mjs`
+  of `builtins-wasm` went unseen for a month.
 - **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`,
   `dead_code` in `webassembly/instructions.rs`, and
   `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and

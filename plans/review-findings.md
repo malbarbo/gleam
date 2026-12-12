@@ -892,10 +892,6 @@ deletes it from this file when it closes it.
   module-wide allow hides four dead methods. Remove it and both
   `#[allow(unused)]`, then delete the dead methods and anything else the
   compiler flags.
-- **F199**, medium, `builtins-wasm/tests-data/smoke.mjs:127`: One stale
-  assertion aborts the script, so the CI step would fail and the later checks
-  (f32 text, 32-bit config, partial writes, memory growth) do not run. Expect
-  "0.0" on line 127.
 - **F016**, low, `compiler-core/src/webassembly.rs:4`: The allow silences
   nothing today and hides a future todo!. Remove the line.
 - **F078**, low, `compiler-core/src/webassembly/bit_array.rs:79`: Dead

@@ -124,7 +124,7 @@ assert.equal(x._grapheme_prefix_len(gp, 3, 1), 3);
 const scratch = x._heap_base();
 assert.ok(scratch >= x._arena_mark() && scratch % 16 === 0);
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(1e-7, scratch))), "1.0e-7");
-assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(-0.0, scratch))), "-0.0");
+assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(-0.0, scratch))), "0.0");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._i64_to_str(-12n, scratch))), "-12");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f32_to_str(1 / 3, scratch))), "0.33333334");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f32_to_str(0.1, scratch))), "0.1");
