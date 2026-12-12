@@ -78,6 +78,10 @@ impl Instructions<'_, '_> {
             | B::StringByteSlice
             | B::StringCodeunitSlice
             | B::StringPopCodeunit
+            | B::StringCodeunitAt
+            | B::StringCodepointAt
+            | B::StringCodepointStart
+            | B::StringCodepointSize
             | B::StringFind
             | B::StringBits
             | B::BytesGet

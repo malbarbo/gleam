@@ -5,7 +5,7 @@
 //! run in Node.js, which also checks the names and the types of the builtins
 //! when it instantiates them.
 
-use super::{WasmOutput, run_wasm_js};
+use super::{WasmOutput, run_wasm_js, strings::INDEX_BUILTINS};
 
 #[track_caller]
 fn run_ok(src: &str, files: &[(&str, &str)]) -> WasmOutput {
@@ -301,5 +301,48 @@ pub fn main() {{
 "#
         ),
         &[("host_strings.mjs", host)],
+    );
+}
+
+/// The primitives that take an index, in UTF-16 units.
+#[test]
+fn primitives_by_index() {
+    let _ = run_ok(
+        &format!(
+            r#"{INDEX_BUILTINS}
+pub fn main() {{
+  let s = "aé日🎉"
+  assert codeunit_size(s) == 5
+  assert codeunit_at(s, 0) == 97
+  assert codeunit_at(s, 3) == 0xD83C
+  assert codeunit_at(s, -1) == -1
+  assert codeunit_at(s, 5) == -1
+  assert codepoint_at(s, 1) == 0xE9
+  assert codepoint_at(s, 2) == 0x65E5
+  assert codepoint_at(s, 3) == 0x1F389
+  assert codepoint_at(s, 5) == -1
+  assert codepoint_at("", 0) == -1
+  assert codepoint_start(s, 5) == 3
+  assert codepoint_start(s, 3) == 2
+  assert codepoint_start(s, 1) == 0
+  assert codepoint_start(s, 0) == -1
+  assert codepoint_start(s, 6) == -1
+  assert codepoint_size(-1) == 0
+  assert codepoint_size(0) == 1
+  assert codepoint_size(0xFFFF) == 1
+  assert codepoint_size(0x10000) == 2
+  // The halves of a pair.
+  let high = codeunit_slice(s, 0, 4)
+  assert codepoint_at(high, 3) == 0xFFFD
+  assert codepoint_start(high, 4) == 3
+  let low = codeunit_slice(s, 4, 1)
+  assert codepoint_at(low, 0) == 0xFFFD
+  assert codepoint_start(low, 1) == 0
+  let lows = low <> low
+  assert codepoint_start(lows, 2) == 1
+}}
+"#
+        ),
+        &[],
     );
 }

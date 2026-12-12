@@ -1641,3 +1641,27 @@ pub fn main() {
     super::run_ok(src);
     super::run_ok_i64(src);
 }
+
+#[test]
+fn byte_at() {
+    super::run_ok(
+        r#"
+@external(webassembly, "builtins", "bit_array_byte_at")
+fn byte_at(bits: BitArray, index: Int) -> Int
+
+pub fn main() {
+  let bits = <<1, 2, 0xAB, 0xCD, 1:3>>
+  assert byte_at(bits, 0) == 1
+  assert byte_at(bits, 3) == 0xCD
+  assert byte_at(bits, 4) == -1
+  assert byte_at(bits, -1) == -1
+  assert byte_at(<<>>, 0) == -1
+  let assert <<_:4, rest:bits>> = bits
+  assert byte_at(rest, 0) == 0x10
+  assert byte_at(rest, 2) == 0xBC
+  // 7 bits are left.
+  assert byte_at(rest, 3) == -1
+}
+"#,
+    );
+}

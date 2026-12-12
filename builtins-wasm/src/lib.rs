@@ -356,6 +356,11 @@ mod exports {
         text::length(unsafe { str_arg(ptr, len) })
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn grapheme_break(before: i64, after: i64) -> i64 {
+        text::grapheme_break(before, after) as i64
+    }
+
     str_fn!(string_lowercase, text::lowercase);
     str_fn!(string_uppercase, text::uppercase);
     str_fn!(string_trim, text::trim);

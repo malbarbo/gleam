@@ -137,6 +137,7 @@ configured width (`_config`).
 | Export | Gleam type | Notes |
 |---|---|---|
 | `string_length` | `fn(String) -> Int` | extended grapheme clusters |
+| `grapheme_break` | `fn(Int, Int) -> Int` | whether a grapheme ends between two neighbor code points: 0 never, 1 always, 2 when it depends on the code points before them (flags, emoji sequences, Indic conjuncts); a value that is not a code point counts as U+FFFD |
 | `string_lowercase` | `fn(String) -> String` | `str::to_lowercase` (final sigma) |
 | `string_uppercase` | `fn(String) -> String` | `str::to_uppercase` |
 | `string_trim` | `fn(String) -> String` | Pattern_White_Space on both ends: U+0009..U+000D, U+0020, U+0085, U+200E, U+200F, U+2028, U+2029 (not U+00A0 nor U+3000) |
@@ -264,6 +265,10 @@ comes from, is copied; a bigger one shares the array.
 | `_string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds |
 | `_string_pop_codeunit` | `fn(String) -> #(Int, String)` | first code unit and rest; `#(0, "")` for `""` |
 | `_string_codeunit_size` | `fn(String) -> Int` | in code units |
+| `string_codeunit_at` | `fn(String, Int) -> Int` | the code unit at an index, or -1 out of range |
+| `string_codepoint_at` | `fn(String, Int) -> Int` | the code point that starts at an index in code units, or -1 out of range; U+FFFD for a lone surrogate and for a byte in the middle of a code point |
+| `string_codepoint_start` | `fn(String, Int) -> Int` | the index of the code point that ends at an index, both in code units, or -1 when there is none |
+| `string_codepoint_size` | `fn(Int) -> Int` | the number of code units of a code point, 0 for a negative number |
 | `_string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
 | `_string_starts_with` / `_string_ends_with` | `fn(String, String) -> Bool` | |
 | `_string_remove_prefix` / `_string_remove_suffix` | `fn(String, String) -> String` | unchanged when it does not match |

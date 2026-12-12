@@ -996,6 +996,15 @@ pub fn bit_array_byte_size(bits: Bits) -> Int {
   byte_count(bits.end - bits.start)
 }
 
+/// The byte at `index`, counted from the first bit of `bits`, or -1 when `bits`
+/// does not have the 8 bits of it.
+pub fn bit_array_byte_at(bits: Bits, index: Int) -> Int {
+  case index >= 0 && index < bitwise_shift_right(bits.end - bits.start, 3) {
+    True -> byte_at(bits.bytes, bits.start + index * 8)
+    False -> -1
+  }
+}
+
 /// The bytes from `position` to `position + length`, or from
 /// `position + length` to `position` when `length` is negative.
 pub fn bit_array_slice(

@@ -224,6 +224,14 @@ pub(super) enum BuiltinFunctionExternal {
     StringPopCodeunit,
     #[strum(serialize = "_string_codeunit_size")]
     StringCodeunitSize,
+    #[strum(serialize = "string_codeunit_at")]
+    StringCodeunitAt,
+    #[strum(serialize = "string_codepoint_at")]
+    StringCodepointAt,
+    #[strum(serialize = "string_codepoint_start")]
+    StringCodepointStart,
+    #[strum(serialize = "string_codepoint_size")]
+    StringCodepointSize,
     #[strum(serialize = "_string_find")]
     StringFind,
     #[strum(serialize = "_string_starts_with")]
@@ -350,6 +358,10 @@ impl BuiltinFunctionExternal {
             B::StringByteSlice | B::StringCodeunitSlice => (vec![string(), int(), int()], string()),
             B::StringPopCodeunit => (vec![string()], tuple(vec![int(), string()])),
             B::StringCodeunitSize => (vec![string()], int()),
+            B::StringCodeunitAt | B::StringCodepointAt | B::StringCodepointStart => {
+                (vec![string(), int()], int())
+            }
+            B::StringCodepointSize => (vec![int()], int()),
             B::StringFind => (vec![string(), string(), int()], int()),
             B::StringStartsWith | B::StringEndsWith | B::StringLessThan => {
                 (vec![string(), string()], bool())

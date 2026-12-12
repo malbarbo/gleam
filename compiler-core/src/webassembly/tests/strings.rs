@@ -220,3 +220,89 @@ pub fn main() {
 "#,
     );
 }
+
+/// The primitives that take an index in code units.
+pub const INDEX_BUILTINS: &str = r#"
+@external(webassembly, "builtins", "_string_codeunit_size")
+fn codeunit_size(a: String) -> Int
+@external(webassembly, "builtins", "_string_codeunit_slice")
+fn codeunit_slice(a: String, start: Int, size: Int) -> String
+@external(webassembly, "builtins", "string_codeunit_at")
+fn codeunit_at(a: String, index: Int) -> Int
+@external(webassembly, "builtins", "string_codepoint_at")
+fn codepoint_at(a: String, index: Int) -> Int
+@external(webassembly, "builtins", "string_codepoint_start")
+fn codepoint_start(a: String, end: Int) -> Int
+@external(webassembly, "builtins", "string_codepoint_size")
+fn codepoint_size(codepoint: Int) -> Int
+"#;
+
+const PRIMITIVES_BY_INDEX: &str = r#"
+pub fn main() {
+  let s = "aé日🎉"
+  assert codeunit_size(s) == 10
+  assert codeunit_at(s, 0) == 97
+  assert codeunit_at(s, 9) == 0x89
+  assert codeunit_at(s, -1) == -1
+  assert codeunit_at(s, 10) == -1
+  assert codepoint_at(s, 0) == 97
+  assert codepoint_at(s, 1) == 0xE9
+  assert codepoint_at(s, 2) == 0xFFFD
+  assert codepoint_at(s, 3) == 0x65E5
+  assert codepoint_at(s, 6) == 0x1F389
+  assert codepoint_at(s, 10) == -1
+  assert codepoint_at(s, -1) == -1
+  assert codepoint_at("", 0) == -1
+  assert codepoint_at("\u{7F}", 0) == 0x7F
+  assert codepoint_at("\u{80}", 0) == 0x80
+  assert codepoint_at("\u{7FF}", 0) == 0x7FF
+  assert codepoint_at("\u{800}", 0) == 0x800
+  assert codepoint_at("\u{FFFF}", 0) == 0xFFFF
+  assert codepoint_at("\u{10000}", 0) == 0x10000
+  assert codepoint_at("\u{10FFFF}", 0) == 0x10FFFF
+  assert codepoint_start(s, 10) == 6
+  assert codepoint_start(s, 6) == 3
+  assert codepoint_start(s, 3) == 1
+  assert codepoint_start(s, 1) == 0
+  assert codepoint_start(s, 0) == -1
+  assert codepoint_start(s, 11) == -1
+  assert codepoint_size(-1) == 0
+  assert codepoint_size(0) == 1
+  assert codepoint_size(0x7F) == 1
+  assert codepoint_size(0x80) == 2
+  assert codepoint_size(0x7FF) == 2
+  assert codepoint_size(0x800) == 3
+  assert codepoint_size(0xFFFF) == 3
+  assert codepoint_size(0x10000) == 4
+  // A view stops at its end, and not at the end of the bytes it shares.
+  let long = "0123456789012345678901234567890123456789012345678901234567890123456789é"
+  let view = codeunit_slice(long, 1, 69)
+  assert codeunit_at(view, 68) == 57
+  assert codeunit_at(view, 69) == -1
+  assert codepoint_at(view, 69) == -1
+  assert codepoint_start(view, 69) == 68
+}
+"#;
+
+#[test]
+fn primitives_by_index() {
+    super::run_ok(&format!("{INDEX_BUILTINS}{PRIMITIVES_BY_INDEX}"));
+    super::run_ok_i64(&format!("{INDEX_BUILTINS}{PRIMITIVES_BY_INDEX}"));
+}
+
+#[test]
+fn grapheme_break() {
+    super::run_ok(
+        r#"
+@external(webassembly, "builtins", "grapheme_break")
+fn grapheme_break(before: Int, after: Int) -> Int
+
+pub fn main() {
+  assert grapheme_break(97, 98) == 1
+  assert grapheme_break(13, 10) == 0
+  assert grapheme_break(97, 0x301) == 0
+  assert grapheme_break(0x1F1E7, 0x1F1F7) == 2
+}
+"#,
+    );
+}

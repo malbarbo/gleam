@@ -357,6 +357,81 @@ impl Instructions<'_, '_> {
         }
     }
 
+    /// `[] -> []`: returns the `Int` -1 when `index`, an `Int`, is not the
+    /// index of a code unit of `s`.
+    fn return_if_out_of_range(&mut self, s: LocalId, index: LocalId) -> &mut Self {
+        self.local_get(index)
+            .local_get(s)
+            .string_len()
+            .i32_to_int()
+            .int_ge_u()
+            .if_(InstrSeqType::Simple(None), |then_s| {
+                let _ = then_s.int_const(&(-1).into()).return_();
+            })
+    }
+
+    /// `[] -> [c]`: the code point that starts at the byte `i` of `s`, or
+    /// U+FFFD when the byte is in the middle of one. `first` is a temporary.
+    fn utf8_code_point(&mut self, s: LocalId, i: LocalId, first: LocalId) -> &mut Self {
+        let i32_type = ValType::I32;
+        self.local_get(s)
+            .local_get(i)
+            .string_get()
+            .local_tee(first)
+            .i32_const(0x80)
+            .i32_lt_u()
+            .if_else(
+                i32_type,
+                |then_s| {
+                    let _ = then_s.local_get(first);
+                },
+                |else_s| {
+                    let _ = else_s.local_get(first).i32_const(0xC0).i32_lt_u().if_else(
+                        i32_type,
+                        |then_s| {
+                            let _ = then_s.i32_const(0xFFFD);
+                        },
+                        |else_s| else_s.utf8_sequence(s, i, first, 2),
+                    );
+                },
+            )
+    }
+
+    /// `[] -> [c]`: the code point of the `size` or more bytes of `s` from
+    /// `i`, whose first one is `first`.
+    fn utf8_sequence(&mut self, s: LocalId, i: LocalId, first: LocalId, size: i32) {
+        // 110xxxxx, 1110xxxx or 11110xxx.
+        let decode = |seq: &mut Instructions<'_, '_>| {
+            let _ = seq.local_get(first).i32_const(0xFF >> (size + 1)).i32_and();
+            for offset in 1..size {
+                let _ = seq
+                    .i32_const(6)
+                    .i32_shl()
+                    .local_get(s)
+                    .local_get(i)
+                    .i32_const(offset)
+                    .i32_add()
+                    .string_get()
+                    .i32_const(0x3F)
+                    .i32_and()
+                    .i32_or();
+            }
+        };
+        if size == 4 {
+            return decode(self);
+        }
+        let _ = self
+            .local_get(first)
+            // The first byte of a longer sequence has one more bit.
+            .i32_const(0x80 >> size)
+            .i32_and()
+            .if_else(
+                ValType::I32,
+                |then_s| then_s.utf8_sequence(s, i, first, size + 1),
+                decode,
+            );
+    }
+
     /// `[] -> [rest]`: `s` without `prefix`, which it starts with.
     pub(super) fn string_drop_prefix(&mut self, s: LocalId, prefix: &str) -> &mut Self {
         let prefix_len = match self.repr.string {
@@ -873,6 +948,160 @@ impl<'a> Generator<'a> {
                 },
             )
             .end();
+        function.finish(self)
+    }
+
+    /// `string_codeunit_at(s, index)`: the code unit at `index`, or -1 when it
+    /// is out of range.
+    pub(super) fn code_string_codeunit_at(&mut self) -> FunctionId {
+        let int_vt = self.int.val_type();
+        // params
+        let s = self.wasm_local(self.string.val_type()); // String
+        let index = self.wasm_local(int_vt); // Int
+        let mut function = Function::new(self, "string_codeunit_at", &[s, index], &[int_vt]);
+        let _ = function
+            .extend_instructions(self)
+            .return_if_out_of_range(s, index)
+            .local_get(s)
+            .local_get(index)
+            .int_to_i32()
+            .string_get()
+            .i32_to_int()
+            .end();
+        function.finish(self)
+    }
+
+    /// `string_codepoint_at(s, index)`: the code point that starts at the code
+    /// unit `index`, or -1 when it is out of range. A lone surrogate, and a
+    /// byte in the middle of a code point, give U+FFFD.
+    pub(super) fn code_string_codepoint_at(&mut self) -> FunctionId {
+        let int_vt = self.int.val_type();
+        // params
+        let s = self.wasm_local(self.string.val_type()); // String
+        let index = self.wasm_local(int_vt); // Int
+        // locals
+        let i = self.wasm_local(ValType::I32);
+        let c = self.wasm_local(ValType::I32);
+        let string = self.string;
+        let mut function = Function::new(self, "string_codepoint_at", &[s, index], &[int_vt]);
+        let mut instructions = function.extend_instructions(self);
+        let _ = instructions
+            .return_if_out_of_range(s, index)
+            .local_get(index)
+            .int_to_i32()
+            .local_set(i);
+        let _ = match string {
+            StringType::Utf8(_) => instructions.utf8_code_point(s, i, c),
+            StringType::Js(js) => instructions
+                .i32_const(0xFFFD)
+                .local_get(s)
+                .local_get(i)
+                .call(js.code_point_at)
+                .local_tee(c)
+                // a surrogate
+                .local_get(c)
+                .i32_const(0xD800)
+                .i32_sub()
+                .i32_const(0x800)
+                .i32_lt_u()
+                .select(None),
+        };
+        let _ = instructions.i32_to_int().end();
+        function.finish(self)
+    }
+
+    /// `string_codepoint_start(s, end)`: the index of the code point that ends
+    /// before the code unit `end`, or -1 when there is none.
+    pub(super) fn code_string_codepoint_start(&mut self) -> FunctionId {
+        let int_vt = self.int.val_type();
+        // params
+        let s = self.wasm_local(self.string.val_type()); // String
+        let end = self.wasm_local(int_vt); // Int
+        // locals
+        let i = self.wasm_local(ValType::I32);
+        // The units after the first one of a code point: the bytes 10xxxxxx,
+        // and the low surrogates.
+        let (mask, value) = match self.string {
+            StringType::Utf8(_) => (0xC0, 0x80),
+            StringType::Js(_) => (0xFC00, 0xDC00),
+        };
+        let string = self.string;
+        let mut function = Function::new(self, "string_codepoint_start", &[s, end], &[int_vt]);
+        let _ = function
+            .extend_instructions(self)
+            .local_get(end)
+            .int_const(&1.into())
+            .int_sub()
+            .local_set(end)
+            .return_if_out_of_range(s, end)
+            .local_get(end)
+            .int_to_i32()
+            .local_set(i)
+            .loop_(InstrSeqType::Simple(None), |loop_s| {
+                let loop_id = loop_s.id();
+                let _ = loop_s
+                    .local_get(i)
+                    .if_(InstrSeqType::Simple(None), |then_s| {
+                        let _ = then_s
+                            .local_get(s)
+                            .local_get(i)
+                            .string_get()
+                            .i32_const(mask)
+                            .i32_and()
+                            .i32_const(value)
+                            .i32_eq();
+                        // A low surrogate without a high one before it is a
+                        // code point.
+                        if let StringType::Js(js) = string {
+                            let _ = then_s
+                                .local_get(s)
+                                .local_get(i)
+                                .i32_const(1)
+                                .i32_sub()
+                                .call(js.code_point_at)
+                                .i32_const(0x10000)
+                                .i32_ge_u()
+                                .i32_and();
+                        }
+                        let _ = then_s.if_(InstrSeqType::Simple(None), |then_s| {
+                            let _ = then_s
+                                .local_get(i)
+                                .i32_const(1)
+                                .i32_sub()
+                                .local_set(i)
+                                .br(loop_id);
+                        });
+                    });
+            })
+            .local_get(i)
+            .i32_to_int()
+            .end();
+        function.finish(self)
+    }
+
+    /// `string_codepoint_size(codepoint)`: the number of code units of a code
+    /// point, 0 for the -1 that `string_codepoint_at` gives out of range.
+    pub(super) fn code_string_codepoint_size(&mut self) -> FunctionId {
+        let int_vt = self.int.val_type();
+        let codepoint = self.wasm_local(int_vt); // Int
+        let limits: &[i32] = match self.string {
+            StringType::Utf8(_) => &[0x80, 0x800, 0x10000],
+            StringType::Js(_) => &[0x10000],
+        };
+        let mut function = Function::new(self, "string_codepoint_size", &[codepoint], &[int_vt]);
+        let mut instructions = function.extend_instructions(self);
+        let _ = instructions
+            .local_get(codepoint)
+            .int_const(&0.into())
+            .int_ge();
+        for limit in limits {
+            let _ = instructions
+                .local_get(codepoint)
+                .int_const(&(*limit).into())
+                .int_ge()
+                .i32_add();
+        }
+        let _ = instructions.i32_to_int().end();
         function.finish(self)
     }
 

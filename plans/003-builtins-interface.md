@@ -117,19 +117,29 @@ never reads past the end of a view, as `_string_byte_at` does today.
 | `string_find` | `fn(String, String, Int) -> Int`, exists |
 | `string_codeunit_at` | `fn(String, Int) -> Int` |
 | `string_codepoint_at` | `fn(String, Int) -> Int`, U+FFFD for a lone surrogate, as Rust receives it today |
-| `string_codepoint_size` | `fn(String, Int) -> Int`, the units of the code point at an index |
+| `string_codepoint_size` | `fn(Int) -> Int`, the units of a code point, so that a loop reads it once |
 | `string_codepoint_start` | `fn(String, Int) -> Int`, the index of the code point that ends at an index |
-| `string_grapheme_size` | `fn(String, Int) -> Int`, the units of the grapheme at an index |
-| `string_grapheme_size_before` | `fn(String, Int) -> Int`, of the grapheme that ends at an index, for `last` and `drop_end` |
+| `grapheme_break` | `fn(Int, Int) -> Int`, if a grapheme ends between two code points: never, always, or it depends on the ones before |
+| `string_length` | `fn(String) -> Int`, exists, in Rust |
 | `bit_array_byte_at` | `fn(BitArray, Int) -> Int` |
 | `io_print` | `fn(Int, String) -> Nil`, the descriptor and the text |
 
 Two neighbor code points below U+0300 other than `\r\n` are always separate
-graphemes, so the code in Gleam asks Rust only about the others.
+graphemes, so the code in Gleam asks `grapheme_break` only about the others.
+When it depends on the code points before, the grapheme goes on if
+`string_length` gives 1 for the text from its start. This replaced
+`string_grapheme_size` and `string_grapheme_size_before`, which needed a copy
+of a window of the string in each representation, and keeps `string_length`,
+which the list of functions that leave had.
 
 The prototype was 3.7 times slower than Rust for mixed text, which decision 3
-does not accept. It did not have `string_grapheme_size` nor this rule. The
-functions of graphemes leave only after these two are measured.
+does not accept. It did not have `grapheme_break` nor this rule. With them,
+in the benchmark, `to_graphemes` takes 1.11 times the time of Rust for mixed
+text and 0.53 for ASCII, `slice` with a negative index takes 1.16 for mixed
+text, and the other `slice`, `drop_start` and a loop of `pop_grapheme` take
+from 0.55 to almost nothing. `split` with an empty pattern, still in Rust, gave the
+same graphemes for 40,000 random strings of code points with special rules, in
+both representations, forwards and backwards.
 
 ### Functions that leave
 
@@ -142,12 +152,12 @@ functions of graphemes leave only after these two are measured.
 | `Dict` | `dict_drop`, `_take`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list`, `_merge` and the 3 `dict_transient_*` |
 | `Dynamic` | `dynamic_int`, `_float`, `_string`, `_bool`, `_bit_array`, `_list`, `_dict`, which `_dynamic_cast` already does, and `dynamic_is_null`, `_classify`, `_decode_int`, `_decode_float`, `_decode_string`, `_decode_bit_array`, `_decode_list_items` |
 | Strings of the compiler | `_string_pop_codeunit`, `_string_pop_grapheme`, `_string_byte_slice`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_join` |
-| Graphemes in Rust | `string_length`, `string_to_graphemes`, `string_slice`, `string_drop_start`, `string_drop_end`, `string_first`, `string_last`, `string_reverse` |
+| Graphemes in Rust | `string_to_graphemes`, `string_slice`, `string_drop_start`, `string_drop_end`, `string_first`, `string_last`, `string_reverse` |
 | Other strings in Rust | the 3 `string_trim*`, `string_to_utf_codepoints`, `string_from_utf_codepoints` |
 | URI in Rust | `uri_percent_encode`, `uri_percent_decode`, `uri_parse_query` |
 | Output in Rust | the 4 `io_print*`, replaced by one |
 
-These are 81 of the 179. With the 10 functions of the table of primitives that
+These are 80 of the 179. With the 9 functions of the table of primitives that
 the standard library does not declare today, 108 remain. 38 of them are one or
 a few instructions, the arithmetic and the conversions of numbers.
 
@@ -264,7 +274,8 @@ that changes a function of Rust.
 2. The table of who implements each builtin, with the names of today.
 3. A benchmark of the functions that leave, and its numbers before the change.
 4. The primitives, tested in both representations of strings, and the
-   measurement of the graphemes.
+   measurement of the graphemes. `io_print` has the name of a function of
+   today, so it changes in step 5 with the other functions of output.
 5. The functions that leave, one group for each commit, measured.
 6. Memory.
 7. Failures.
