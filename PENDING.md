@@ -12,13 +12,27 @@ What is open, one line each, with where its detail lives.
 - **Review of the backend**, in five fronts, each with a plan of its own: the
   interface to the outside, the split into files, the types and the state of
   `Generator`, the repeated decisions, and the names and params. No plan yet.
-- **Triage of the review of 2026-10-29**: check its 262 findings against the
-  code of today. The plan of each front takes the ones that still hold. They
-  are in `wasm/WASM_REVIEW.md` and `wasm/WASM_REVIEW_FINDINGS.json`, in
-  Portuguese and outside git.
+  The findings of the review of 2026-10-29 that still hold are the input, in
+  `plans/review-findings.md`.
 
 ## Bugs
 
+The numbers are the ones of `plans/review-findings.md`.
+
+- **An invalid module** (F121): a function literal with an annotated type
+  variable, bound by a pattern of a `case`, as in
+  `case fn(x: c) -> c { x } { g -> io.println(g("x")) }`.
+- **A crash of the compiler** (F071): an `Int` literal that does not fit, in
+  the size of a pattern segment, as in `<<x:size(n * 18446744073709551616)>>`.
+- **An infinity without an error** (F001, F258): a float literal that does not
+  fit in `F32`, in a segment of an expression or of a constant, as in
+  `<<1.0e300:float>>`.
+- **The module of a hook is not checked** (F003): the literals and the
+  JavaScript externals of the module of `echo`, `inspect` or `start`, when the
+  program does not import it. A literal that does not fit crashes the compiler.
+- **A WASI external with a `String` param is refused** (F005), when the runtime
+  imports the same function, such as `random_get`. The message shows the types
+  of `walrus`.
 - **A false warning on WebAssembly**: "Unused value" for a call of an external
   of JavaScript only, such as `check.eq(1, 1)` of sgleam. The JavaScript target
   does not give it. Reported in the `PENDING.md` of sgleam, not reproduced
@@ -26,6 +40,9 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
+- **The smoke test of `builtins-wasm` fails** (F199): `smoke.mjs` expects
+  `"-0.0"`, which is `"0.0"` since 722afe7e9, and stops there. The CI runs it,
+  but never on this branch (F204).
 - **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`,
   `dead_code` in `webassembly/instructions.rs`, and
   `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and
