@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use super::{run_ok_i64, run_wasm, run_wasm_js};
+use super::{run_wasm, run_wasm_js};
 
 /// Runs `src` with UTF8 and with JavaScript strings.
 #[track_caller]

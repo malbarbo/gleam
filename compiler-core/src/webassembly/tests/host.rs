@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+use std::fmt::Write;
+
 use crate::config::{WasmFloat, WasmInt, WasmString, WebAssemblyConfig};
 
 /// The function imports of `wasm`, as `(module, name)`.
@@ -1417,9 +1419,11 @@ pub fn main() {
     );
     for (call, expected) in cases {
         let expected = expected.replace('"', "\\\"");
-        src.push_str(&format!(
-            "    let assert \"{expected}\" = details(fn() {{ fails.{call} }})\n"
-        ));
+        writeln!(
+            src,
+            "    let assert \"{expected}\" = details(fn() {{ fails.{call} }})"
+        )
+        .expect("write to a string");
     }
     src.push_str("}\n");
     run_with_host_in(

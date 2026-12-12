@@ -9,29 +9,24 @@ fn imports(wasm: &[u8]) -> Vec<(String, String, String, String)> {
     let mut types = vec![];
     let mut imports = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        match payload.expect("a valid module") {
-            wasmparser::Payload::TypeSection(reader) => {
-                for group in reader {
-                    for sub_type in group.expect("a type").into_types() {
-                        types.push(sub_type);
-                    }
+        let payload = payload.expect("a valid module");
+        if let wasmparser::Payload::TypeSection(reader) = payload {
+            for group in reader {
+                types.extend(group.expect("a type").into_types());
+            }
+        } else if let wasmparser::Payload::ImportSection(reader) = payload {
+            for import in reader.into_imports() {
+                let import = import.expect("an import");
+                if let wasmparser::TypeRef::Func(index) = import.ty {
+                    let func = types.get(index as usize).expect("a type").unwrap_func();
+                    imports.push((
+                        import.module.to_string(),
+                        import.name.to_string(),
+                        format!("{:?}", func.params()),
+                        format!("{:?}", func.results()),
+                    ));
                 }
             }
-            wasmparser::Payload::ImportSection(reader) => {
-                for import in reader.into_imports() {
-                    let import = import.expect("an import");
-                    if let wasmparser::TypeRef::Func(index) = import.ty {
-                        let func = types[index as usize].unwrap_func();
-                        imports.push((
-                            import.module.to_string(),
-                            import.name.to_string(),
-                            format!("{:?}", func.params()),
-                            format!("{:?}", func.results()),
-                        ));
-                    }
-                }
-            }
-            _ => {}
         }
     }
     imports

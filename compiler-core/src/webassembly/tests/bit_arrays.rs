@@ -103,9 +103,10 @@ fn run_with(src: &str, modules: Vec<(&str, &str)>) -> String {
         "WASM execution failed (JSString):\n{}",
         result.stderr
     );
-    assert_eq!(stderr[0], stderr[1]);
-    assert_eq!(stderr[0], result.stderr_without_colour());
-    stderr.swap_remove(0)
+    let [i32_stderr, i64_stderr] = <[String; 2]>::try_from(stderr).expect("two runs");
+    assert_eq!(i32_stderr, i64_stderr);
+    assert_eq!(i32_stderr, result.stderr_without_colour());
+    i32_stderr
 }
 
 #[test]

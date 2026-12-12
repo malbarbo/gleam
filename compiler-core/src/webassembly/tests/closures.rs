@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::Arc};
 use src_span::{LineNumbers, SrcSpan};
 use walrus::{FunctionBuilder, FunctionId, HeapType, RefType, ValType};
 
+use crate::config::WebAssemblyConfig;
 use crate::type_::{Type, bool, float, int};
 use crate::webassembly::{ClosureType, Generator, captures::Capture};
 
@@ -22,7 +23,7 @@ fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
         &line_numbers,
         &all_modules,
         &all_line_numbers,
-        Default::default(),
+        WebAssemblyConfig::default(),
     );
     generator.types_prelude();
     test(&mut generator);
