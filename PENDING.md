@@ -22,6 +22,12 @@ What is open, one line each, with where its detail lives.
   of JavaScript only, such as `check.eq(1, 1)` of sgleam. The JavaScript target
   does not give it. Reported in the `PENDING.md` of sgleam, not reproduced
   here yet.
+- **`string.trim` on JavaScript** keeps U+200E and U+200F, which its
+  documentation says that it removes, as on Erlang and WebAssembly: they are
+  not in `unicode_whitespaces` of `gleam_stdlib.mjs`. A bug of the upstream
+  library, not reported.
+- **Warnings in `gleam/wasm/math`** of `gleam-stdlib`: "Unused function
+  argument" for the params of its functions, whose body only panics.
 
 ## Checks
 
