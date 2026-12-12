@@ -5,7 +5,14 @@
 
 # A smaller interface of builtins
 
-Status: draft
+Status: reviewed
+
+Reviewed on 2026-12-12 by two subagents, which only read the code. One took
+the compiler: the `_` that selects how a function is called, the primitives
+that were missing, the users of `_heap_base`, and the failures of `wasm-opt`.
+The other took the standard library: the counts, the functions of `Dict` that
+read the stored hash, the bodies that are only for Erlang, and the behavior to
+keep. Their corrections are in the text. Not approved by the user yet.
 
 The first front of the review of the backend: the functions and types that
 the compiler gives to the outside.
@@ -21,11 +28,12 @@ and the runtime may use that module; any other package uses `gleam/wasm/*`.
   base 64, `string_replace`, `dict_take` and `uri_parse_query`. Each one is
   maintained, documented and tested here, and a new one changes the compiler.
 - The primitives that exist do not let Gleam be efficient. `pop_grapheme`
-  allocates two strings for each grapheme, and cutting a string again at each
-  step is quadratic, because a slice smaller than a quarter of its string is
-  copied.
-- A leading `_` in a name says who implements the function, so a change of
-  the implementation renames it. One operation has two names, such as
+  allocates two strings for each grapheme. Cutting the end of the same string
+  at each step is quadratic, because a slice smaller than a quarter of the
+  array it comes from is copied.
+- A leading `_` in a name says who implements the function, and `is_glued`
+  reads it to select how the function is called, so a change of the
+  implementation renames it. One operation has two names, such as
   `_float_square_root` and `float_sqrt`, or `_arena_mark` and
   `_memory_release`.
 - `_catch` gives a failure as 8 values by position, with its kind and its
@@ -53,7 +61,10 @@ Taken with the user on 2026-12-12. The interface may break: `gleam-stdlib`,
 Decided while writing the plan:
 
 - The primitives over bytes are only for the standard library. Nothing outside
-  it needs them today, so `gleam/wasm/*` gets no new module.
+  it needs them today, so `gleam/wasm/*` gets no new public module.
+- `dict_filter`, `dict_merge`, `dict_combine` and `dict_identity` stay: the
+  first three reuse the stored hash of each key, and the last is the only
+  conversion to the transient type.
 - The public API of `gleam/wasm/*` does not change. sgleam implements WASI
   with `gleam/wasm/memory` alone, which shows that it is enough.
 
@@ -87,45 +98,82 @@ compare orders of magnitude. The prototype read the bytes in Gleam and called
 ### Primitives
 
 A primitive over a string takes an index in the code units of the
-representation and allocates nothing. The units are bytes, or UTF-16 units
-with `string = "JSString"`, so the code in Gleam never assumes UTF-8.
+representation and creates no Gleam value. The units are bytes, or UTF-16
+units with `string = "JSString"`, so the code in Gleam never assumes UTF-8.
+An index out of range gives -1, or 0 for a size, in both representations; it
+never reads past the end of a view, as `_string_byte_at` does today.
 
 | Primitive | Type |
 |---|---|
 | `string_codeunit_size` | `fn(String) -> Int`, exists |
 | `string_codeunit_slice` | `fn(String, Int, Int) -> String`, exists |
 | `string_find` | `fn(String, String, Int) -> Int`, exists |
-| `string_codeunit_at` | `fn(String, Int) -> Int`, new |
-| `string_codepoint_at` | `fn(String, Int) -> Int`, new |
-| `string_codepoint_before` | `fn(String, Int) -> Int`, new, for `trim_end` |
-| `string_grapheme_size` | `fn(String, Int) -> Int`, new, the units of the grapheme at an index |
-| `bytes_new`, `bytes_get`, `bytes_set`, `bytes_to_string` | exist, only for the runtime today |
+| `string_codeunit_at` | `fn(String, Int) -> Int` |
+| `string_codepoint_at` | `fn(String, Int) -> Int`, U+FFFD for a lone surrogate, as Rust receives it today |
+| `string_codepoint_size` | `fn(String, Int) -> Int`, the units of the code point at an index |
+| `string_codepoint_start` | `fn(String, Int) -> Int`, the index of the code point that ends at an index |
+| `string_grapheme_size` | `fn(String, Int) -> Int`, the units of the grapheme at an index |
+| `string_grapheme_size_before` | `fn(String, Int) -> Int`, of the grapheme that ends at an index, for `last` and `drop_end` |
+| `bytes_new`, `bytes_get`, `bytes_set`, `bytes_to_string`, `bytes_is_utf8` | exist, only for the runtime today, with the type `Words` |
+| `bit_array_from_bytes` | exists, only for the runtime today |
+| `bit_array_byte_at` | `fn(BitArray, Int) -> Int` |
 | `io_print` | `fn(Int, String) -> Nil`, the descriptor and the text |
+
+Two neighbor code points below U+0300 other than `\r\n` are always separate
+graphemes, so the code in Gleam asks Rust only about the others.
+
+The prototype was 3.7 times slower than Rust for mixed text, which decision 3
+does not accept. It did not have `string_grapheme_size` nor this rule. The
+functions of graphemes leave only after these two are measured.
 
 ### Functions that leave
 
-To new internal modules of the standard library under `src/gleam/wasm/`, or to
-the body that the function already has there. A body runs on WebAssembly when
-the function has an `@external` only for the other targets.
-
 | Group | Leave |
 |---|---|
-| Base 64 and base 16 | the 6 `bit_array_base*` |
+| `BitArray` | the 6 `bit_array_base*`, `bit_array_pad_to_bytes`, `bit_array_starts_with` |
 | Search | `string_contains`, `string_crop`, `string_split`, `string_split_once`, `string_replace` |
 | `StringTree` | `string_tree_is_empty`, `_lowercase`, `_uppercase`, `_reverse`, `_replace`, `_split` |
-| `Dict` | `dict_drop`, `_take`, `_filter`, `_merge`, `_combine`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list`, `_identity` and the 3 `dict_transient_*` |
-| Strings of the compiler | `_string_pop_codeunit`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_join` |
+| `Dict` | `dict_drop`, `_take`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list` and the 3 `dict_transient_*` |
+| `Dynamic` | `dynamic_int`, `_float`, `_string`, `_bool`, `_bit_array`, `_list`, `_dict`, which `_dynamic_cast` already does, and `dynamic_is_null` |
+| Strings of the compiler | `_string_pop_codeunit`, `_string_pop_grapheme`, `_string_byte_slice`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_join` |
 | Graphemes in Rust | `string_length`, `string_to_graphemes`, `string_slice`, `string_drop_start`, `string_drop_end`, `string_first`, `string_last`, `string_reverse` |
 | Other strings in Rust | the 3 `string_trim*`, `string_to_utf_codepoints`, `string_from_utf_codepoints` |
 | URI in Rust | `uri_percent_encode`, `uri_percent_decode`, `uri_parse_query` |
 | Output in Rust | the 4 `io_print*`, replaced by one |
 
-A function that the runtime itself calls stays there, and is no longer
-reachable by the standard library when it does not need it. The functions of
-`Dynamic` stay: they read a type that is opaque to the standard library.
-`_repr_int`, `_repr_float`, `_repr_string` and `_repr_utf_code_point`, which
-only the compiler uses, stop being externals, and `_float_square_root` and
-`float_sqrt` become one.
+These are 63 of the 179. With the 16 functions of the table of primitives that
+the standard library does not declare today, 132 remain. 39 of them are one or
+a few instructions, the arithmetic and the conversions of numbers.
+
+A function that the compiler or the runtime still calls, such as
+`dict_to_list`, which `dict_pop_first` calls, stays in the runtime and is no
+longer offered to the standard library. The functions of `_repr_*`, which only
+the compiler uses, stop being externals; `_float_square_root` and `float_sqrt`
+become one; the `string_inspect` of Rust, which only tests use, goes away.
+
+### The standard library
+
+- The new modules are `gleam/wasm/internal/*`, with that glob in the
+  `internal_modules` of its `gleam.toml`. The one of strings does not import
+  `gleam/string` nor `gleam/string_tree`, and the one of base 64 does not
+  import `gleam/bit_array` nor `gleam/wasm/memory`.
+- A function whose body is already right on WebAssembly only loses its
+  `@external`. Many bodies call an external of Erlang or of JavaScript only:
+  that call moves to the `@external` of its target, and the body becomes the
+  one of WebAssembly.
+- A primitive has a body that panics and parameters that start with `_`, as in
+  `gleam/wasm` today, so the other targets compile with no new warning.
+
+The behavior stays, in both representations of strings:
+
+- An empty pattern in `contains`, `crop`, `split` and `replace`; `\r\n` as one
+  grapheme; the characters that `trim` removes; a negative index and a length
+  past the end in `slice`, whose arithmetic must not overflow.
+- In the URI functions, a last `%` or `%4`, `%%41`, `a&&b` and invalid UTF-8.
+- The order of `dict.to_list`, `keys` and `values`, which no document promises
+  but programs print.
+
+The tests of a function move to `gleam-stdlib` in the commit that removes it.
 
 ### Names
 
@@ -137,8 +185,15 @@ only the compiler uses, stop being externals, and `_float_square_root` and
 - One word for an operation, and the same prefix for a pair: `arena_mark` and
   `arena_release`.
 
-A test refuses two builtins with one name, whoever implements them, and
-compares the names with `ABI.md`.
+Before that, one table says who implements each builtin: the runtime, the
+compiler, Rust with conversions, or Rust called directly. It replaces
+`is_glued`, the order of the lookups, and the rule that any public function of
+the runtime is reachable. Without the `_`, `_hash`, `_inspect`,
+`_string_byte_size` and the `_array_*` would have the name of a function of
+the runtime, and the table makes that an error. The internal functions of the
+generated code keep a prefix that Gleam cannot write.
+
+A test compares the names of the table with `ABI.md` (F234).
 
 ### Failures
 
@@ -151,41 +206,66 @@ place of the texts and of the `Dynamic` tuples.
 - A function opens a `Failure` with a continuation for each case, as
   `dynamic_view` does, because Gleam refuses an `@external` type with
   constructors. A new case is then a compile error in the standard library.
-- `failure_try` is `fn(fn() -> a) -> Result(a, Nil)`.
-- The error that a JavaScript host receives keeps its fields.
+- The expressions of an `assert` have an opaque type and a function that opens
+  it, as they appear alone and in lists. The message is a
+  `Result(String, Nil)`, as the runtime has no `Option`.
+- `_try` becomes `stack_overflow_try`, the only thing that it catches, with the
+  type `fn(fn() -> a) -> Result(a, Nil)`.
+- The error that a JavaScript host receives keeps its fields. It reads the
+  positions of the expressions, so the types of the runtime have them.
+- A program without `failure = "exception"` and without a JavaScript host still
+  builds no details.
+- `code_panic` runs after the literals are emitted, so the functions of the
+  runtime that it needs are requested before, with the function of the panic.
 
 ### Memory
 
-- One way to take memory for a moment: `_heap_base`, scratch memory that is
-  not allocated, goes away, and its users take from the arena between
-  `arena_mark` and `arena_release` (F207).
-- The loads and stores become wasm instructions that the compiler emits, and a
-  builtin without a result is `Nil` in Gleam, so `_memory_release` and the
-  functions that return `0` go away.
+- `_heap_base` goes away (F207). A value of a known size takes its bytes from
+  the arena. A text of unknown size, as the one of `inspect` and of `echo`, is
+  written from `arena_mark`, growing the memory, and is reserved before any
+  other code runs.
+- The loads and stores become wasm instructions that the compiler emits.
+- A function of Rust without a result is `Nil` in Gleam, as an import of the
+  environment is, so `_memory_release` and the functions that return `0` go
+  away.
 
 ### `wasm-opt`
 
 `codegen::WebAssembly` runs it through the `CommandExecutor` and the stdio
-that it receives, as the other commands of the compiler (F211).
+that it receives, as the other commands of the compiler (F211). Two cases
+would become silent and have to stay errors: `ProjectIO::exec` gives 0 for a
+process that a signal ended, which is code shared with the other targets and a
+commit of its own, and the executors in memory give 0 without running
+anything, so they refuse an `opt_level`.
 
 ## Steps
 
 Each step is one or more commits here, with the commit of `gleam-stdlib` that
 goes with them. Between the two, the tests that use the library fail; they
-pass at the end of each step.
+pass at the end of each step. `ABI.md` and `smoke.mjs` change in the commit
+that changes a function of Rust.
 
 1. `wasm-opt` through the `CommandExecutor`.
-2. A benchmark of the functions that leave, and its numbers before the change.
-3. The new primitives, with their tests in both representations of strings.
-4. The functions that leave, one group for each commit, measured.
-5. Memory.
-6. Failures.
-7. Names, the test of the names, and `ABI.md`.
+2. The table of who implements each builtin, with the names of today.
+3. A benchmark of the functions that leave, and its numbers before the change.
+4. The primitives, tested in both representations of strings, and the
+   measurement of the graphemes.
+5. The functions that leave, one group for each commit, measured.
+6. Memory.
+7. Failures.
+8. Names.
 
 ## Checks
 
 - The commands under "Commands" of `AGENTS.md`, and the tests of
-  `gleam-stdlib` on the three targets.
-- The benchmark of each group, before and after, in the commit message.
+  `gleam-stdlib` on the three targets, on WebAssembly also with
+  `string = "JSString"` and with `int = "I32"`.
+- The benchmark of each group, before and after, in the commit message. It
+  runs also with the options of sgleam, `int_overflow = "fail"` and
+  `call_lines`: they apply to the standard library and not to the runtime, so
+  the code that moves pays for them.
 - The size of the programs of `test/language`, before and after.
-- The tests of sgleam against the local compiler.
+- The tests of sgleam against the local compiler and library. It takes both
+  from GitHub, the library at a commit fixed in `engine/build.rs`, so the test
+  overrides them without a commit, and the commit of sgleam that updates them
+  waits for the push of the others.
