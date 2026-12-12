@@ -1,0 +1,20 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+expression: "\npub fn main() {\n    let n = 1\n    case <<1>> {\n        <<x:size(n * 9223372036854775808)>> -> x\n        _ -> 0\n    }\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+    let n = 1
+    case <<1>> {
+        <<x:size(n * 9223372036854775808)>> -> x
+        _ -> 0
+    }
+}
+
+
+----- CONFIG
+int=I64 float=F64
+
+----- ERROR
+IntLiteralOutOfRange { module: "my/mod", location: SrcSpan { start: 69, end: 88 }, value: "9223372036854775808", target: "I64" }

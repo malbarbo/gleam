@@ -19,8 +19,6 @@ What is open, one line each, with where its detail lives.
 
 The numbers are the ones of `plans/review-findings.md`.
 
-- **A crash of the compiler** (F071): an `Int` literal that does not fit, in
-  the size of a pattern segment, as in `<<x:size(n * 18446744073709551616)>>`.
 - **An infinity without an error** (F001, F258): a float literal that does not
   fit in `F32`, in a segment of an expression or of a constant, as in
   `<<1.0e300:float>>`.

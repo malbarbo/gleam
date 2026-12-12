@@ -91,12 +91,12 @@ use walrus::{
 use crate::{
     STDLIB_PACKAGE_NAME,
     ast::{
-        AssignName, AssignmentKind, BinOp, CallArg, ClauseGuard, Constant, PIPE_VARIABLE, Pattern,
-        Publicity, Statement, StringPrefixLeftSideAssignment, TypeAst, TypeAstVar, TypedArg,
-        TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant, TypedCustomType, TypedExpr,
-        TypedExprBitArraySegment, TypedFunction, TypedModule, TypedModuleConstant, TypedPattern,
-        TypedPatternBitArraySegment, TypedRecordConstructor, TypedRecordConstructorArg,
-        TypedStatement,
+        AssignName, AssignmentKind, BinOp, BitArrayOption, CallArg, ClauseGuard, Constant,
+        PIPE_VARIABLE, Pattern, Publicity, Statement, StringPrefixLeftSideAssignment, TypeAst,
+        TypeAstVar, TypedArg, TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant,
+        TypedCustomType, TypedExpr, TypedExprBitArraySegment, TypedFunction, TypedModule,
+        TypedModuleConstant, TypedPattern, TypedPatternBitArraySegment, TypedRecordConstructor,
+        TypedRecordConstructorArg, TypedStatement,
         visit::{self, Visit},
     },
     build::Target,
@@ -1410,9 +1410,25 @@ impl<'a> Generator<'a> {
                         self.visit_typed_pattern(&segment.value);
                     }
                     for option in &segment.options {
+                        // Nor does a size that is a literal.
+                        if let BitArrayOption::Size { value, .. } = option
+                            && let Pattern::BitArraySize(size) = value.as_ref()
+                            && size.compile_time_number().is_some()
+                        {
+                            continue;
+                        }
                         self.visit_typed_pattern_bit_array_option(option);
                     }
                 }
+            }
+
+            fn visit_typed_bit_array_size_int(
+                &mut self,
+                location: &'ast SrcSpan,
+                _string_value: &'ast EcoString,
+                int_value: &'ast BigInt,
+            ) {
+                self.int(location, int_value);
             }
 
             fn visit_typed_expr_bit_array_segment(

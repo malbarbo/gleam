@@ -410,6 +410,23 @@ pub fn main() {
     );
 }
 
+#[test]
+fn int_literal_overflow_in_bit_array_pattern_size() {
+    assert_wasm_validate_error!(
+        r#"
+pub fn main() {
+    let n = 1
+    case <<1>> {
+        <<x:size(n * 9223372036854775808)>> -> x
+        _ -> 0
+    }
+}
+"#,
+        crate::config::WasmInt::I64,
+        crate::config::WasmFloat::F64,
+    );
+}
+
 /// A literal of an imported module is reported in that module.
 #[test]
 fn int_literal_overflow_in_imported_module() {

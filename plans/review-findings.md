@@ -219,10 +219,6 @@ deletes it from this file when it closes it.
   is a union is stored twice and can disagree. Store index: usize in Variant
   always, and derive the tag from the layout of the union where the struct is
   created.
-- **F071**, medium, bug, `compiler-core/src/webassembly.rs:1354`: An Int
-  literal in the size expression of a pattern segment is not checked, and one
-  that does not fit crashes the compiler. Check the Int nodes of a bit array
-  size too.
 - **F074**, medium, `compiler-core/src/webassembly/bit_array.rs:337`:
   Endianness is a bare bool, a type for writing is used for reading, and the
   segment is classified in three places. Store Endianness, give code points an
