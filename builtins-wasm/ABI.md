@@ -261,9 +261,7 @@ comes from, is copied; a bigger one shares the array.
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `_string_byte_size` | `fn(String) -> Int` | |
-| `_string_byte_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in bytes, caller guarantees bounds at code point boundaries; O(n) with JSString |
-| `_string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds |
-| `_string_pop_codeunit` | `fn(String) -> #(Int, String)` | first code unit and rest; `#(0, "")` for `""` |
+| `_string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds at boundaries of code points |
 | `_string_codeunit_size` | `fn(String) -> Int` | in code units |
 | `string_codeunit_at` | `fn(String, Int) -> Int` | the code unit at an index, or -1 out of range |
 | `string_codepoint_at` | `fn(String, Int) -> Int` | the code point that starts at an index in code units, or -1 out of range; U+FFFD for a lone surrogate and for a byte in the middle of a code point |
@@ -271,11 +269,8 @@ comes from, is copied; a bigger one shares the array.
 | `string_codepoint_size` | `fn(Int) -> Int` | the number of code units of a code point, 0 for a negative number |
 | `_string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
 | `_string_starts_with` / `_string_ends_with` | `fn(String, String) -> Bool` | |
-| `_string_remove_prefix` / `_string_remove_suffix` | `fn(String, String) -> String` | unchanged when it does not match |
 | `_string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "JSString"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
-| `_string_concat_list` | `fn(List(String)) -> String` | one allocation |
-| `_string_join` | `fn(List(String), String) -> String` | one allocation |
-| `_string_pop_grapheme` | `fn(String) -> Result(#(String, String), Nil)` | windowed call to `_grapheme_prefix_len` (64 bytes, doubling) |
+| `_string_join` | `fn(List(String), String) -> String` | one allocation; with `""` it concatenates |
 | `_utf_codepoint_to_int` | `fn(UtfCodepoint) -> Int` | identity |
 | `_unsafe_int_to_utf_codepoint` | `fn(Int) -> UtfCodepoint` | identity |
 | `_inspect` | `fn(a) -> String` | existing |
@@ -367,13 +362,6 @@ the text of `string.inspect` of these types are not structural: they call
 hooks of the runtime (`dict_equal`, `dict_hash`, `dict_inspect`, and the same
 for `string_tree`, `bit_array` and `dynamic`), also when they are nested in
 other values.
-
-The module `builtins/string` has the functions of `gleam/string` that search
-a string for another (`string_contains`, `string_crop`, `string_split`,
-`string_split_once` and `string_replace`), written with `_string_find` and
-`_string_codeunit_slice`, so the parts are views and not copies.
-`string_split` with an empty separator gives the graphemes (`[]` for `""`)
-and `string_replace` with an empty pattern returns the input.
 
 **Dynamic**
 

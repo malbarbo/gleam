@@ -32,8 +32,14 @@ fn do_inspect(value: a) -> Repr
 fn repr_to_string(repr: Repr) -> String
 
 @external(erlang, "erlang", "list_to_binary")
-@external(webassembly, "builtins", "_string_concat_list")
-pub fn concat_strings(strings: List(String)) -> String
+pub fn concat_strings(strings: List(String)) -> String {
+  join_strings(strings, "")
+}
+
+@external(webassembly, "builtins", "_string_join")
+fn join_strings(_strings: List(String), _separator: String) -> String {
+  panic as "only for WebAssembly"
+}
 
 @external(erlang, "erlang", "byte_size")
 @external(webassembly, "builtins", "_string_byte_size")

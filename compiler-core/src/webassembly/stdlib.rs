@@ -75,9 +75,7 @@ impl Instructions<'_, '_> {
             | B::IntBitwiseShiftLeft
             | B::IntBitwiseShiftRight
             | B::FloatRound
-            | B::StringByteSlice
             | B::StringCodeunitSlice
-            | B::StringPopCodeunit
             | B::StringCodeunitAt
             | B::StringCodepointAt
             | B::StringCodepointStart
@@ -94,12 +92,8 @@ impl Instructions<'_, '_> {
             | B::BytesFromMemory
             | B::StringStartsWith
             | B::StringEndsWith
-            | B::StringRemovePrefix
-            | B::StringRemoveSuffix
             | B::StringLessThan
-            | B::StringConcatList
             | B::StringJoin
-            | B::StringPopGrapheme
             | B::GlobalGet
             | B::GlobalSet => return false,
         };

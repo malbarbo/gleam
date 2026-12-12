@@ -7,6 +7,8 @@
 use super::{run_ok, run_ok_i64};
 
 const RUST: &str = r#"
+@external(webassembly, "builtins", "_string_codeunit_slice")
+fn codeunit_slice(a: String, start: Int, size: Int) -> String
 @external(webassembly, "builtins", "int_parse")
 fn int_parse(a: String) -> Result(Int, Nil)
 @external(webassembly, "builtins", "int_to_base_string")
@@ -23,14 +25,6 @@ fn length(a: String) -> Int
 fn lowercase(a: String) -> String
 @external(webassembly, "builtins", "string_trim")
 fn trim(a: String) -> String
-@external(webassembly, "builtins", "string_contains")
-fn contains(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "string_split")
-fn split(a: String, b: String) -> List(String)
-@external(webassembly, "builtins", "string_split_once")
-fn split_once(a: String, b: String) -> Result(#(String, String), Nil)
-@external(webassembly, "builtins", "string_replace")
-fn replace(a: String, b: String, c: String) -> String
 @external(webassembly, "builtins", "string_to_graphemes")
 fn to_graphemes(a: String) -> List(String)
 @external(webassembly, "builtins", "string_to_utf_codepoints")
@@ -41,8 +35,6 @@ fn from_utf_codepoints(a: List(UtfCodepoint)) -> String
 fn string_inspect(a: String) -> String
 @external(webassembly, "builtins", "uri_parse_query")
 fn parse_query(a: String) -> Result(List(#(String, String)), Nil)
-@external(webassembly, "builtins", "_string_byte_slice")
-fn byte_slice(a: String, start: Int, length: Int) -> String
 "#;
 
 #[test]
@@ -89,13 +81,6 @@ pub fn main() {{
     let assert 2 = length("e\u{{0301}}x")
     let assert "οδος" = lowercase("ΟΔΟΣ")
     let assert "a b" = trim(" \ta b\n")
-    let assert True = contains("hello", "ll")
-    let assert False = contains("hello", "x")
-    let assert ["a", "b", "", "c"] = split("a,b,,c", ",")
-    let assert ["a", "é", "b"] = split("aéb", "")
-    let assert Ok(#("k", "v=1")) = split_once("k=v=1", "=")
-    let assert Error(Nil) = split_once("kv", "=")
-    let assert "h3ll0" = replace(replace("hello", "e", "3"), "o", "0")
     let assert ["e\u{{0301}}", "x"] = to_graphemes("e\u{{0301}}x")
     let assert "aé" = from_utf_codepoints(to_utf_codepoints("aé"))
     let assert "\"a\\nb\"" = string_inspect("a\nb")
@@ -112,9 +97,8 @@ fn rust_with_views() {
         r#"{RUST}
 pub fn main() {{
     let s = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,abcdefghijklmnopqrstuvwxyz,0123456789abcdefghijklmnopqrstuvwxyz"
-    let view = byte_slice(s, 10, 80)
+    let view = codeunit_slice(s, 10, 80)
     let assert 80 = length(view)
-    let assert ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789abcdefghijklmnop"] = split(view, ",")
     let assert "abcdefghijklmnopqrstuvwxyz,abcdefghijklmnopqrstuvwxyz,0123456789abcdefghijklmnop" = lowercase(view)
 }}
 "#
@@ -140,50 +124,17 @@ fn hash(a: a) -> Int
 
 pub fn main() {{
     let s = "ABCDEFGHIJ0000000000000000000000000000000000000000000000000000000000000000000000042KLMNOPQRSTUVWXYZ"
-    let number = byte_slice(s, 10, 73)
+    let number = codeunit_slice(s, 10, 73)
     let assert Ok(42) = parse_int(number)
     let assert Ok("0") = first(number)
     let assert Ok("2") = last(number)
     let assert True = hash(number) == hash("0000000000000000000000000000000000000000000000000000000000000000000000042")
     let s = "ABCDEFGHIJ\u{{0085}}\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
-    let view = byte_slice(s, 10, 80)
+    let view = codeunit_slice(s, 10, 80)
     let assert "\"\\u{{0085}}\\\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxy\"" = inspect(view)
 }}
 "#
     ));
-}
-
-#[test]
-fn pop_grapheme() {
-    run_ok(
-        r#"
-@external(webassembly, "builtins", "_string_pop_grapheme")
-fn pop_grapheme(a: String) -> Result(#(String, String), Nil)
-@external(webassembly, "builtins", "string_length")
-fn length(a: String) -> Int
-
-fn count(s: String, n: Int) -> Int {
-    case pop_grapheme(s) {
-        Ok(#(_, rest)) -> count(rest, n + 1)
-        Error(Nil) -> n
-    }
-}
-
-pub fn main() {
-    let assert Error(Nil) = pop_grapheme("")
-    let assert Ok(#("a", "bc")) = pop_grapheme("abc")
-    let assert Ok(#("e\u{0301}", "x")) = pop_grapheme("e\u{0301}x")
-    let assert Ok(#("👨‍👩‍👧", "!")) = pop_grapheme("👨‍👩‍👧!")
-    // a grapheme bigger than the first window of 64 bytes
-    let big = "e\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}"
-    let assert Ok(#(first, "z")) = pop_grapheme(big <> "z")
-    let assert True = first == big
-    let s = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzé👍🏽e\u{0301}"
-    let assert True = count(s, 0) == length(s)
-    let assert 101 = count(s, 0)
-}
-"#,
-    );
 }
 
 /// A function of builtins-wasm that takes and returns only numbers is called

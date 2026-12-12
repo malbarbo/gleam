@@ -481,18 +481,13 @@ impl Instructions<'_, '_> {
             })
     }
 
-    /// `[] -> []`: runs `body` when `with_separator` and an element was
-    /// `seen`, so that the separator goes before every element but the
-    /// first.
+    /// `[] -> []`: runs `body` when an element was `seen`, so that the
+    /// separator goes before every element but the first.
     pub(super) fn separator_before(
         &mut self,
-        with_separator: bool,
         seen: LocalId,
         body: &dyn Fn(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        if !with_separator {
-            return self;
-        }
         self.local_get(seen)
             .if_(InstrSeqType::Simple(None), |then_s| body(then_s))
             .i32_const(1)
@@ -507,20 +502,6 @@ pub(super) struct StringListCons {
     index: TypeId,
     rest_field: u32,
     first_field: Option<u32>,
-}
-
-/// The name and the parameters of `_string_join`, or of
-/// `_string_concat_list` without a separator.
-pub(super) fn string_join_signature(
-    with_separator: bool,
-    strings: LocalId,
-    separator: LocalId,
-) -> (&'static str, Vec<LocalId>) {
-    if with_separator {
-        ("_string_join", vec![strings, separator])
-    } else {
-        ("_string_concat_list", vec![strings])
-    }
 }
 
 impl<'a> Generator<'a> {
@@ -861,27 +842,23 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_byte_slice(s, start, length)`: the caller guarantees that the
-    /// slice is in `s` and starts and ends at boundaries of code points, as
-    /// `string.drop_start` of the stdlib does; otherwise the result is not
-    /// specified, as on the other targets, which differ there too. A view
-    /// over `s` unless the slice is small.
-    pub(super) fn code_string_byte_slice(&mut self) -> FunctionId {
-        match self.string {
-            StringType::Utf8(_) => self.code_string_slice("_string_byte_slice"),
-            StringType::Js(js) => self.code_js_string_byte_slice(js),
-        }
-    }
-
-    /// `name(s, start, length)`: `string_slice` with `Int` arguments.
-    fn code_string_slice(&mut self, name: &str) -> FunctionId {
+    /// `_string_codeunit_slice(s, start, length)`: the caller guarantees that
+    /// the slice is in `s` and starts and ends at boundaries of code points;
+    /// otherwise the result is not specified. A view over `s` unless the slice
+    /// is small.
+    pub(super) fn code_string_codeunit_slice(&mut self) -> FunctionId {
         let string_vt = self.string.val_type();
         let int_vt = self.int.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
         let start = self.wasm_local(int_vt); // Int
         let len = self.wasm_local(int_vt); // Int
-        let mut function = Function::new(self, name, &[s, start, len], &[string_vt]);
+        let mut function = Function::new(
+            self,
+            "_string_codeunit_slice",
+            &[s, start, len],
+            &[string_vt],
+        );
         let _ = function
             .extend_instructions(self)
             .local_get(s)
@@ -890,63 +867,6 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .int_to_i32()
             .string_slice()
-            .end();
-        function.finish(self)
-    }
-
-    /// `_string_codeunit_slice(s, start, length)`, in the code units of the
-    /// representation: the bytes with UTF8, so it is `_string_byte_slice`,
-    /// and the UTF-16 units with JSString. The caller guarantees the bounds.
-    pub(super) fn code_string_codeunit_slice(&mut self) -> FunctionId {
-        match self.string {
-            StringType::Utf8(_) => {
-                self.get_function_builtin_external(BuiltinFunctionExternal::StringByteSlice)
-            }
-            StringType::Js(_) => self.code_string_slice("_string_codeunit_slice"),
-        }
-    }
-
-    /// `_string_pop_codeunit(s)`: the first code unit of `s`, as
-    /// `_string_codeunit_slice` counts them, and the rest.
-    pub(super) fn code_string_pop_codeunit(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
-        let tuple = type_::tuple(vec![type_::int(), type_::string()]);
-        let tuple_vt = self.val_type(&tuple);
-        let tuple_index = self.type_index(&tuple);
-        // params
-        let s = self.wasm_local(string_vt); // String
-        // locals
-        let len = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_string_pop_codeunit", &[s], &[tuple_vt]);
-        #[rustfmt::skip]
-        let _ = function
-            .extend_instructions(self)
-            .local_get(s)
-            .string_len()
-            .local_tee(len)
-            .if_else(
-                tuple_vt,
-                |then_s| {
-                    let _ = then_s
-                        .local_get(s)
-                        .i32_const(0)
-                        .string_get()
-                        .i32_to_int()
-                        .local_get(s)
-                        .i32_const(1)
-                        .local_get(len)
-                        .i32_const(1)
-                        .i32_sub()
-                        .string_slice()
-                        .struct_new(tuple_index);
-                },
-                |else_s| {
-                    let _ = else_s
-                        .int_const(&0.into())
-                        .local_get(s)
-                        .struct_new(tuple_index);
-                },
-            )
             .end();
         function.finish(self)
     }
@@ -1266,55 +1186,6 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_remove_prefix` and `_string_remove_suffix`: the string without
-    /// the affix, or the string itself when it does not match.
-    pub(super) fn code_string_remove_affix(&mut self, prefix: bool) -> FunctionId {
-        let string_vt = self.string.val_type();
-        let matches = self.get_function_builtin_external(if prefix {
-            BuiltinFunctionExternal::StringStartsWith
-        } else {
-            BuiltinFunctionExternal::StringEndsWith
-        });
-        // params
-        let s = self.wasm_local(string_vt); // String
-        let affix = self.wasm_local(string_vt); // String
-        let name = if prefix {
-            "_string_remove_prefix"
-        } else {
-            "_string_remove_suffix"
-        };
-        let mut function = Function::new(self, name, &[s, affix], &[string_vt]);
-        #[rustfmt::skip]
-        let _ = function
-            .extend_instructions(self)
-            .local_get(s)
-            .local_get(affix)
-            .call(matches)
-            .if_else(
-                string_vt,
-                |then_s| {
-                    let _ = then_s.local_get(s);
-                    let _ = if prefix {
-                        then_s.local_get(affix).string_len()
-                    } else {
-                        then_s.i32_const(0)
-                    };
-                    let _ = then_s
-                        .local_get(s)
-                        .string_len()
-                        .local_get(affix)
-                        .string_len()
-                        .i32_sub()
-                        .string_slice();
-                },
-                |else_s| {
-                    let _ = else_s.local_get(s);
-                },
-            )
-            .end();
-        function.finish(self)
-    }
-
     /// In the order of the code points, as on Erlang: byte-wise with UTF8.
     /// With JSString, the order of the UTF-16 units differs from it when the
     /// first different units are a surrogate and a unit from 0xE000, which
@@ -1414,12 +1285,11 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_concat_list(strings)` and `_string_join(strings, separator)`:
-    /// one pass to size the result and another to copy, so the cost is linear
-    /// in the total size instead of quadratic as with repeated `<>`.
-    pub(super) fn code_string_join(&mut self, with_separator: bool) -> FunctionId {
+    /// `_string_join(strings, separator)`: one pass to size the result and
+    /// another to copy, so the cost is linear in the total size instead of quadratic as with repeated `<>`.
+    pub(super) fn code_string_join(&mut self) -> FunctionId {
         if let StringType::Js(js) = self.string {
-            return self.code_js_string_join(js, with_separator);
+            return self.code_js_string_join(js);
         }
         let string_vt = self.string.val_type();
         let cons = self.string_list_cons();
@@ -1433,11 +1303,10 @@ impl<'a> Generator<'a> {
         let pos = self.wasm_local(ValType::I32); // I32
         let seen = self.wasm_local(ValType::I32); // Bool
         let r = self.wasm_local(self.bytes.val_type());
-        let (name, params) = string_join_signature(with_separator, strings, separator);
-        let mut function = Function::new(self, name, &params, &[string_vt]);
+        let mut function = Function::new(self, "_string_join", &[strings, separator], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.string_list_for_each(cons, strings, l, item, &|s| {
-            let _ = s.separator_before(with_separator, seen, &|s| {
+            let _ = s.separator_before(seen, &|s| {
                 let _ = s
                     .local_get(total)
                     .local_get(separator)
@@ -1459,7 +1328,7 @@ impl<'a> Generator<'a> {
             .i32_const(0)
             .local_set(seen);
         let _ = instructions.string_list_for_each(cons, strings, l, item, &|s| {
-            let _ = s.separator_before(with_separator, seen, &|s| {
+            let _ = s.separator_before(seen, &|s| {
                 let _ = s
                     .local_get(r)
                     .local_get(pos)
@@ -1491,100 +1360,4 @@ impl<'a> Generator<'a> {
         let _ = instructions.local_get(r).string_from_bytes().end();
         function.finish(self)
     }
-
-    /// `_string_pop_grapheme(s)`: asks Rust for the length of the first
-    /// grapheme of a window of the string, doubling the window while the
-    /// grapheme could continue past it, so the cost is O(grapheme) and not
-    /// O(string). Both parts are slices of `s`.
-    pub(super) fn code_string_pop_grapheme(&mut self) -> FunctionId {
-        if let StringType::Js(js) = self.string {
-            return self.code_js_string_pop_grapheme(js);
-        }
-        let string_vt = self.string.val_type();
-        let pair = type_::tuple(vec![type_::string(), type_::string()]);
-        let pair_index = self.type_index(&pair);
-        let result_vt = self.val_type(&type_::result(pair.clone(), type_::nil()));
-        let ok_fn = self.ok_variant_constructor(pair.clone(), type_::nil());
-        let error_fn = self.error_variant_constructor(pair, type_::nil());
-        let lower_string = self.function_lower_string();
-        let prefix_len = self.rust_function(GRAPHEME_PREFIX_LEN);
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
-        // params
-        let s = self.wasm_local(string_vt);
-        // locals
-        let len = self.wasm_local(ValType::I32);
-        let window = self.wasm_local(ValType::I32);
-        let n = self.wasm_local(ValType::I32);
-        let mark = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_string_pop_grapheme", &[s], &[result_vt]);
-        #[rustfmt::skip]
-        let _ = function
-            .extend_instructions(self)
-            .local_get(s)
-            .string_len()
-            .local_tee(len)
-            .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |then_s| {
-                let _ = then_s.nil_const().call(error_fn).return_();
-            })
-            .i32_const(GRAPHEME_WINDOW)
-            .local_set(window)
-            .call(arena_mark)
-            .local_set(mark)
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    // window = min(window, len)
-                    .local_get(window)
-                    .local_get(len)
-                    .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
-                        let _ = then_s.local_get(len).local_set(window);
-                    })
-                    .local_get(s)
-                    .i32_const(0)
-                    .local_get(window)
-                    .string_slice()
-                    .call(lower_string)
-                    // complete when the window is the whole string
-                    .local_get(window)
-                    .local_get(len)
-                    .i32_eq()
-                    .call(prefix_len)
-                    .local_set(n)
-                    .local_get(mark)
-                    .call(arena_release)
-                    .local_get(n)
-                    .i32_const(0)
-                    .i32_lt_s()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
-                        let _ = then_s
-                            .local_get(window)
-                            .i32_const(1)
-                            .i32_shl()
-                            .local_set(window)
-                            .br(loop_id);
-                    });
-            })
-            .local_get(s)
-            .i32_const(0)
-            .local_get(n)
-            .string_slice()
-            .local_get(s)
-            .local_get(n)
-            .local_get(len)
-            .local_get(n)
-            .i32_sub()
-            .string_slice()
-            .struct_new(pair_index)
-            .call(ok_fn)
-            .end();
-        function.finish(self)
-    }
 }
-
-pub(super) const GRAPHEME_PREFIX_LEN: &str = "_grapheme_prefix_len";
-
-/// The first window of `_string_pop_grapheme`, in bytes.
-pub(super) const GRAPHEME_WINDOW: i32 = 64;

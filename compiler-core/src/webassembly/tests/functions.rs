@@ -1737,8 +1737,8 @@ fn concat(a: String, b: String) -> String
 @external(webassembly, "builtins", "_string_byte_size")
 fn num_bytes(a: String) -> Int
 
-@external(webassembly, "builtins", "_string_byte_slice")
-fn byte_slice(a: String, start: Int, len: Int) -> String
+@external(webassembly, "builtins", "_string_codeunit_slice")
+fn codeunit_slice(a: String, start: Int, len: Int) -> String
 
 @external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
 fn to_codepoint(i: Int) -> UtfCodepoint
@@ -1757,7 +1757,7 @@ pub fn main() {
     assert c("a", "b") == "ab"
     assert apply2(concat, "x", "y") == "xy"
     assert apply(num_bytes, "abc") == 3
-    assert apply3(byte_slice, "abc", 1, 1) == "b"
+    assert apply3(codeunit_slice, "abc", 1, 1) == "b"
     assert apply(to_codepoint, 97) == to_codepoint(97)
     assert apply(parse_int, "42") == Ok(42)
     assert tail("a") == "a!"

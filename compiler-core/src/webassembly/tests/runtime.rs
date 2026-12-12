@@ -973,19 +973,8 @@ pub fn main() {
     );
 }
 
-/// The functions of `builtins/string`. The results don't depend on the code
-/// units of the representation, so the program runs with both.
-const STRING_SEARCH: &str = r#"
-@external(webassembly, "builtins", "string_contains")
-fn contains(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "string_crop")
-fn crop(a: String, b: String) -> String
-@external(webassembly, "builtins", "string_split")
-fn split(a: String, b: String) -> List(String)
-@external(webassembly, "builtins", "string_split_once")
-fn split_once(a: String, b: String) -> Result(#(String, String), Nil)
-@external(webassembly, "builtins", "string_replace")
-fn replace(a: String, b: String, c: String) -> String
+/// `_string_find` against a search letter by letter, in both representations.
+const STRING_FIND: &str = r#"
 @external(webassembly, "builtins", "_string_find")
 fn find(a: String, b: String, from: Int) -> Int
 @external(webassembly, "builtins", "_string_codeunit_size")
@@ -996,42 +985,7 @@ fn slice(a: String, start: Int, length: Int) -> String
 fn starts_with(a: String, b: String) -> Bool
 
 pub fn main() {
-  let assert True = contains("hello", "ll")
-  let assert True = contains("hello", "")
-  let assert True = contains("", "")
-  let assert False = contains("hello", "lo!")
-  let assert False = contains("", "a")
-  let assert "Lone Gunmen" = crop("The Lone Gunmen", "Lone")
-  let assert "abc" = crop("abc", "x")
-  let assert "abc" = crop("abc", "")
-  let assert "bcbc" = crop("abcbc", "bc")
-  let assert ["a", "b", "c"] = split("a,b,c", ",")
-  let assert ["a", "", "b"] = split("a,,b", ",")
-  let assert ["", "a", ""] = split(",a,", ",")
-  let assert ["abc"] = split("abc", ",")
-  let assert [""] = split("", ",")
-  let assert [] = split("", "")
-  let assert ["a", "e\u{0301}"] = split("ae\u{0301}", "")
-  let assert ["", "a"] = split("aaa", "aa")
-  let assert ["a", "b", ""] = split("a::b::", "::")
-  let assert ["a", "😀", "é"] = split("a🎉😀🎉é", "🎉")
-  let assert Ok(#("a", "b=c")) = split_once("a=b=c", "=")
-  let assert Error(Nil) = split_once("abc", "=")
-  let assert Ok(#("", "abc")) = split_once("abc", "")
-  let assert Ok(#("", "")) = split_once("=", "=")
-  let assert Ok(#("é", "😀")) = split_once("é🎉😀", "🎉")
-  let assert "www-example-com" = replace("www.example.com", ".", "-")
-  let assert "ba" = replace("aaa", "aa", "b")
-  let assert "abc" = replace("abc", "", "x")
-  let assert "" = replace("abc", "abc", "")
-  let assert "" = replace("", "a", "b")
-  let assert "aYYbYYc" = replace("aXbXc", "X", "YY")
-  let assert "a😀b😀" = replace("aébé", "é", "😀")
-  // parts of a big string, which are views with UTF8
-  let big = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,abcdefghijklmnopqrstuvwxyz,0123456789abcdefghijklmnopqrstuvwxyz"
-  let assert Ok(#(_, rest)) = split_once(big, ",")
-  let assert ["abcdefghijklmnopqrstuvwxyz", "0123456789abcdefghijklmnopqrstuvwxyz"] = split(rest, ",")
-  let assert "abcdefghijklmnopqrstuvwxyz" <> _ = crop(big, "abc")
+  assert find("olá🎉😀", "😀", 0) == size("olá🎉")
   // every haystack of up to 6 letters from {a, b} against every needle of up
   // to 3 letters, from every index
   let assert True = all(words(6), fn(h) {
@@ -1086,8 +1040,8 @@ fn range(from: Int, to: Int) -> List(Int) {
 "#;
 
 #[test]
-fn string_search() {
-    let result = run_wasm(STRING_SEARCH, vec![]);
+fn string_find() {
+    let result = run_wasm(STRING_FIND, vec![]);
     assert!(
         result.status.success(),
         "WASM execution failed:\n{}",
@@ -1096,8 +1050,8 @@ fn string_search() {
 }
 
 #[test]
-fn string_search_js_string() {
-    let result = super::run_wasm_js(STRING_SEARCH, &[]);
+fn string_find_js_string() {
+    let result = super::run_wasm_js(STRING_FIND, &[]);
     assert!(
         result.status.success(),
         "WASM execution failed:\n{}",

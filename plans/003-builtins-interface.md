@@ -151,7 +151,7 @@ both representations, forwards and backwards.
 | `StringTree` | `string_tree_is_empty`, `_lowercase`, `_uppercase`, `_reverse`, `_replace`, `_split`, `_append`, `_from_strings`, `_is_equal` |
 | `Dict` | `dict_drop`, `_take`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list`, `_merge` and the 3 `dict_transient_*` |
 | `Dynamic` | `dynamic_int`, `_float`, `_string`, `_bool`, `_bit_array`, `_list`, `_dict`, which `_dynamic_cast` already does, and `dynamic_is_null`, `_classify`, `_decode_int`, `_decode_float`, `_decode_string`, `_decode_bit_array`, `_decode_list_items` |
-| Strings of the compiler | `_string_pop_codeunit`, `_string_pop_grapheme`, `_string_byte_slice`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_join` |
+| Strings of the compiler | `_string_pop_codeunit`, `_string_pop_grapheme`, `_string_byte_slice`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_concat_list` |
 | Graphemes in Rust | `string_to_graphemes`, `string_slice`, `string_drop_start`, `string_drop_end`, `string_first`, `string_last`, `string_reverse` |
 | Other strings in Rust | the 3 `string_trim*`, `string_to_utf_codepoints`, `string_from_utf_codepoints` |
 | URI in Rust | `uri_percent_encode`, `uri_percent_decode`, `uri_parse_query` |
@@ -160,6 +160,10 @@ both representations, forwards and backwards.
 These are 80 of the 179. With the 9 functions of the table of primitives that
 the standard library does not declare today, 108 remain. 38 of them are one or
 a few instructions, the arithmetic and the conversions of numbers.
+
+`_string_join` stays and `_string_concat_list` leaves, not the opposite: an
+empty separator concatenates, and a `join` written over the list with the
+separators took from 3.8 to 5 times the time.
 
 `dynamic_view` gives a whole list, and not its first item and the rest, so
 that the functions that decode and classify a `Dynamic` are written over it.

@@ -250,24 +250,14 @@ pub fn main() {{
 const STRING: &str = r#"
 @external(webassembly, "builtins", "_string_byte_size")
 fn byte_size(a: String) -> Int
-@external(webassembly, "builtins", "_string_byte_slice")
-fn byte_slice(a: String, start: Int, length: Int) -> String
 @external(webassembly, "builtins", "_string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, length: Int) -> String
-@external(webassembly, "builtins", "_string_pop_codeunit")
-fn pop_codeunit(a: String) -> #(Int, String)
 @external(webassembly, "builtins", "_string_starts_with")
 fn starts_with(a: String, b: String) -> Bool
 @external(webassembly, "builtins", "_string_ends_with")
 fn ends_with(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_remove_prefix")
-fn remove_prefix(a: String, b: String) -> String
-@external(webassembly, "builtins", "_string_remove_suffix")
-fn remove_suffix(a: String, b: String) -> String
 @external(webassembly, "builtins", "_string_less_than")
 fn less_than(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_concat_list")
-fn concat(a: List(String)) -> String
 @external(webassembly, "builtins", "_string_join")
 fn join(a: List(String), b: String) -> String
 @external(webassembly, "builtins", "_utf_codepoint_to_int")
@@ -283,12 +273,10 @@ fn string_bytes() {
 pub fn main() {{
     let assert 0 = byte_size("")
     let assert 6 = byte_size("héllo")
-    let assert "ll" = byte_slice("hello", 2, 2)
-    let assert "" = byte_slice("hello", 5, 0)
+    let assert "ll" = codeunit_slice("hello", 2, 2)
+    let assert "" = codeunit_slice("hello", 5, 0)
     // the code units are the bytes
     let assert "á" = codeunit_slice("olá", 2, 2)
-    let assert #(104, "ello") = pop_codeunit("hello")
-    let assert #(0, "") = pop_codeunit("")
     let assert True = starts_with("hello", "he")
     let assert True = starts_with("hello", "")
     let assert False = starts_with("he", "hello")
@@ -296,10 +284,6 @@ pub fn main() {{
     let assert True = ends_with("hello", "")
     let assert False = ends_with("hello", "he")
     let assert False = ends_with("lo", "hello")
-    let assert "llo" = remove_prefix("hello", "he")
-    let assert "hello" = remove_prefix("hello", "x")
-    let assert "he" = remove_suffix("hello", "llo")
-    let assert "hello" = remove_suffix("hello", "x")
     let assert True = less_than("abc", "abd")
     let assert True = less_than("ab", "abc")
     let assert False = less_than("abc", "abc")
@@ -318,8 +302,8 @@ fn string_join() {
     run_ok(&format!(
         r#"{STRING}
 pub fn main() {{
-    let assert "" = concat([])
-    let assert "abc" = concat(["a", "", "bc"])
+    let assert "" = join([], "")
+    let assert "abc" = join(["a", "", "bc"], "")
     let assert "" = join([], ", ")
     let assert "a" = join(["a"], ", ")
     let assert "a, b, c" = join(["a", "b", "c"], ", ")
@@ -339,23 +323,21 @@ fn string_views() {
         r#"{STRING}
 pub fn main() {{
     let s = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
-    let view = byte_slice(s, 10, 80)
+    let view = codeunit_slice(s, 10, 80)
     let assert 80 = byte_size(view)
     let assert True = view == "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqr"
     let assert True = starts_with(view, "abc")
     let assert True = ends_with(view, "pqr")
-    let assert #(97, rest) = pop_codeunit(view)
+    let rest = codeunit_slice(view, 1, 79)
     let assert 79 = byte_size(rest)
     let assert True = starts_with(rest, "bcd")
-    let assert "bcd" = byte_slice(rest, 0, 3)
-    let assert "abc!" = byte_slice(view, 0, 3) <> "!"
+    let assert "bcd" = codeunit_slice(rest, 0, 3)
+    let assert "abc!" = codeunit_slice(view, 0, 3) <> "!"
     let assert "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqr" = view
     let assert "abc" <> tail = view
     let assert True = starts_with(tail, "defg")
     let assert True = less_than(view, rest)
-    let assert "x-abc-qr" = join(["x", byte_slice(view, 0, 3), byte_slice(view, 78, 2)], "-")
-    let assert "bcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqr" = remove_prefix(view, "a")
-    let assert "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopq" = remove_suffix(view, "r")
+    let assert "x-abc-qr" = join(["x", codeunit_slice(view, 0, 3), codeunit_slice(view, 78, 2)], "-")
 }}
 "#
     ));
@@ -371,9 +353,9 @@ fn inspect(a: a) -> String
 
 pub fn main() {{
     let s = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
-    let view = byte_slice(s, 10, 80)
+    let view = codeunit_slice(s, 10, 80)
     echo view
-    echo #(byte_slice(view, 70, 10), inspect(view) == "\"" <> view <> "\"")
+    echo #(codeunit_slice(view, 70, 10), inspect(view) == "\"" <> view <> "\"")
 }}
 "#
         ),
@@ -409,7 +391,7 @@ type Shape {{
 
 pub fn main() {{
     let s = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
-    let view = byte_slice(s, 10, 80)
+    let view = codeunit_slice(s, 10, 80)
     let copy = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqr"
     let assert True = hash(view) == hash(copy)
     let assert False = hash("a") == hash("b")

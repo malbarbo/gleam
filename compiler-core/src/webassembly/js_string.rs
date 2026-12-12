@@ -38,8 +38,6 @@ pub(super) struct JsString {
     pub(super) code_point_at: FunctionId,
     /// `(a, b) -> String`.
     pub(super) concat: FunctionId,
-    /// `(s, start, end) -> String`: the units from `start` to `end`.
-    pub(super) substring: FunctionId,
     /// `(s, start, len) -> String`: the `len` units from `start`, as
     /// `string_slice`.
     pub(super) slice: FunctionId,
@@ -128,7 +126,6 @@ impl JsString {
             char_code_at,
             code_point_at,
             concat,
-            substring,
             slice,
             equals,
             utf8_len,
@@ -686,14 +683,6 @@ fn get_utf8(
         });
 }
 
-impl Instructions<'_, '_> {
-    /// `[] -> [n]`, see `utf8_width`.
-    fn js_utf8_width(&mut self, c: LocalId) -> &mut Self {
-        utf8_width(self.builder(), c);
-        self
-    }
-}
-
 impl<'a> Generator<'a> {
     /// A string literal is imported, see `CONSTANTS_MODULE`.
     pub(super) fn js_string_literal(&mut self, string: &str) -> GlobalId {
@@ -732,36 +721,10 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_byte_slice(s, start, length)`, through the UTF-8 bytes of
-    /// the whole of `s`, so it takes time in its length. Out of the
-    /// boundaries of code points, which the caller guarantees, the bytes are
-    /// decoded as if they were whole characters: a character cut at the end
-    /// is completed with the bytes after the slice, and one cut at the start
-    /// gives a wrong character or a trap.
-    pub(super) fn code_js_string_byte_slice(&mut self, js: JsString) -> FunctionId {
-        let int_vt = self.int.val_type();
-        // params
-        let s = self.wasm_local(EXTERN);
-        let start = self.wasm_local(int_vt);
-        let len = self.wasm_local(int_vt);
-        let mut function = Function::new(self, "_string_byte_slice", &[s, start, len], &[EXTERN]);
-        let _ = function
-            .extend_instructions(self)
-            .local_get(s)
-            .call(js.to_utf8)
-            .local_get(start)
-            .int_to_i32()
-            .local_get(len)
-            .int_to_i32()
-            .call(js.from_utf8)
-            .end();
-        function.finish(self)
-    }
-
-    /// `_string_concat_list(strings)` and `_string_join(strings, separator)`:
+    /// `_string_join(strings, separator)`:
     /// a JavaScript string is a rope, so the strings are concatenated one
     /// after the other.
-    pub(super) fn code_js_string_join(&mut self, js: JsString, with_separator: bool) -> FunctionId {
+    pub(super) fn code_js_string_join(&mut self, js: JsString) -> FunctionId {
         let cons = self.string_list_cons();
         let empty = self.string_index(&"".into());
         // params
@@ -772,15 +735,14 @@ impl<'a> Generator<'a> {
         let item = self.wasm_local(EXTERN);
         let seen = self.wasm_local(ValType::I32);
         let joined = self.wasm_local(EXTERN);
-        let (name, params) = string_join_signature(with_separator, strings, separator);
-        let mut function = Function::new(self, name, &params, &[EXTERN]);
+        let mut function = Function::new(self, "_string_join", &[strings, separator], &[EXTERN]);
         let _ = function
             .extend_instructions(self)
             .global_as_non_null(empty)
             .local_set(joined)
             .string_list_for_each(cons, strings, l, item, &|s| {
                 let _ = s
-                    .separator_before(with_separator, seen, &|s| {
+                    .separator_before(seen, &|s| {
                         let _ = s
                             .local_get(joined)
                             .local_get(separator)
@@ -793,135 +755,6 @@ impl<'a> Generator<'a> {
                     .local_set(joined);
             })
             .local_get(joined)
-            .end();
-        function.finish(self)
-    }
-
-    /// `_string_pop_grapheme(s)`, like the UTF-8 version, with the window in
-    /// units: only the window is converted for Rust, and the length in bytes
-    /// of the grapheme is converted back to units.
-    pub(super) fn code_js_string_pop_grapheme(&mut self, js: JsString) -> FunctionId {
-        let pair = type_::tuple(vec![type_::string(), type_::string()]);
-        let pair_index = self.type_index(&pair);
-        let result_vt = self.val_type(&type_::result(pair.clone(), type_::nil()));
-        let ok_fn = self.ok_variant_constructor(pair.clone(), type_::nil());
-        let error_fn = self.error_variant_constructor(pair, type_::nil());
-        let lower_string = self.function_lower_string();
-        let prefix_len = self.rust_function(GRAPHEME_PREFIX_LEN);
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
-        // params
-        let s = self.wasm_local(EXTERN);
-        // locals
-        let len = self.wasm_local(ValType::I32);
-        let window = self.wasm_local(ValType::I32);
-        let w = self.wasm_local(ValType::I32);
-        let n = self.wasm_local(ValType::I32);
-        let mark = self.wasm_local(ValType::I32);
-        let c = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_string_pop_grapheme", &[s], &[result_vt]);
-        let mut instructions = function.extend_instructions(self);
-        #[rustfmt::skip]
-        let _ = instructions
-            .local_get(s)
-            .call(js.length)
-            .local_tee(len)
-            .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |then_s| {
-                let _ = then_s.nil_const().call(error_fn).return_();
-            })
-            .i32_const(GRAPHEME_WINDOW)
-            .local_set(window)
-            .call(arena_mark)
-            .local_set(mark)
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    // w = min(window, len), without splitting a pair
-                    .local_get(window)
-                    .local_get(len)
-                    .local_get(window)
-                    .local_get(len)
-                    .i32_lt_u()
-                    .select(None)
-                    .local_tee(w)
-                    .local_get(len)
-                    .i32_lt_u()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
-                        let _ = then_s
-                            .local_get(s)
-                            .local_get(w)
-                            .i32_const(1)
-                            .i32_sub()
-                            .call(js.code_point_at)
-                            .i32_const(0x10000)
-                            .i32_ge_u()
-                            .local_get(w)
-                            .i32_add()
-                            .local_set(w);
-                    })
-                    .local_get(s)
-                    .i32_const(0)
-                    .local_get(w)
-                    .call(js.substring)
-                    .call(lower_string)
-                    // complete when the window is the whole string
-                    .local_get(w)
-                    .local_get(len)
-                    .i32_eq()
-                    .call(prefix_len)
-                    .local_set(n)
-                    .local_get(mark)
-                    .call(arena_release)
-                    .local_get(n)
-                    .i32_const(0)
-                    .i32_lt_s()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
-                        let _ = then_s
-                            .local_get(window)
-                            .i32_const(1)
-                            .i32_shl()
-                            .local_set(window)
-                            .br(loop_id);
-                    });
-            })
-            // w = the units of the first n bytes
-            .i32_const(0)
-            .local_set(w)
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(s)
-                    .local_get(w)
-                    .call(js.code_point_at)
-                    .local_set(c)
-                    .local_get(n)
-                    .js_utf8_width(c)
-                    .i32_sub()
-                    .local_set(n)
-                    .local_get(w)
-                    .i32_const(1)
-                    .i32_add()
-                    .local_get(c)
-                    .i32_const(0x10000)
-                    .i32_ge_u()
-                    .i32_add()
-                    .local_set(w)
-                    .local_get(n)
-                    .i32_const(0)
-                    .i32_gt_s()
-                    .br_if(loop_id);
-            })
-            .local_get(s)
-            .i32_const(0)
-            .local_get(w)
-            .call(js.substring)
-            .local_get(s)
-            .local_get(w)
-            .local_get(len)
-            .call(js.substring)
-            .struct_new(pair_index)
-            .call(ok_fn)
             .end();
         function.finish(self)
     }

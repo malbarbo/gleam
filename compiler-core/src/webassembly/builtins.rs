@@ -216,12 +216,8 @@ pub(super) enum BuiltinFunctionExternal {
     FloatSquareRoot,
     #[strum(serialize = "_string_byte_size")]
     StringByteSize,
-    #[strum(serialize = "_string_byte_slice")]
-    StringByteSlice,
     #[strum(serialize = "_string_codeunit_slice")]
     StringCodeunitSlice,
-    #[strum(serialize = "_string_pop_codeunit")]
-    StringPopCodeunit,
     #[strum(serialize = "_string_codeunit_size")]
     StringCodeunitSize,
     #[strum(serialize = "string_codeunit_at")]
@@ -238,22 +234,14 @@ pub(super) enum BuiltinFunctionExternal {
     StringStartsWith,
     #[strum(serialize = "_string_ends_with")]
     StringEndsWith,
-    #[strum(serialize = "_string_remove_prefix")]
-    StringRemovePrefix,
-    #[strum(serialize = "_string_remove_suffix")]
-    StringRemoveSuffix,
     #[strum(serialize = "_string_less_than")]
     StringLessThan,
-    #[strum(serialize = "_string_concat_list")]
-    StringConcatList,
     #[strum(serialize = "_string_join")]
     StringJoin,
     #[strum(serialize = "_utf_codepoint_to_int")]
     UtfCodepointToInt,
     #[strum(serialize = "_unsafe_int_to_utf_codepoint")]
     UnsafeIntToUtfCodepoint,
-    #[strum(serialize = "_string_pop_grapheme")]
-    StringPopGrapheme,
     #[strum(serialize = "_bytes_new")]
     BytesNew,
     #[strum(serialize = "_bytes_size")]
@@ -304,7 +292,7 @@ impl BuiltinFunctionExternal {
     /// The type of the params and of the result.
     pub(super) fn type_(&self) -> (Vec<BuiltinType>, BuiltinType) {
         use BuiltinFunctionExternal as B;
-        use type_::{bit_array, bool, float, int, list, nil, result, string, tuple, utf_codepoint};
+        use type_::{bit_array, bool, float, int, list, nil, string, utf_codepoint};
         let ext = BuiltinType::External;
         let dynamic = || {
             Arc::new(Type::Named {
@@ -355,8 +343,7 @@ impl BuiltinFunctionExternal {
             B::FloatFloor | B::FloatCeiling | B::FloatSquareRoot => (vec![float()], float()),
             B::FloatTruncate | B::FloatRound => (vec![float()], int()),
             B::StringByteSize => (vec![string()], int()),
-            B::StringByteSlice | B::StringCodeunitSlice => (vec![string(), int(), int()], string()),
-            B::StringPopCodeunit => (vec![string()], tuple(vec![int(), string()])),
+            B::StringCodeunitSlice => (vec![string(), int(), int()], string()),
             B::StringCodeunitSize => (vec![string()], int()),
             B::StringCodeunitAt | B::StringCodepointAt | B::StringCodepointStart => {
                 (vec![string(), int()], int())
@@ -366,15 +353,9 @@ impl BuiltinFunctionExternal {
             B::StringStartsWith | B::StringEndsWith | B::StringLessThan => {
                 (vec![string(), string()], bool())
             }
-            B::StringRemovePrefix | B::StringRemoveSuffix => (vec![string(), string()], string()),
-            B::StringConcatList => (vec![list(string())], string()),
             B::StringJoin => (vec![list(string()), string()], string()),
             B::UtfCodepointToInt => (vec![utf_codepoint()], int()),
             B::UnsafeIntToUtfCodepoint => (vec![int()], utf_codepoint()),
-            B::StringPopGrapheme => (
-                vec![string()],
-                result(tuple(vec![string(), string()]), nil()),
-            ),
             B::BytesNew => return (vec![int().into()], ext("Words")),
             B::BytesSize => return (vec![ext("Words")], int().into()),
             B::BytesGet => return (vec![ext("Words"), int().into()], int().into()),
