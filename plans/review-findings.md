@@ -454,12 +454,9 @@ deletes it from this file when it closes it.
 
 ## Repeated decisions
 
-- **F003**, medium, bug, `compiler-core/src/webassembly.rs:2219`: The modules
-  of the program are computed by two walks that disagree on the hook modules
-  and on a missing module. Compute the reachable modules once, from the module
-  and its hook modules, and use that list in types_imported,
-  validate_numeric_literals and javascript_host. Drop the iter::once chains
-  where all_modules already has the main module.
+- **F003**, low, `compiler-core/src/webassembly.rs`: Two
+  `iter::once(module).chain(all_modules.values())` remain, though
+  `all_modules` already has the main module. Drop the `iter::once`.
 - **F032**, medium, `compiler-core/src/webassembly.rs:5147`: Two arms do the
   same field access and one copies union_field_get. Merge them in one
   or-pattern arm that pushes the record and calls a shared record_field_get

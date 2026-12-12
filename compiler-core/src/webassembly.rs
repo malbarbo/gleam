@@ -385,9 +385,11 @@ pub(crate) fn validate_module(
 ) -> Result<(), Error> {
     let line_numbers = LineNumbers::new("");
     let all_line_numbers = HashMap::new();
+    let modules = program_modules(module, &[], all_modules);
     let generator = Generator::new(
         module,
         &line_numbers,
+        &modules,
         all_modules,
         &all_line_numbers,
         config,
@@ -415,10 +417,14 @@ pub fn module(
         &inspect_function_type(),
     )?;
     let start_function = hook("start", &config.start, all_modules, &start_function_type())?;
+    let hooks = [&echo_function, &inspect_function, &start_function]
+        .into_iter()
+        .flatten()
+        .collect_vec();
     // The `assert`s of the package of the program, but not those of the
     // module of the function, which would call it again without end.
     let wrapped: Vec<TypedModule> = match &assert_function {
-        Some(function) => imported_modules(module, all_modules)
+        Some(function) => program_modules(module, &hooks, all_modules)
             .into_iter()
             .filter(|m| {
                 m.type_info.package == module.type_info.package && m.name != *function.module()
@@ -445,10 +451,12 @@ pub fn module(
             return Err(Error::ReservedModuleName { name: name.clone() });
         }
     }
+    let modules = program_modules(module, &hooks, &all_modules);
     let generator = || {
         let mut generator = Generator::new(
             module,
             line_numbers,
+            &modules,
             &all_modules,
             all_line_numbers,
             config.clone(),
@@ -626,29 +634,40 @@ fn same_hook_type(got: &Arc<Type>, expected: &Arc<Type>) -> bool {
     }
 }
 
-/// `module` and the modules it imports, directly or not: the modules of the
-/// program of `module`.
-fn imported_modules<'a>(
+/// The modules of the program of `module`: `module`, the first one, the
+/// modules of `hooks`, which the program may not import, and the modules that
+/// these import, directly or not.
+fn program_modules<'a>(
     module: &'a TypedModule,
+    hooks: &[&HookFunction],
     all_modules: &HashMap<EcoString, &'a TypedModule>,
 ) -> Vec<&'a TypedModule> {
+    let find = |name: &EcoString| -> &'a TypedModule {
+        all_modules
+            .get(name)
+            .unwrap_or_else(|| panic!("module not found during code generation: {name}"))
+    };
     let mut seen = HashSet::new();
-    let mut imported = vec![];
-    let mut modules = vec![module];
+    let mut program = vec![];
+    let mut modules: Vec<_> = hooks.iter().map(|hook| find(&hook.module)).collect();
+    modules.push(module);
     while let Some(module) = modules.pop() {
         if !seen.insert(&module.name) {
             continue;
         }
-        imported.push(module);
+        program.push(module);
         modules.extend(
             module
                 .definitions
                 .imports
                 .iter()
-                .filter_map(|import| all_modules.get(&import.module).copied()),
+                // The prelude can be imported, but it is not a module of the
+                // build.
+                .filter(|import| import.module != PRELUDE_MODULE_NAME)
+                .map(|import| find(&import.module)),
         );
     }
-    imported
+    program
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -1091,6 +1110,8 @@ struct Generator<'a> {
     /// that can be changed.
     cell: TypeId,
     module: &'a TypedModule,
+    /// The modules of the program, see `program_modules`.
+    modules: &'a [&'a TypedModule],
     line_numbers: &'a LineNumbers,
     all_modules: &'a HashMap<EcoString, &'a TypedModule>,
     /// The functions of every module, by module and function name.
@@ -1148,6 +1169,7 @@ impl<'a> Generator<'a> {
     fn new(
         module: &'a TypedModule,
         line_numbers: &'a LineNumbers,
+        modules: &'a [&'a TypedModule],
         all_modules: &'a HashMap<EcoString, &'a TypedModule>,
         all_line_numbers: &'a HashMap<EcoString, LineNumbers>,
         config: WebAssemblyConfig,
@@ -1213,6 +1235,7 @@ impl<'a> Generator<'a> {
             string,
             cell,
             module,
+            modules,
             line_numbers,
             all_modules,
             functions: iter::once(module)
@@ -1247,8 +1270,8 @@ impl<'a> Generator<'a> {
             start: None,
             main_start: None,
             javascript_host: config.string == WasmString::JsString
-                || imported_modules(module, all_modules)
-                    .into_iter()
+                || modules
+                    .iter()
                     // The runtime declares the functions of the host it uses
                     .filter(|module| module.type_info.package != RUNTIME_PACKAGE)
                     .any(|module| {
@@ -1315,11 +1338,10 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Checks that the numeric literals of the module being generated and of
-    /// the modules it imports, directly or not, fit in their WebAssembly
-    /// types.
+    /// Checks that the numeric literals of the program fit in their
+    /// WebAssembly types.
     fn validate_numeric_literals(&self) -> Result<(), Error> {
-        for module in imported_modules(self.module, self.all_modules) {
+        for module in self.modules {
             self.validate_module_numeric_literals(module)?;
         }
         Ok(())
@@ -1545,7 +1567,6 @@ impl<'a> Generator<'a> {
         self.types_runtime();
         self.functions_external()?;
         self.types();
-        self.types_imported();
         self.constants();
         self.functions();
         let constants = self.function_constants();
@@ -2245,51 +2266,9 @@ String, String, String, Bool, Dynamic) -> b) -> b"
     }
 
     fn types(&mut self) {
-        self.add_module_types(self.module);
-    }
-
-    fn types_imported(&mut self) {
-        let mut visited = HashSet::new();
-        let _ = visited.insert(self.module.name.clone());
-        // The prelude can be imported, but it is not a module of the build.
-        let _ = visited.insert(PRELUDE_MODULE_NAME.into());
-        let mut queue: Vec<EcoString> = self
-            .module
-            .definitions
-            .imports
-            .iter()
-            .map(|i| i.module.clone())
-            // The program may not import the modules of the `echo`,
-            // `inspect` and `start` functions.
-            .chain(
-                self.echo
-                    .iter()
-                    .chain(&self.inspect)
-                    .chain(&self.start)
-                    .map(|hook| hook.module.clone()),
-            )
-            .collect();
-
-        while let Some(name) = queue.pop() {
-            if !visited.insert(name.clone()) {
-                continue;
-            }
-            let module = self.module_imported(&name);
-            let next_imports: Vec<EcoString> = module
-                .definitions
-                .imports
-                .iter()
-                .map(|i| i.module.clone())
-                .collect();
+        for module in self.modules {
             self.add_module_types(module);
-            queue.extend(next_imports);
         }
-    }
-
-    fn module_imported(&self, name: &EcoString) -> &'a TypedModule {
-        self.all_modules
-            .get(name)
-            .unwrap_or_else(|| panic!("imported module not found during code generation: {name}"))
     }
 
     fn add_module_types(&mut self, module: &TypedModule) {

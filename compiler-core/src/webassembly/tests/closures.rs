@@ -18,9 +18,11 @@ fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
     let line_numbers = LineNumbers::new(src);
     let all_modules = HashMap::from([(module.name.clone(), &module)]);
     let all_line_numbers = HashMap::from([(module.name.clone(), line_numbers.clone())]);
+    let modules = [&module];
     let mut generator = Generator::new(
         &module,
         &line_numbers,
+        &modules,
         &all_modules,
         &all_line_numbers,
         WebAssemblyConfig::default(),

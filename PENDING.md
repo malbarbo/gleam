@@ -19,9 +19,6 @@ What is open, one line each, with where its detail lives.
 
 The numbers are the ones of `plans/review-findings.md`.
 
-- **The module of a hook is not checked** (F003): the literals and the
-  JavaScript externals of the module of `echo`, `inspect` or `start`, when the
-  program does not import it. A literal that does not fit crashes the compiler.
 - **A WASI external with a `String` param is refused** (F005), when the runtime
   imports the same function, such as `random_get`. The message shows the types
   of `walrus`.

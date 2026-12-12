@@ -3,7 +3,7 @@
 
 //! `echo = { module, function }`, see `expression_echo_hook`.
 
-use super::{TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in};
+use super::{TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
 use crate::config::{WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
@@ -200,4 +200,66 @@ fn wrong_echo_function_signature() {
         matches!(error, Error::WrongHookFunctionSignature { .. }),
         "got {error:?}"
     );
+}
+
+/// The program does not import the module of the function, whose literals
+/// have to fit like the ones of any module of the program.
+#[test]
+fn literal_overflow_in_the_module_of_the_function() {
+    let error = codegen_error(
+        r#"
+import gleam/dynamic.{type Dynamic}
+import gleam/option.{type Option}
+
+pub fn print(_file: String, line: Int, _message: Option(String), _value: Dynamic) -> Nil {
+  let _ = line + 9_223_372_036_854_775_808
+  Nil
+}
+"#,
+    );
+    assert!(
+        matches!(&error, Error::IntLiteralOutOfRange { module, .. } if module == "my/debug"),
+        "got {error:?}"
+    );
+}
+
+/// The program does not import the module of the function, the only one that
+/// calls the host.
+#[test]
+fn function_that_calls_the_host() {
+    let output = run_wasm_node(
+        "pub fn main() { echo 1 }",
+        vec![
+            (TEST_PACKAGE, "gleam/option", OPTION),
+            (TEST_PACKAGE, "gleam/dynamic", DYNAMIC),
+            (
+                TEST_PACKAGE,
+                "my/debug",
+                r#"
+import gleam/dynamic.{type Dynamic}
+import gleam/option.{type Option}
+
+@external(webassembly, "./ffi.mjs", "object")
+fn object() -> a
+@external(webassembly, "./ffi.mjs", "log")
+fn log(text: String) -> Nil
+@external(webassembly, "builtins", "_inspect")
+fn inspect(value: a) -> String
+
+pub fn print(_file: String, _line: Int, _message: Option(String), _value: Dynamic) -> Nil {
+  log(inspect(object()))
+}
+"#,
+            ),
+        ],
+        config(),
+        &[(
+            "ffi.mjs",
+            r#"export const object = () => ({ a: 1 });
+export const log = (text) => console.log(text);
+"#,
+        )],
+    );
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stdout, "//js({ \"a\": 1 })\n");
 }
