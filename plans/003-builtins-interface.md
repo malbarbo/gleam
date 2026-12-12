@@ -12,7 +12,9 @@ the compiler: the `_` that selects how a function is called, the primitives
 that were missing, the users of `_heap_base`, and the failures of `wasm-opt`.
 The other took the standard library: the counts, the functions of `Dict` that
 read the stored hash, the bodies that are only for Erlang, and the behavior to
-keep. Their corrections are in the text. Not approved by the user yet.
+keep. Their corrections are in the text. The user then read the list of the
+functions that remain and asked for a smaller one: 24 more leave, chosen by
+reading the code and not measured. Not approved by the user yet.
 
 The first front of the review of the backend: the functions and types that
 the compiler gives to the outside.
@@ -62,9 +64,12 @@ Decided while writing the plan:
 
 - The primitives over bytes are only for the standard library. Nothing outside
   it needs them today, so `gleam/wasm/*` gets no new public module.
-- `dict_filter`, `dict_merge`, `dict_combine` and `dict_identity` stay: the
-  first three reuse the stored hash of each key, and the last is the only
-  conversion to the transient type.
+- `dict_filter`, `dict_combine` and `dict_identity` stay: the first two reuse
+  the stored hash of each key, and the last is the only conversion to the
+  transient type. `dict_merge` is `dict_combine` with the new value.
+- The type `Words` and its functions stay inside the runtime. The standard
+  library builds bytes with `<<bytes:bits, byte>>`, which writes in the same
+  bytes when they have room, so it sees no value that changes.
 - The public API of `gleam/wasm/*` does not change. sgleam implements WASI
   with `gleam/wasm/memory` alone, which shows that it is enough.
 
@@ -114,8 +119,6 @@ never reads past the end of a view, as `_string_byte_at` does today.
 | `string_codepoint_start` | `fn(String, Int) -> Int`, the index of the code point that ends at an index |
 | `string_grapheme_size` | `fn(String, Int) -> Int`, the units of the grapheme at an index |
 | `string_grapheme_size_before` | `fn(String, Int) -> Int`, of the grapheme that ends at an index, for `last` and `drop_end` |
-| `bytes_new`, `bytes_get`, `bytes_set`, `bytes_to_string`, `bytes_is_utf8` | exist, only for the runtime today, with the type `Words` |
-| `bit_array_from_bytes` | exists, only for the runtime today |
 | `bit_array_byte_at` | `fn(BitArray, Int) -> Int` |
 | `io_print` | `fn(Int, String) -> Nil`, the descriptor and the text |
 
@@ -130,20 +133,29 @@ functions of graphemes leave only after these two are measured.
 
 | Group | Leave |
 |---|---|
-| `BitArray` | the 6 `bit_array_base*`, `bit_array_pad_to_bytes`, `bit_array_starts_with` |
+| `BitArray` | the 6 `bit_array_base*`, `bit_array_pad_to_bytes`, `bit_array_starts_with`, `bit_array_byte_size`, `bit_array_from_string`, `bit_array_is_utf8`, `bit_array_inspect` |
+| `Int` | `int_parse`, `int_base_parse`, `int_to_base_string`, `_int_bitwise_not` |
 | Search | `string_contains`, `string_crop`, `string_split`, `string_split_once`, `string_replace` |
-| `StringTree` | `string_tree_is_empty`, `_lowercase`, `_uppercase`, `_reverse`, `_replace`, `_split` |
-| `Dict` | `dict_drop`, `_take`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list` and the 3 `dict_transient_*` |
-| `Dynamic` | `dynamic_int`, `_float`, `_string`, `_bool`, `_bit_array`, `_list`, `_dict`, which `_dynamic_cast` already does, and `dynamic_is_null` |
+| `StringTree` | `string_tree_is_empty`, `_lowercase`, `_uppercase`, `_reverse`, `_replace`, `_split`, `_append`, `_from_strings`, `_is_equal` |
+| `Dict` | `dict_drop`, `_take`, `_from_list`, `_has_key`, `_keys`, `_values`, `_to_list`, `_merge` and the 3 `dict_transient_*` |
+| `Dynamic` | `dynamic_int`, `_float`, `_string`, `_bool`, `_bit_array`, `_list`, `_dict`, which `_dynamic_cast` already does, and `dynamic_is_null`, `_classify`, `_decode_int`, `_decode_float`, `_decode_string`, `_decode_bit_array`, `_decode_list_items` |
 | Strings of the compiler | `_string_pop_codeunit`, `_string_pop_grapheme`, `_string_byte_slice`, `_string_remove_prefix`, `_string_remove_suffix`, `_string_join` |
 | Graphemes in Rust | `string_length`, `string_to_graphemes`, `string_slice`, `string_drop_start`, `string_drop_end`, `string_first`, `string_last`, `string_reverse` |
 | Other strings in Rust | the 3 `string_trim*`, `string_to_utf_codepoints`, `string_from_utf_codepoints` |
 | URI in Rust | `uri_percent_encode`, `uri_percent_decode`, `uri_parse_query` |
 | Output in Rust | the 4 `io_print*`, replaced by one |
 
-These are 63 of the 179. With the 16 functions of the table of primitives that
-the standard library does not declare today, 132 remain. 39 of them are one or
+These are 81 of the 179. With the 10 functions of the table of primitives that
+the standard library does not declare today, 108 remain. 38 of them are one or
 a few instructions, the arithmetic and the conversions of numbers.
+
+`dynamic_view` gives a whole list, and not its first item and the rest, so
+that the functions that decode and classify a `Dynamic` are written over it.
+`gleam/wasm/reflect` keeps its public type. `dynamic_index` and
+`dynamic_decode_dict` stay, as the index of an array and of a dict takes
+constant time, and `dynamic_inspect` stays, as it skips the function of
+`inspect` of the configuration. `bit_array_inspect` does too, so
+`bit_array.inspect` uses the body that it has for the other targets.
 
 A function that the compiler or the runtime still calls, such as
 `dict_to_list`, which `dict_pop_first` calls, stays in the runtime and is no
