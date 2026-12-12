@@ -806,6 +806,14 @@ struct Variant {
     tag: Option<i32>,
 }
 
+/// The code of a function literal.
+struct AnonymousFunction<'a> {
+    location: SrcSpan,
+    type_: &'a Arc<Type>,
+    arguments: &'a [TypedArg],
+    body: &'a [TypedStatement],
+}
+
 struct LocalFunction {
     name: EcoString,
     /// Where the function is bound.
@@ -4289,13 +4297,16 @@ String, String, String, Bool, Dynamic) -> b) -> b"
     fn _function_local(
         &mut self,
         name: EcoString,
-        location: SrcSpan,
-        type_: &Arc<Type>,
-        arguments: &[TypedArg],
-        body: &[TypedStatement],
+        function: AnonymousFunction<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
     ) -> Id {
+        let AnonymousFunction {
+            location,
+            type_,
+            arguments,
+            body,
+        } = function;
         let (gleam_params, return_) = type_.fn_types().expect("function type");
         let captures_val_types =
             self.val_types(captures.iter().map(|capture| capture.type_.clone()));
@@ -4372,17 +4383,14 @@ String, String, String, Bool, Dynamic) -> b) -> b"
     fn function_local(
         &mut self,
         name: EcoString,
-        location: SrcSpan,
-        type_: &Arc<Type>,
-        arguments: &[TypedArg],
-        body: &[TypedStatement],
+        function: AnonymousFunction<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
     ) -> Id {
         if let Some(id) = self.find_global(&name) {
             return id;
         }
-        self._function_local(name, location, type_, arguments, body, closure, captures)
+        self._function_local(name, function, closure, captures)
     }
 
     /// The name of the code of the function literal at `location`.
@@ -4520,7 +4528,13 @@ String, String, String, Bool, Dynamic) -> b) -> b"
         };
         let name = self.function_literal_name(*location, type_) + "@direct";
         let captures = self.function_literal_captures(*location, parameters, body);
-        let id = self.function_local(name, *location, type_, parameters, body, None, &captures);
+        let function = AnonymousFunction {
+            location: *location,
+            type_,
+            arguments: parameters,
+            body,
+        };
+        let id = self.function_local(name, function, None, &captures);
         for local in self.captures_locals(&scope, &captures) {
             let _ = instructions.local_get(local);
         }
@@ -4542,7 +4556,13 @@ String, String, String, Bool, Dynamic) -> b) -> b"
         let captures = self.local_function_captures(info);
         let nested_locations: Vec<_> = nested.keys().copied().collect();
         self.local_functions.extend(nested);
-        let id = self._function_local(name, info.location, &type_, &args, &body, None, &captures);
+        let function = AnonymousFunction {
+            location: info.location,
+            type_: &type_,
+            arguments: &args,
+            body: &body,
+        };
+        let id = self._function_local(name, function, None, &captures);
         for location in nested_locations {
             let _ = self.local_functions.remove(&location);
         }
@@ -5312,15 +5332,13 @@ String, String, String, Bool, Dynamic) -> b) -> b"
                 let captures = self.function_literal_captures(*location, arguments, body);
                 let (params, return_) = type_.fn_types().expect("function type");
                 let closure = self.closure_type(params, return_);
-                let id = self.function_local(
-                    name,
-                    *location,
+                let function = AnonymousFunction {
+                    location: *location,
                     type_,
                     arguments,
                     body,
-                    Some(closure),
-                    &captures,
-                );
+                };
+                let id = self.function_local(name, function, Some(closure), &captures);
                 if captures.is_empty() {
                     let closure = self.closure_global(id.func_id(), &closure);
                     let _ = instructions.global_get(closure);

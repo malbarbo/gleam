@@ -284,16 +284,14 @@ impl<'a> Generator<'a> {
                 let captures = self.function_literal_captures(*location, arguments, body);
                 let (params, return_) = type_.fn_types().expect("function type");
                 let closure = self.closure_type(params, return_);
+                let function = AnonymousFunction {
+                    location: *location,
+                    type_: &type_,
+                    arguments,
+                    body,
+                };
                 let id = self
-                    .function_local(
-                        name,
-                        *location,
-                        &type_,
-                        arguments,
-                        body,
-                        Some(closure),
-                        &captures,
-                    )
+                    .function_local(name, function, Some(closure), &captures)
                     .func_id();
                 let _ = self.specializations.created.insert(id);
                 Some(Known::Code(id))
