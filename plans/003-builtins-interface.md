@@ -247,10 +247,11 @@ place of the texts and of the `Dynamic` tuples.
 
 `codegen::WebAssembly` runs it through the `CommandExecutor` and the stdio
 that it receives, as the other commands of the compiler (F211). Two cases
-would become silent and have to stay errors: `ProjectIO::exec` gives 0 for a
-process that a signal ended, which is code shared with the other targets and a
-commit of its own, and the executors in memory give 0 without running
-anything, so they refuse an `opt_level`.
+would become silent and have to stay errors. `ProjectIO::exec` gives 0 for a
+process that a signal ended: it gives 128 plus the signal, as a shell does, and
+not an error, which `gleam run` would show for each Ctrl-C. The executors in
+memory give 0 without running anything: `wasm-opt` writes to another file, and
+it is an error when that file does not exist.
 
 ## Steps
 

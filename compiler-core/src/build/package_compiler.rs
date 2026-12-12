@@ -510,7 +510,7 @@ where
         } else {
             tracing::debug!("skipping_native_file_copying");
         }
-        WebAssembly::new(self.out, config).render(
+        WebAssembly::new(self.out, config, &self.io, self.subprocess_stdio).render(
             &self.io,
             modules,
             self.webassembly_dependencies,

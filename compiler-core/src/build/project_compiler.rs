@@ -277,7 +277,7 @@ where
             start: in_program(&webassembly.start),
             ..webassembly.clone()
         };
-        crate::codegen::WebAssembly::new(&out, config).programs(
+        crate::codegen::WebAssembly::new(&out, config, &self.io, self.subprocess_stdio).programs(
             &self.io,
             std::slice::from_ref(module),
             &self.webassembly_dependencies,

@@ -18,11 +18,6 @@ deletes it from this file when it closes it.
 
 ## Interface to the outside
 
-- **F211**, medium, `compiler-core/src/codegen.rs:482`: compiler-core spawns a
-  process itself, against its no-IO rule, ignores subprocess_stdio, cannot be
-  faked in a test and cannot work in compiler-wasm. Pass a CommandExecutor and
-  the stdio to WebAssembly::render and programs, call io.exec, and report the
-  exit status.
 - **F090**, low, `compiler-core/templates/wasm_host.mjs:264`: string.inspect
   of a host object that holds a Dict of the stdlib shows the internals of the
   Dict. Pass the Dict class and its fold to the inspect of the host, as `kind`

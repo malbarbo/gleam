@@ -10,7 +10,8 @@ use crate::{
     },
     config::PackageConfig,
     erlang,
-    io::FileSystemWriter,
+    error::ShellCommandFailureReason,
+    io::{Command, CommandExecutor, FileSystemWriter, Stdio},
     javascript::{self, ModuleConfig},
     webassembly,
 };
@@ -354,17 +355,30 @@ mod tests {
     }
 }
 
+/// The optimiser of Binaryen.
+const WASM_OPT: &str = "wasm-opt";
+
 #[derive(Debug)]
-pub struct WebAssembly<'a> {
+pub struct WebAssembly<'a, Executor> {
     output_directory: &'a Utf8Path,
     config: crate::config::WebAssemblyConfig,
+    /// Runs `wasm-opt`, when the configuration has an `opt_level`.
+    executor: &'a Executor,
+    stdio: Stdio,
 }
 
-impl<'a> WebAssembly<'a> {
-    pub fn new(output_directory: &'a Utf8Path, config: crate::config::WebAssemblyConfig) -> Self {
+impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
+    pub fn new(
+        output_directory: &'a Utf8Path,
+        config: crate::config::WebAssemblyConfig,
+        executor: &'a Executor,
+        stdio: Stdio,
+    ) -> Self {
         Self {
             output_directory,
             config,
+            executor,
+            stdio,
         }
     }
 
@@ -473,43 +487,123 @@ impl<'a> WebAssembly<'a> {
         writer.write_bytes(&path, &output)?;
 
         if self.config.opt_level.is_enabled() {
-            self.run_wasm_opt(&path)?;
+            self.run_wasm_opt(writer, &path)?;
         }
 
         Ok(())
     }
 
-    fn run_wasm_opt(&self, path: &Utf8Path) -> Result<()> {
-        let flag = self.config.opt_level.as_flag();
-        let result = std::process::Command::new("wasm-opt")
-            .args([
-                flag,
-                "--enable-gc",
-                "--enable-reference-types",
-                "--enable-tail-call",
-                "--enable-exception-handling",
-                "-o",
-            ])
-            .arg(path.as_str())
-            .arg(path.as_str())
-            .status();
+    /// Optimises the module at `path`. `wasm-opt` writes to another file, which
+    /// then replaces the module, so an executor that runs nothing is an error.
+    fn run_wasm_opt(&self, writer: &impl FileSystemWriter, path: &Utf8Path) -> Result<()> {
+        let optimised = path.with_extension("opt.wasm");
+        let status = self.executor.exec(Command {
+            program: WASM_OPT.into(),
+            args: vec![
+                self.config.opt_level.as_flag().into(),
+                "--enable-gc".into(),
+                "--enable-reference-types".into(),
+                "--enable-tail-call".into(),
+                "--enable-exception-handling".into(),
+                "-o".into(),
+                optimised.to_string(),
+                path.to_string(),
+            ],
+            env: vec![],
+            cwd: None,
+            stdio: self.stdio,
+        })?;
 
-        match result {
-            Ok(status) if status.success() => Ok(()),
-            Ok(_) => Err(crate::Error::ShellCommand {
-                program: "wasm-opt".into(),
-                reason: crate::error::ShellCommandFailureReason::Unknown,
-            }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Err(crate::Error::ShellProgramNotFound {
-                    program: "wasm-opt".into(),
-                    os: crate::error::OS::Other,
-                })
-            }
-            Err(error) => Err(crate::Error::ShellCommand {
-                program: "wasm-opt".into(),
-                reason: crate::error::ShellCommandFailureReason::IoError(error.kind()),
-            }),
+        if status != 0 || !writer.exists(&optimised) {
+            return Err(crate::Error::ShellCommand {
+                program: WASM_OPT.into(),
+                reason: ShellCommandFailureReason::Unknown,
+            });
         }
+        writer.copy(&optimised, path)?;
+        writer.delete_file(&optimised)
+    }
+}
+
+#[cfg(test)]
+mod wasm_opt_tests {
+    use super::*;
+    use crate::{
+        config::{WasmOptLevel, WebAssemblyConfig},
+        io::{FileSystemReader, memory::InMemoryFileSystem},
+    };
+    use std::cell::RefCell;
+
+    /// A `wasm-opt` that writes `output`, when there is one, and ends with
+    /// `status`.
+    struct WasmOpt {
+        files: InMemoryFileSystem,
+        output: Option<&'static str>,
+        status: i32,
+        commands: RefCell<Vec<Command>>,
+    }
+
+    impl CommandExecutor for WasmOpt {
+        fn exec(&self, command: Command) -> Result<i32> {
+            if let Some(output) = self.output {
+                self.files
+                    .write(Utf8Path::new("/out/main.opt.wasm"), output)?;
+            }
+            self.commands.borrow_mut().push(command);
+            Ok(self.status)
+        }
+    }
+
+    /// The result of `run_wasm_opt` on a module, the module after it, and the
+    /// command that it ran.
+    fn run(output: Option<&'static str>, status: i32) -> (Result<()>, String, Command) {
+        let files = InMemoryFileSystem::new();
+        let path = Utf8Path::new("/out/main.wasm");
+        files.write(path, "module").expect("write the module");
+        let executor = WasmOpt {
+            files: files.clone(),
+            output,
+            status,
+            commands: RefCell::default(),
+        };
+        let config = WebAssemblyConfig {
+            opt_level: WasmOptLevel::O2,
+            ..WebAssemblyConfig::default()
+        };
+        let result = WebAssembly::new(Utf8Path::new("/out"), config, &executor, Stdio::Null)
+            .run_wasm_opt(&files, path);
+        let command = executor.commands.into_inner().pop().expect("a command");
+        (result, files.read(path).expect("read the module"), command)
+    }
+
+    fn failure() -> Result<()> {
+        Err(crate::Error::ShellCommand {
+            program: "wasm-opt".into(),
+            reason: ShellCommandFailureReason::Unknown,
+        })
+    }
+
+    #[test]
+    fn wasm_opt_replaces_the_module() {
+        let (result, module, command) = run(Some("optimised"), 0);
+        assert_eq!(result, Ok(()));
+        assert_eq!(module, "optimised");
+        assert_eq!(command.program, "wasm-opt");
+        assert_eq!(command.args.first().map(String::as_str), Some("-O2"));
+        assert_eq!(command.stdio, Stdio::Null);
+    }
+
+    #[test]
+    fn wasm_opt_that_fails_keeps_the_module() {
+        let (result, module, _) = run(Some("partial"), 1);
+        assert_eq!(result, failure());
+        assert_eq!(module, "module");
+    }
+
+    #[test]
+    fn wasm_opt_that_writes_nothing_is_an_error() {
+        let (result, module, _) = run(None, 0);
+        assert_eq!(result, failure());
+        assert_eq!(module, "module");
     }
 }
