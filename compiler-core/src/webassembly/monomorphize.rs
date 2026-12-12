@@ -113,31 +113,32 @@ impl Monomorphizer {
         self
     }
 
-    /// Binds the type variables of each variable bound by `let` in
-    /// `variables`, also by destructuring, used with a single type, like a local function, or a block
-    /// that results in one. A variable not typed where it is bound can be
+    /// Binds the type variables of each variable bound by a pattern in
+    /// `variables` and used with a single type, like a local function, or a
+    /// block that results in one. A variable not typed where it is bound can be
     /// unified with them, and then it gets that type. The type of a use can
     /// depend on the type variables of another variable, like a call in the
     /// body of a local function, so the variables are bound until none is.
     /// Then a use can still have type variables that no other variable can
     /// bind, like the result of a call to a function that never returns, and
     /// the variable is bound with them as `type_` resolves them.
-    pub(super) fn bind_lets(&mut self, variables: &Variables<'_>) {
+    pub(super) fn bind_pattern_variables(&mut self, variables: &Variables<'_>) {
         let mut uses: HashMap<SrcSpan, Vec<&Arc<Type>>> = HashMap::new();
         for reference in &variables.references {
             uses.entry(reference.definition)
                 .or_default()
                 .push(&reference.type_);
         }
-        let mut lets: Vec<_> = variables
-            .let_variables()
-            .map(|variable| (variable.location, variable.type_))
+        let mut unbound: Vec<_> = variables
+            .pattern_variables
+            .iter()
+            .map(|variable| (variable.location, variable.type_.clone()))
             .collect();
         let mut unbindable = false;
         loop {
-            let count = lets.len();
+            let count = unbound.len();
             // The type variables of each variable not bound yet.
-            let pending: Vec<_> = lets
+            let pending: Vec<_> = unbound
                 .iter()
                 .map(|(location, type_)| {
                     let mut ids = HashSet::new();
@@ -145,7 +146,7 @@ impl Monomorphizer {
                     (*location, ids)
                 })
                 .collect();
-            lets.retain(|(location, type_)| {
+            unbound.retain(|(location, type_)| {
                 if !self.has_free_variables(type_) {
                     return false;
                 }
@@ -172,7 +173,7 @@ impl Monomorphizer {
                 }
                 true
             });
-            if lets.len() < count {
+            if unbound.len() < count {
                 unbindable = false;
             } else if unbindable {
                 break;
@@ -188,14 +189,14 @@ impl Monomorphizer {
     /// function `fn(x: a) -> a { x }`, is instantiated at each reference. The
     /// code of a value is generated once, so it can be used with only one
     /// type. A reference whose type depends on the type variables of a
-    /// variable not bound by `bind_lets`, like a call in the body of a local
-    /// function, is not considered.
+    /// variable not bound by `bind_pattern_variables`, like a call in the body
+    /// of a local function, is not considered.
     pub(super) fn conflicting_reference<'v>(
         &self,
         variables: &'v Variables<'_>,
     ) -> Option<&'v Reference> {
         let mut unbound = HashSet::new();
-        for variable in variables.let_variables() {
+        for variable in &variables.pattern_variables {
             self.free_variables(&variable.type_, &mut unbound);
         }
         let mut types: HashMap<SrcSpan, Arc<Type>> = HashMap::new();

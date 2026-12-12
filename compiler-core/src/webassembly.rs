@@ -835,7 +835,7 @@ struct LocalFunction {
 
 impl LocalFunction {
     /// The type of the function, which is used with a single type, see
-    /// `Monomorphizer::bind_lets`.
+    /// `Monomorphizer::bind_pattern_variables`.
     fn type_(&self) -> Arc<Type> {
         self.enclosing.type_(&self.type_)
     }
@@ -4248,7 +4248,7 @@ String, String, String, Bool, Dynamic) -> b) -> b"
         let mut mono = Monomorphizer::new();
         let variables = Variables::of(&function.arguments, &function.body);
         let module = self.current_module_name.clone();
-        self.bind_lets(&mut mono, &variables, &module);
+        self.bind_pattern_variables(&mut mono, &variables, &module);
         let local_functions = collect_local_functions(&variables, specialization, &mono);
         // Resolve Generic type vars (from inner lambdas) to Nil for valid WASM types.
         let function = mono.function(function);
@@ -4277,7 +4277,7 @@ String, String, String, Bool, Dynamic) -> b) -> b"
         let mut mono = Monomorphizer::with_bound(&function_type(function), required_type);
         let variables = Variables::of(&function.arguments, &function.body);
         let module = self.current_module_name.clone();
-        self.bind_lets(&mut mono, &variables, &module);
+        self.bind_pattern_variables(&mut mono, &variables, &module);
         let local_functions = collect_local_functions(&variables, specialization, &mono);
         let function = mono.function(function);
         self._function(
@@ -4570,16 +4570,16 @@ String, String, String, Bool, Dynamic) -> b) -> b"
     }
 
     /// Binds the type variables of the variables of a function used with a
-    /// single type (see `Monomorphizer::bind_lets`), and records an error for
-    /// a variable used with different types. `module` is the module of the
-    /// function.
-    fn bind_lets(
+    /// single type (see `Monomorphizer::bind_pattern_variables`), and records
+    /// an error for a variable used with different types. `module` is the
+    /// module of the function.
+    fn bind_pattern_variables(
         &mut self,
         mono: &mut Monomorphizer,
         variables: &Variables<'_>,
         module: &EcoString,
     ) {
-        mono.bind_lets(variables);
+        mono.bind_pattern_variables(variables);
         if self.error.is_none()
             && let Some(reference) = mono.conflicting_reference(variables)
         {

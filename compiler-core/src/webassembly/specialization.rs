@@ -499,7 +499,7 @@ impl<'a> Generator<'a> {
             Monomorphizer::new()
         };
         let variables = Variables::of(&function.arguments, &function.body);
-        self.bind_lets(&mut mono, &variables, &callee.module);
+        self.bind_pattern_variables(&mut mono, &variables, &callee.module);
         let local_functions = collect_local_functions(&variables, specialization, &mono);
         let function = mono.function(function);
         let known_arguments = function

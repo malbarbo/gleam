@@ -12,11 +12,11 @@ use std::{
 use crate::{
     ast::{
         ArgNames, AssignName, BoundVariable, FunctionLiteralKind, Pattern,
-        StringPrefixLeftSideAssignment, TypeAst, TypedArg, TypedAssignment, TypedExpr,
+        StringPrefixLeftSideAssignment, TypeAst, TypedArg, TypedAssignment, TypedClause, TypedExpr,
         TypedPattern, TypedPipelineAssignment, TypedStatement,
         visit::{
-            Visit, visit_typed_assignment, visit_typed_expr_call, visit_typed_expr_fn,
-            visit_typed_pattern_assign, visit_typed_pipeline_assignment,
+            Visit, visit_typed_assignment, visit_typed_clause, visit_typed_expr_call,
+            visit_typed_expr_fn, visit_typed_pattern_assign, visit_typed_pipeline_assignment,
         },
     },
     type_::{Type, TypedCallArg, ValueConstructor, ValueConstructorVariant, error::VariableOrigin},
@@ -81,8 +81,8 @@ pub(super) struct Variables<'a> {
     pub references: Vec<Reference>,
     /// The functions bound by `let`, in source order.
     pub let_functions: Vec<LetFunction<'a>>,
-    /// The assignments of `let`, in source order.
-    pub lets: Vec<&'a TypedAssignment>,
+    /// The variables bound by the patterns of `let` and of `case`.
+    pub pattern_variables: Vec<BoundVariable>,
     /// How many functions bound by `let` contain the visit.
     depth: usize,
 }
@@ -97,13 +97,6 @@ impl<'a> Variables<'a> {
             variables.visit_typed_statement(statement);
         }
         variables
-    }
-
-    /// The variables bound by `let`, also by destructuring.
-    pub(super) fn let_variables(&self) -> impl Iterator<Item = BoundVariable> {
-        self.lets
-            .iter()
-            .flat_map(|assignment| assignment.pattern.bound_variables())
     }
 
     /// The variables referenced but not bound, see `captures`.
@@ -294,7 +287,8 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
     }
 
     fn visit_typed_assignment(&mut self, assignment: &'ast TypedAssignment) {
-        self.lets.push(assignment);
+        self.pattern_variables
+            .extend(assignment.pattern.bound_variables());
         let is_function = matches!(assignment.value, TypedExpr::Fn { .. })
             && matches!(assignment.pattern, Pattern::Variable { .. });
         if is_function {
@@ -308,6 +302,11 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
         if is_function {
             self.depth -= 1;
         }
+    }
+
+    fn visit_typed_clause(&mut self, clause: &'ast TypedClause) {
+        self.pattern_variables.extend(clause.bound_variables());
+        visit_typed_clause(self, clause);
     }
 
     fn visit_typed_expr_call(

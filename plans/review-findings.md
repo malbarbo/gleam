@@ -906,12 +906,6 @@ deletes it from this file when it closes it.
   module-wide allow hides four dead methods. Remove it and both
   `#[allow(unused)]`, then delete the dead methods and anything else the
   compiler flags.
-- **F121**, medium, bug, `compiler-core/src/webassembly/captures.rs:103`: A
-  variable bound by a `case` pattern to a function literal with an annotated
-  type variable, used with one type, gives an invalid wasm module. Make
-  `Variables` also collect the variables bound by the patterns of `case`
-  clauses, so that `bind_lets` and `conflicting_reference` see them, with a
-  test that fails first.
 - **F199**, medium, `builtins-wasm/tests-data/smoke.mjs:127`: One stale
   assertion aborts the script, so the CI step would fail and the later checks
   (f32 text, 32-bit config, partial writes, memory growth) do not run. Expect

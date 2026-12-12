@@ -171,6 +171,32 @@ pub fn main() {
 }
 
 #[test]
+fn local_functions_bound_by_case() {
+    run(r#"
+pub fn main() {
+  let n = 3
+  let whole = case fn(x: a) -> a { x } { f -> f("s") }
+  assert whole == "s"
+  let alternatives = case #(fn(x: b) -> b { x }, 2) {
+    #(f, 1) | #(f, 2) if n == 3 -> f(5)
+    _ -> 0
+  }
+  assert alternatives == 5
+  let assigned = case [fn(x: c) -> c { x }] {
+    [] -> ""
+    [f, ..] as functions -> {
+      let assert [g, ..] = functions
+      f(g("t"))
+    }
+  }
+  assert assigned == "t"
+  let captured = case fn(x: d) { #(x, n) } { f -> fn() { f("u") } }
+  assert captured() == #("u", 3)
+}
+"#);
+}
+
+#[test]
 fn local_function_used_with_an_unresolved_type_and_another_type() {
     assert_used_with_different_types(
         r#"
