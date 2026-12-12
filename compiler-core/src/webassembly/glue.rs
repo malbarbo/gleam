@@ -77,14 +77,7 @@ fn param_val_types(abi_: &Abi) -> Option<Vec<ValType>> {
         Abi::I32 => Some(vec![ValType::I32]),
         Abi::Nil => Some(vec![]),
         Abi::String => Some(vec![ValType::I32, ValType::I32]),
-        // The items of a list are stored in place by `code_store`.
-        Abi::List(item) => match abi_expect(item) {
-            Abi::Int | Abi::Float | Abi::I32 | Abi::Nil | Abi::String => {
-                Some(vec![ValType::I32, ValType::I32])
-            }
-            Abi::List(_) | Abi::Tuple(_) | Abi::Result(_, _) => None,
-        },
-        Abi::Tuple(_) | Abi::Result(_, _) => None,
+        Abi::List(_) | Abi::Tuple(_) | Abi::Result(_, _) => None,
     }
 }
 
@@ -151,19 +144,6 @@ impl<'a> Generator<'a> {
                 self.wasm_local(vt)
             })
             .collect_vec();
-        let lower_lists = params
-            .iter()
-            .map(|t| match abi_expect(t) {
-                Abi::List(item) => Some(self.function_lower_list(&item)),
-                Abi::Int
-                | Abi::Float
-                | Abi::I32
-                | Abi::Nil
-                | Abi::String
-                | Abi::Tuple(_)
-                | Abi::Result(_, _) => None,
-            })
-            .collect_vec();
         let mark = self.wasm_local(ValType::I32);
         let ret = self.wasm_local(ValType::I32);
         let result = self.wasm_local(return_vt);
@@ -173,17 +153,14 @@ impl<'a> Generator<'a> {
             Function::new(self, &format!("{name}@glue"), &param_locals, &[return_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.call(arena_mark).local_set(mark);
-        for ((type_, local), lower_list) in params.iter().zip(&param_locals).zip(&lower_lists) {
+        for (type_, local) in params.iter().zip(&param_locals) {
             let _ = match abi_expect(type_) {
                 Abi::Int => instructions.local_get(*local).int_to_i64(),
                 Abi::Float => instructions.local_get(*local).float_to_f64(),
                 Abi::I32 => instructions.local_get(*local),
                 Abi::Nil => &mut instructions,
                 Abi::String => instructions.local_get(*local).call(lower_string),
-                Abi::List(_) => instructions
-                    .local_get(*local)
-                    .call(lower_list.expect("list lowering")),
-                Abi::Tuple(_) | Abi::Result(_, _) => {
+                Abi::List(_) | Abi::Tuple(_) | Abi::Result(_, _) => {
                     panic!("unsupported rust param type should have been rejected")
                 }
             };
@@ -299,141 +276,6 @@ impl<'a> Generator<'a> {
             .local_get(ptr)
             .local_get(len)
             .end();
-        function.finish(self)
-    }
-
-    /// `_lower_list(T)(l) -> (ptr, count)`: lays out the elements of `l` in
-    /// the arena.
-    fn function_lower_list(&mut self, item: &Arc<Type>) -> FunctionId {
-        let list_type = type_::list(item.clone());
-        let name = format!("_lower_list({})", self.type_pretty_name(&list_type)).into();
-        let item = item.clone();
-        self.glue_function(name, |s| s.code_lower_list(&item))
-    }
-
-    fn code_lower_list(&mut self, item: &Arc<Type>) -> FunctionId {
-        let list_type = type_::list(item.clone());
-        let list_vt = self.val_type(&list_type);
-        let item_vt = self.val_type(item);
-        let item_abi = abi_expect(item);
-        let item_size = size(&item_abi) as i32;
-        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
-        let (_, cons_index, _) =
-            self.mono_union_subtype_index(&list_type, &custom_type, &cons, &args);
-        let (rest_field, first_field) = self.list_cons_fields(&list_type);
-        let cabi_realloc = self.rust_function(CABI_REALLOC);
-        let store = self.store_function(item);
-        // params
-        let l = self.wasm_local(list_vt); // List(T)
-        // locals
-        let rest = self.wasm_local(list_vt);
-        let count = self.wasm_local(ValType::I32);
-        let ptr = self.wasm_local(ValType::I32);
-        let addr = self.wasm_local(ValType::I32);
-        let value = self.wasm_local(item_vt);
-        let name = format!("_lower_list({})", self.type_pretty_name(&list_type));
-        let mut function = Function::new(self, &name, &[l], &[ValType::I32, ValType::I32]);
-        let mut instructions = function.extend_instructions(self);
-        let walk = |s: &mut Instructions<'_, '_>, body: &dyn Fn(&mut Instructions<'_, '_>)| {
-            let _ = s
-                .local_get(l)
-                .local_set(rest)
-                .block_(InstrSeqType::Simple(None), |block_s| {
-                    let block_id = block_s.id();
-                    let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                        let loop_id = loop_s.id();
-                        let _ = loop_s
-                            .local_get(rest)
-                            .ref_is_null()
-                            .br_if(block_id)
-                            .local_get(rest)
-                            .variant_field_get(cons_index, first_field)
-                            .local_set(value);
-                        body(loop_s);
-                        let _ = loop_s
-                            .local_get(rest)
-                            .ref_cast_non_null(HeapType::Concrete(cons_index))
-                            .struct_get(cons_index, rest_field)
-                            .local_set(rest)
-                            .br(loop_id);
-                    });
-                });
-        };
-        walk(&mut instructions, &|s| {
-            let _ = s.i32_inc(count);
-        });
-        let _ = instructions
-            .i32_const(0)
-            .i32_const(0)
-            .i32_const(8)
-            .local_get(count)
-            .i32_const(item_size)
-            .i32_mul()
-            .call(cabi_realloc)
-            .local_tee(ptr)
-            .local_set(addr);
-        walk(&mut instructions, &|s| {
-            let _ = s
-                .local_get(addr)
-                .local_get(value)
-                .call(store)
-                .local_get(addr)
-                .i32_const(item_size)
-                .i32_add()
-                .local_set(addr);
-        });
-        let _ = instructions.local_get(ptr).local_get(count).end();
-        function.finish(self)
-    }
-
-    /// `_store(T)(addr, value)`: writes a list element in the layout of the
-    /// ABI. Only the types allowed in param lists are supported.
-    fn store_function(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let name = format!("_store({})", self.type_pretty_name(type_)).into();
-        let type_ = type_.clone();
-        self.glue_function(name, |s| s.code_store(&type_))
-    }
-
-    fn code_store(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let value_vt = self.val_type(type_);
-        let lower_string = self.function_lower_string();
-        // params
-        let addr = self.wasm_local(ValType::I32);
-        let value = self.wasm_local(value_vt);
-        // locals
-        let len = self.wasm_local(ValType::I32);
-        let name = format!("_store({})", self.type_pretty_name(type_));
-        let mut function = Function::new(self, &name, &[addr, value], &[]);
-        let mut instructions = function.extend_instructions(self);
-        let _ = match abi_expect(type_) {
-            Abi::Int => instructions
-                .local_get(addr)
-                .local_get(value)
-                .int_to_i64()
-                .i64_store(mem_arg(0)),
-            Abi::Float => instructions
-                .local_get(addr)
-                .local_get(value)
-                .float_to_f64()
-                .f64_store(mem_arg(0)),
-            Abi::I32 => instructions
-                .local_get(addr)
-                .local_get(value)
-                .i32_store(mem_arg(0)),
-            Abi::Nil => &mut instructions,
-            Abi::String => instructions
-                .local_get(addr)
-                .local_get(value)
-                .call(lower_string)
-                .local_set(len)
-                .i32_store(mem_arg(0))
-                .local_get(addr)
-                .local_get(len)
-                .i32_store(mem_arg(4)),
-            Abi::List(_) | Abi::Tuple(_) | Abi::Result(_, _) => {
-                panic!("unsupported list element type for a rust param: {type_:?}")
-            }
-        };
         function.finish(self)
     }
 

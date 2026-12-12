@@ -76,9 +76,8 @@ All sizes are multiples of 8 and every value is 8-aligned. Little endian.
 | `#(A, B, ...)` | `Σ size` | fields in order |
 | `Result(T, E)` | `8 + max(size T, size E)` | `u32` tag at +0 (0 = Ok, 1 = Error), payload at +8 |
 
-A pointer returned by Rust may point anywhere in the arena, including into the
-argument bytes (for example `string_trim` may return a sub-slice of its input).
-The pointer of an empty `String` or `List` may be any value.
+A pointer returned by Rust may point anywhere in the arena. The pointer of an
+empty `String` or `List` may be any value.
 
 ### Parameters and results
 
@@ -91,7 +90,6 @@ Parameters are flattened into wasm values:
 | `Bool`, `UtfCodepoint` | `i32` |
 | `Nil` | none |
 | `String` | `ptr: i32, len: i32` |
-| `List(T)` | `ptr: i32, count: i32` (elements laid out as above) |
 
 Any other parameter type is a compile error.
 
@@ -140,18 +138,7 @@ configured width (`_config`).
 | `grapheme_break` | `fn(Int, Int) -> Int` | whether a grapheme ends between two neighbor code points: 0 never, 1 always, 2 when it depends on the code points before them (flags, emoji sequences, Indic conjuncts); a value that is not a code point counts as U+FFFD |
 | `string_lowercase` | `fn(String) -> String` | `str::to_lowercase` (final sigma) |
 | `string_uppercase` | `fn(String) -> String` | `str::to_uppercase` |
-| `string_trim` | `fn(String) -> String` | Pattern_White_Space on both ends: U+0009..U+000D, U+0020, U+0085, U+200E, U+200F, U+2028, U+2029 (not U+00A0 nor U+3000) |
-| `string_trim_start` | `fn(String) -> String` | |
-| `string_trim_end` | `fn(String) -> String` | |
 | `string_reverse` | `fn(String) -> String` | grapheme order |
-| `string_to_graphemes` | `fn(String) -> List(String)` | |
-| `string_slice` | `fn(String, Int, Int) -> String` | `(start, length)`; negative `start` counts from the end; out of range gives `""`, like `string.slice` |
-| `string_drop_start` | `fn(String, Int) -> String` | |
-| `string_drop_end` | `fn(String, Int) -> String` | |
-| `string_first` | `fn(String) -> Result(String, Nil)` | |
-| `string_last` | `fn(String) -> Result(String, Nil)` | |
-| `string_to_utf_codepoints` | `fn(String) -> List(UtfCodepoint)` | |
-| `string_from_utf_codepoints` | `fn(List(UtfCodepoint)) -> String` | invalid code point panics |
 | `string_inspect` | `fn(String) -> String` | Gleam source repr with quotes and escapes, as `string.inspect` on Erlang/JS (both agree): `\\`, `\"`, `\n`, `\r`, `\t`, `\f`, and the other code points below U+0020 or in U+007F..U+009F as `\u{XXXX}` (4 upper case hex digits) |
 
 **uri**
@@ -177,7 +164,6 @@ Not callable from Gleam; the compiler calls them from generated code.
 
 | Export | Signature | Meaning |
 |---|---|---|
-| `_grapheme_prefix_len` | `(ptr: i32, len: i32, complete: i32) -> i32` | byte length of the first grapheme of the window; `-1` when `complete == 0` and the grapheme reaches the end of the window (it may continue past it), the window cuts a UTF-8 sequence before the first grapheme ends, or the window is empty; with `complete != 0` the window is the whole string and `""` gives `0` |
 | `_utf_codepoint_repr` | `(codepoint: i32, ptr: i32) -> i32` | writes `//utfcodepoint(c)` at `ptr`, as on JavaScript, returns the length (used by `_inspect`) |
 
 ### Memory of `gleam/wasm/memory`

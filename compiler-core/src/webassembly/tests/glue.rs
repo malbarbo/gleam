@@ -23,14 +23,6 @@ fn power(a: Float, b: Float) -> Float
 fn length(a: String) -> Int
 @external(webassembly, "builtins", "string_lowercase")
 fn lowercase(a: String) -> String
-@external(webassembly, "builtins", "string_trim")
-fn trim(a: String) -> String
-@external(webassembly, "builtins", "string_to_graphemes")
-fn to_graphemes(a: String) -> List(String)
-@external(webassembly, "builtins", "string_to_utf_codepoints")
-fn to_utf_codepoints(a: String) -> List(UtfCodepoint)
-@external(webassembly, "builtins", "string_from_utf_codepoints")
-fn from_utf_codepoints(a: List(UtfCodepoint)) -> String
 @external(webassembly, "builtins", "string_inspect")
 fn string_inspect(a: String) -> String
 @external(webassembly, "builtins", "uri_parse_query")
@@ -80,9 +72,6 @@ fn rust_strings() {
 pub fn main() {{
     let assert 2 = length("e\u{{0301}}x")
     let assert "οδος" = lowercase("ΟΔΟΣ")
-    let assert "a b" = trim(" \ta b\n")
-    let assert ["e\u{{0301}}", "x"] = to_graphemes("e\u{{0301}}x")
-    let assert "aé" = from_utf_codepoints(to_utf_codepoints("aé"))
     let assert "\"a\\nb\"" = string_inspect("a\nb")
     let assert Ok([#("a", "1"), #("b", "x y")]) = parse_query("a=1&b=x+y")
     let assert Error(Nil) = parse_query("a=%ZZ")
@@ -111,10 +100,6 @@ pub fn main() {{
 fn utf8_of_views() {
     run_ok(&format!(
         r#"{RUST}
-@external(webassembly, "builtins", "string_first")
-fn first(a: String) -> Result(String, Nil)
-@external(webassembly, "builtins", "string_last")
-fn last(a: String) -> Result(String, Nil)
 @external(webassembly, "builtins", "int_parse")
 fn parse_int(a: String) -> Result(Int, Nil)
 @external(webassembly, "builtins", "_inspect")
@@ -126,8 +111,6 @@ pub fn main() {{
     let s = "ABCDEFGHIJ0000000000000000000000000000000000000000000000000000000000000000000000042KLMNOPQRSTUVWXYZ"
     let number = codeunit_slice(s, 10, 73)
     let assert Ok(42) = parse_int(number)
-    let assert Ok("0") = first(number)
-    let assert Ok("2") = last(number)
     let assert True = hash(number) == hash("0000000000000000000000000000000000000000000000000000000000000000000000042")
     let s = "ABCDEFGHIJ\u{{0085}}\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
     let view = codeunit_slice(s, 10, 80)
@@ -233,22 +216,16 @@ pub fn main() {{
     }
 }
 
-/// A list param is copied to linear memory item by item, so its items can
-/// only be the types stored in place, not lists, tuples or results.
 #[test]
-fn rust_builtins_with_unsupported_list_params() {
-    for type_ in [
-        "List(List(Int))",
-        "List(#(Int, Int))",
-        "List(Result(Int, Nil))",
-    ] {
+fn rust_builtins_with_unsupported_params() {
+    for type_ in ["List(Int)", "#(Int, Int)", "Result(Int, Nil)"] {
         let error = super::compile_wasm_error(&format!(
             r#"
-@external(webassembly, "builtins", "string_from_utf_codepoints")
-fn from_utf_codepoints(a: {type_}) -> String
+@external(webassembly, "builtins", "string_length")
+fn length(a: {type_}) -> Int
 
 pub fn main() {{
-    from_utf_codepoints([])
+    length
 }}
 "#
         ));

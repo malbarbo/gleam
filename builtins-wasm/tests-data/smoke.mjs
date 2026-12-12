@@ -68,33 +68,12 @@ function call(f, args, retSize, lift) {
 x._config(64, 64);
 const S = (s) => () => str(s);
 
-assert.deepEqual(
-  call(x.string_to_graphemes, [S("aé🇧🇷")], 8, (r) => readList(r, 8, readStr)),
-  ["a", "é", "🇧🇷"],
-);
-assert.equal(call(x.string_trim, [S(" \t gleam \n")], 8, readStr), "gleam");
 assert.equal(call(x.string_uppercase, [S("straße")], 8, readStr), "STRASSE");
-assert.equal(call(x.string_slice, [S("gleam"), -2n, 2n], 8, readStr), "am");
-assert.equal(call(x.string_slice, [S("gleam"), 1n, (1n << 32n) + 1n], 8, readStr), "leam");
-assert.equal(call(x.string_drop_end, [S("gleam"), (1n << 32n) + 1n], 8, readStr), "");
-assert.equal(call(x.string_drop_start, [S("gleam"), (1n << 32n) + 1n], 8, readStr), "");
 assert.equal(call(x.string_length,[S("é🇧🇷")]), 2n);
 assert.equal(x.grapheme_break(0x61n, 0x62n), 1n);
 assert.equal(x.grapheme_break(0x61n, 0x301n), 0n);
 assert.equal(x.grapheme_break(0x1F1E7n, 0x1F1F7n), 2n);
 assert.equal(call(x.string_inspect, [S('a"\n\u001b')], 8, readStr), '"a\\"\\n\\u{001B}"');
-assert.deepEqual(call(x.string_first, [S("")], 16, (r) => readResult(r, readStr)), { error: null });
-assert.deepEqual(
-  call(x.string_to_utf_codepoints, [S("aé🎉")], 8, (r) => readList(r, 8, (p) => view().getUint32(p, true))),
-  [0x61, 0xe9, 0x1f389],
-);
-const codepoints = () => {
-  const ptr = alloc(24);
-  [0x67, 0xe9, 0x1f389].forEach((c, i) => view().setUint32(ptr + i * 8, c, true));
-  return [ptr, 3];
-};
-assert.equal(call(x.string_from_utf_codepoints, [codepoints], 8, readStr), "gé🎉");
-
 assert.deepEqual(call(x.int_parse, [S("-42")], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { ok: -42n });
 assert.deepEqual(call(x.int_parse, [S("4_2")], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { error: null });
 assert.deepEqual(call(x.int_base_parse, [S("ff"), 16n], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { ok: 255n });
@@ -120,10 +99,6 @@ assert.deepEqual(
 );
 
 // raw exports
-const [gp, gl] = str("éx");
-assert.equal(x._grapheme_prefix_len(gp, gl, 0), 3);
-assert.equal(x._grapheme_prefix_len(gp, 3, 0), -1);
-assert.equal(x._grapheme_prefix_len(gp, 3, 1), 3);
 const scratch = x._heap_base();
 assert.ok(scratch >= x._arena_mark() && scratch % 16 === 0);
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(1e-7, scratch))), "1.0e-7");

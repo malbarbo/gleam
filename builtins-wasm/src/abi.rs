@@ -24,14 +24,6 @@ pub unsafe fn bytes_arg<'a>(ptr: i32, len: i32) -> &'a [u8] {
     unsafe { slice::from_raw_parts(ptr as usize as *const u8, len as u32 as usize) }
 }
 
-/// The elements of a list, each `size` bytes.
-///
-/// # Safety
-/// `ptr` and `count` must describe a list in linear memory.
-pub unsafe fn list_arg(ptr: i32, count: i32, size: usize) -> impl Iterator<Item = *const u8> {
-    (0..count as u32 as usize).map(move |i| (ptr as usize + i * size) as *const u8)
-}
-
 /// Writes into a return area or a list element.
 #[derive(Clone, Copy)]
 pub struct Out(pub *mut u8);

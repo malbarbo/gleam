@@ -24,7 +24,7 @@ mod io;
 
 #[cfg(target_arch = "wasm32")]
 mod exports {
-    use crate::abi::{Out, bytes_arg, list_arg, str_arg};
+    use crate::abi::{Out, bytes_arg, str_arg};
     use crate::codec;
     use crate::io::{self, STDERR, STDOUT};
     use crate::num::{self, FLOAT_BUF_LEN, Xoshiro256};
@@ -219,23 +219,7 @@ mod exports {
     }
 
     //////////////
-    // raw exports used by compiler builtins
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn _grapheme_prefix_len(ptr: i32, len: i32, complete: i32) -> i32 {
-        text::grapheme_prefix_len(unsafe { bytes_arg(ptr, len) }, complete != 0)
-    }
-
-    //////////////
     // glue exports: arguments flattened, non scalar results in `ret`
-
-    fn str_out(out: Out, s: &str) {
-        out.str(s)
-    }
-
-    fn str_list_out(out: Out, items: alloc::vec::Vec<&str>) {
-        out.list(items.into_iter(), 8, str_out)
-    }
 
     /// A `String` result, borrowed from the arguments or owned.
     trait StrResult {
@@ -363,61 +347,9 @@ mod exports {
 
     str_fn!(string_lowercase, text::lowercase);
     str_fn!(string_uppercase, text::uppercase);
-    str_fn!(string_trim, text::trim);
-    str_fn!(string_trim_start, text::trim_start);
-    str_fn!(string_trim_end, text::trim_end);
     str_fn!(string_reverse, text::reverse);
     str_fn!(string_inspect, text::inspect);
     str_fn!(uri_percent_encode, codec::percent_encode);
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_to_graphemes(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        str_list_out(Out::new(ret), text::to_graphemes(s))
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_slice(ptr: i32, len: i32, start: i64, length: i64, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).str(text::slice(s, start, length))
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_drop_start(ptr: i32, len: i32, n: i64, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).str(text::drop_start(s, n))
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_drop_end(ptr: i32, len: i32, n: i64, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).str(text::drop_end(s, n))
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_first(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(text::first(s), str_out)
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_last(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(text::last(s), str_out)
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_to_utf_codepoints(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        let codepoints = text::to_utf_codepoints(s);
-        Out::new(ret).list(codepoints.into_iter(), 8, Out::u32)
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn string_from_utf_codepoints(ptr: i32, count: i32, ret: i32) {
-        let codepoints = unsafe { list_arg(ptr, count, 8) }.map(|p| unsafe { *(p as *const u32) });
-        Out::new(ret).string(text::from_utf_codepoints(codepoints))
-    }
 
     // uri
 
