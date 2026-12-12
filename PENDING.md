@@ -24,17 +24,12 @@ What is open, one line each, with where its detail lives.
   does not give it. Reported in the `PENDING.md` of sgleam, not reproduced
   here yet.
 
-## Waiting for a decision
-
-Rules of `AGENTS.md` that the code does not follow today. Each one is either
-fixed or becomes an exception.
+## Checks
 
 - **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`,
   `dead_code` in `webassembly/instructions.rs`, and
   `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and
   `webassembly/liveness.rs`.
-- **The tests of the backend live in `webassembly/tests/`**, as the ones of the
-  other targets do, and not in the file they test.
 
 ## Cleanup
 

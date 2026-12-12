@@ -305,9 +305,11 @@ with the other targets has the prefix the upstream uses for it, such as
   would conflict in each merge. It passes `cargo clippy --workspace`, the
   command of the CI. The backend, its tests and `builtins-wasm` pass both
   with no warning.
-
-The other rules that this repository does not follow today are in
-`PENDING.md`, under "Waiting for a decision".
+- The tests of the backend live in `compiler-core/src/webassembly/tests/`, as
+  the ones of the other targets do, and not in the file they test. Almost all
+  of them compile a Gleam program and check what it prints, so they test the
+  backend as a whole. A test of a function alone stays in the file of the
+  function.
 
 ### Reference
 
