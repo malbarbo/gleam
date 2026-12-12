@@ -5,7 +5,7 @@
 
 # A smaller interface of builtins
 
-Status: reviewed
+Status: in progress, from 149f45c00
 
 Reviewed on 2026-12-12 by two subagents, which only read the code. One took
 the compiler: the `_` that selects how a function is called, the primitives
@@ -14,7 +14,7 @@ The other took the standard library: the counts, the functions of `Dict` that
 read the stored hash, the bodies that are only for Erlang, and the behavior to
 keep. Their corrections are in the text. The user then read the list of the
 functions that remain and asked for a smaller one: 24 more leave, chosen by
-reading the code and not measured. Not approved by the user yet.
+reading the code and not measured. Approved by the user on 2026-12-12.
 
 The first front of the review of the backend: the functions and types that
 the compiler gives to the outside.
@@ -70,6 +70,8 @@ Decided while writing the plan:
 - The type `Words` and its functions stay inside the runtime. The standard
   library builds bytes with `<<bytes:bits, byte>>`, which writes in the same
   bytes when they have room, so it sees no value that changes.
+- The 18 operations of `I32` and `I64` stay, as the user decided: each is one
+  instruction, and a hash or a random number generator needs the whole set.
 - The public API of `gleam/wasm/*` does not change. sgleam implements WASI
   with `gleam/wasm/memory` alone, which shows that it is enough.
 
