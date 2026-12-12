@@ -347,7 +347,6 @@ mod exports {
 
     str_fn!(string_lowercase, text::lowercase);
     str_fn!(string_uppercase, text::uppercase);
-    str_fn!(string_reverse, text::reverse);
     str_fn!(string_inspect, text::inspect);
     str_fn!(uri_percent_encode, codec::percent_encode);
 

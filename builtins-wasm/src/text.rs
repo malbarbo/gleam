@@ -20,10 +20,6 @@ pub fn uppercase(s: &str) -> String {
     s.to_uppercase()
 }
 
-pub fn reverse(s: &str) -> String {
-    s.graphemes(true).rev().collect()
-}
-
 /// The Gleam repr of a string, as `string.inspect` on Erlang and JavaScript.
 pub fn inspect(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -97,8 +93,6 @@ mod tests {
         assert_eq!(length("🇧🇷🇺🇸"), 2);
         assert_eq!(length("👨‍👩‍👧"), 1);
         assert_eq!(length("\r\n"), 1);
-        assert_eq!(reverse("ae\u{301}🇧🇷"), "🇧🇷e\u{301}a");
-        assert_eq!(reverse(""), "");
     }
 
     #[test]

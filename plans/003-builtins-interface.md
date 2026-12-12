@@ -165,6 +165,9 @@ a few instructions, the arithmetic and the conversions of numbers.
 empty separator concatenates, and a `join` written over the list with the
 separators took from 3.8 to 5 times the time.
 
+`string.reverse` takes 1.93 times the time of before for ASCII and 2.87 for a
+text full of emoji. The user accepted it on 2026-12-12.
+
 `dynamic_view` gives a whole list, and not its first item and the rest, so
 that the functions that decode and classify a `Dynamic` are written over it.
 `gleam/wasm/reflect` keeps its public type. `dynamic_index` and

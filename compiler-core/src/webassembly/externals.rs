@@ -186,7 +186,6 @@ const RUST: &[&str] = &[
     "string_inspect",
     "string_length",
     "string_lowercase",
-    "string_reverse",
     "string_uppercase",
     "uri_parse_query",
     "uri_percent_decode",
