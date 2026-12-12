@@ -3,7 +3,6 @@
 
 use wasi::wasi_snapshot_preview1 as wasip1;
 
-pub const STDOUT: i32 = 1;
 pub const STDERR: i32 = 2;
 
 /// Writes once, returning the WASI errno and the number of bytes written.

@@ -26,7 +26,7 @@ mod io;
 mod exports {
     use crate::abi::{Out, bytes_arg, str_arg};
     use crate::codec;
-    use crate::io::{self, STDERR, STDOUT};
+    use crate::io::{self, STDERR};
     use crate::num::{self, FLOAT_BUF_LEN, Xoshiro256};
     use crate::text;
     use core::ptr;
@@ -372,24 +372,7 @@ mod exports {
     // io
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn io_print(ptr: i32, len: i32) {
-        let _ = io::write_all(STDOUT, unsafe { bytes_arg(ptr, len) });
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn io_println(ptr: i32, len: i32) {
-        let _ = io::write_all(STDOUT, unsafe { bytes_arg(ptr, len) });
-        let _ = io::write_all(STDOUT, b"\n");
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn io_print_error(ptr: i32, len: i32) {
-        let _ = io::write_all(STDERR, unsafe { bytes_arg(ptr, len) });
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn io_println_error(ptr: i32, len: i32) {
-        let _ = io::write_all(STDERR, unsafe { bytes_arg(ptr, len) });
-        let _ = io::write_all(STDERR, b"\n");
+    pub unsafe extern "C" fn io_print(descriptor: i64, ptr: i32, len: i32) {
+        let _ = io::write_all(descriptor as i32, unsafe { bytes_arg(ptr, len) });
     }
 }

@@ -152,10 +152,7 @@ configured width (`_config`).
 
 | Export | Gleam type | Notes |
 |---|---|---|
-| `io_print` | `fn(String) -> Nil` | stdout, loops on partial writes |
-| `io_println` | `fn(String) -> Nil` | |
-| `io_print_error` | `fn(String) -> Nil` | stderr |
-| `io_println_error` | `fn(String) -> Nil` | |
+| `io_print` | `fn(Int, String) -> Nil` | writes the string to a file descriptor, 1 for stdout and 2 for stderr; loops on partial writes, and an error ends the write in silence |
 
 ### Raw exports used by compiler builtins
 
