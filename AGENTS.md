@@ -252,6 +252,9 @@ request there, nor writes one for someone to send.
   program.
 - `compiler-core/templates/wasm_host.mjs`: the JavaScript host that
   `gleam run` uses.
+- `benchmark/webassembly/`: the time of the functions of the standard library
+  that use the runtime. `make` runs it, `make checked` with the options of
+  sgleam, and `make compare BEFORE=a.tsv AFTER=b.tsv` compares two runs.
 - `bugs/`: bugs in the parts of the compiler shared with the other targets.
 - The rest is the compiler of the upstream, described in
   `docs/compiler/README.md`.

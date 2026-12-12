@@ -1,0 +1,9 @@
+name = "benchmark"
+version = "0.1.0"
+target = "webassembly"
+
+[dependencies]
+gleam_stdlib = { path = "../../../gleam-stdlib" }
+
+[webassembly]
+int = "I64"
