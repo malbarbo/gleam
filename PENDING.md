@@ -29,11 +29,6 @@ What is open, one line each, with where its detail lives.
 Rules of `AGENTS.md` that the code does not follow today. Each one is either
 fixed or becomes an exception.
 
-- **`cargo clippy --all-targets -- -D warnings` fails**, almost all in code of
-  the upstream. `cargo clippy --workspace`, the command of the CI, passes with
-  warnings, of which two are in the backend.
-- **`cargo fmt --check` fails** in `compiler-core/src/dependency.rs`, a file
-  equal to the one of the upstream, with rustfmt 1.11.0.
 - **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`,
   `dead_code` in `webassembly/instructions.rs`, and
   `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and

@@ -270,6 +270,15 @@ make -C test/language webassembly           # the language, on node
 (cd builtins-wasm && cargo test)            # the runtime in Rust
 ```
 
+These show the warnings of the code of the upstream too. Look only for the
+ones of the backend, which has none:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --keep-going
+(cd builtins-wasm && cargo fmt -- --check && cargo clippy --all-targets)
+```
+
 `make -C test/language webassembly` takes the standard library and gleeunit
 from the sibling checkouts `../gleam-stdlib` (branch `sgleam-wasm`) and
 `../gleeunit` (branch `wasm`). Run it, and the tests of `builtins-wasm`,
@@ -291,7 +300,13 @@ with the other targets has the prefix the upstream uses for it, such as
 
 ### Exceptions
 
-None yet. The rules that this repository does not follow today are in
+- The code of the upstream does not have to pass `cargo fmt` and
+  `cargo clippy --all-targets`, and is not changed to pass them: the change
+  would conflict in each merge. It passes `cargo clippy --workspace`, the
+  command of the CI. The backend, its tests and `builtins-wasm` pass both
+  with no warning.
+
+The other rules that this repository does not follow today are in
 `PENDING.md`, under "Waiting for a decision".
 
 ### Reference
