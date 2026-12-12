@@ -212,9 +212,6 @@ deletes it from this file when it closes it.
 
 ## Types and state of `Generator`
 
-- **F001**, medium, bug, `compiler-core/src/webassembly.rs:1354`: A float
-  literal in a bit array segment of an expression or a constant is not checked
-  against F32 and becomes infinity. Check it as the other literals.
 - **F019**, medium, `compiler-core/src/webassembly.rs:2298`: Whether the type
   is a union is stored twice and can disagree. Store index: usize in Variant
   always, and derive the tag from the layout of the union where the struct is
@@ -280,8 +277,6 @@ deletes it from this file when it closes it.
   emission is written twice. Group that state in a FunctionContext replaced in
   one place, share the emission between the two functions, and join function
   and function_generic.
-- **F258**, medium, bug, `compiler-core/src/webassembly.rs:1354`: The same bug
-  as F001.
 - **F006**, low, `compiler-core/src/webassembly.rs:1807`: A closed set of
   external types is kept as strings. Add an enum WasmExternal with by_name,
   val_type, to_str and runtime_only, and use it in BuiltinType::External and

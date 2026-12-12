@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+expression: "\npub const big = <<9223372036854775808:size(100_000)>>\n"
+---
+----- SOURCE CODE
+
+pub const big = <<9223372036854775808:size(100_000)>>
+
+
+----- CONFIG
+int=I64 float=F64
+
+----- ERROR
+IntLiteralOutOfRange { module: "my/mod", location: SrcSpan { start: 19, end: 38 }, value: "9223372036854775808", target: "I64" }

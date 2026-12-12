@@ -19,9 +19,6 @@ What is open, one line each, with where its detail lives.
 
 The numbers are the ones of `plans/review-findings.md`.
 
-- **An infinity without an error** (F001, F258): a float literal that does not
-  fit in `F32`, in a segment of an expression or of a constant, as in
-  `<<1.0e300:float>>`.
 - **The module of a hook is not checked** (F003): the literals and the
   JavaScript externals of the module of `echo`, `inspect` or `start`, when the
   program does not import it. A literal that does not fit crashes the compiler.

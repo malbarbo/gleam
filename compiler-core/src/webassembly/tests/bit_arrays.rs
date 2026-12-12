@@ -273,13 +273,17 @@ pub fn main() {
 "#);
 }
 
-/// A literal segment of a pattern is matched with the value of its literal,
-/// which does not need to fit in an Int, and nor does a literal size.
+/// A literal segment is written, and matched in a pattern, with the value of
+/// its literal, which does not need to fit in an Int, and nor does a literal
+/// size of a pattern.
 #[test]
-fn pattern_large_literal_ints() {
+fn large_literal_ints() {
     let _ = run(r#"
+const large = <<0xFFF0000000000000:64>>
+
 pub fn main() {
   let assert <<0xFFF0000000000000:64>> = <<0xFFF0000000000000:64>>
+  let assert <<0xFFF0000000000000:64>> = large
   let assert 0 = case <<1>> {
     <<n:size(18_446_744_073_709_551_616)>> -> n
     _ -> 0

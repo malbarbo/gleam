@@ -427,6 +427,18 @@ pub fn main() {
     );
 }
 
+/// The runtime writes a segment too long to be a literal.
+#[test]
+fn int_literal_overflow_in_constant_bit_array_segment() {
+    assert_wasm_validate_error!(
+        r#"
+pub const big = <<9223372036854775808:size(100_000)>>
+"#,
+        crate::config::WasmInt::I64,
+        crate::config::WasmFloat::F64,
+    );
+}
+
 /// A literal of an imported module is reported in that module.
 #[test]
 fn int_literal_overflow_in_imported_module() {
@@ -535,6 +547,30 @@ const big = 3.5e38
 pub fn main() {
     big
 }
+"#,
+        crate::config::WasmInt::I32,
+        crate::config::WasmFloat::F32,
+    );
+}
+
+#[test]
+fn float_literal_overflow_f32_in_bit_array_segment() {
+    assert_wasm_validate_error!(
+        r#"
+pub fn main() {
+    <<3.5e38:float>>
+}
+"#,
+        crate::config::WasmInt::I32,
+        crate::config::WasmFloat::F32,
+    );
+}
+
+#[test]
+fn float_literal_overflow_f32_in_constant_bit_array() {
+    assert_wasm_validate_error!(
+        r#"
+pub const big = <<<<3.5e38:float>>:bits>>
 "#,
         crate::config::WasmInt::I32,
         crate::config::WasmFloat::F32,

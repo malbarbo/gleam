@@ -94,9 +94,9 @@ use crate::{
         AssignName, AssignmentKind, BinOp, BitArrayOption, CallArg, ClauseGuard, Constant,
         PIPE_VARIABLE, Pattern, Publicity, Statement, StringPrefixLeftSideAssignment, TypeAst,
         TypeAstVar, TypedArg, TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant,
-        TypedCustomType, TypedExpr, TypedExprBitArraySegment, TypedFunction, TypedModule,
-        TypedModuleConstant, TypedPattern, TypedPatternBitArraySegment, TypedRecordConstructor,
-        TypedRecordConstructorArg, TypedStatement,
+        TypedConstantBitArraySegment, TypedCustomType, TypedExpr, TypedExprBitArraySegment,
+        TypedFunction, TypedModule, TypedModuleConstant, TypedPattern, TypedPatternBitArraySegment,
+        TypedRecordConstructor, TypedRecordConstructorArg, TypedStatement,
         visit::{self, Visit},
     },
     build::Target,
@@ -1435,14 +1435,30 @@ impl<'a> Generator<'a> {
                 &mut self,
                 segment: &'ast TypedExprBitArraySegment,
             ) {
-                // A literal segment is written from the value of its literal,
+                // A literal integer is written from the value of its literal,
                 // which does not need to fit in an Int.
-                if Bits::is_literal(segment, self.float) {
+                if segment.type_.is_int() && Bits::is_literal(segment, self.float) {
                     for option in &segment.options {
                         self.visit_typed_bit_array_option(option);
                     }
                 } else {
                     visit::visit_typed_expr_bit_array_segment(self, segment);
+                }
+            }
+
+            fn visit_typed_constant_bit_array(
+                &mut self,
+                _location: &'ast SrcSpan,
+                segments: &'ast [TypedConstantBitArraySegment],
+            ) {
+                // As in an expression.
+                for segment in segments {
+                    if !(segment.type_.is_int() && Bits::is_literal(segment, self.float)) {
+                        self.visit_typed_constant(&segment.value);
+                    }
+                    if let Some(size) = segment.size() {
+                        self.visit_typed_constant(size);
+                    }
                 }
             }
 

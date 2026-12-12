@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+expression: "\npub const big = <<<<3.5e38:float>>:bits>>\n"
+---
+----- SOURCE CODE
+
+pub const big = <<<<3.5e38:float>>:bits>>
+
+
+----- CONFIG
+int=I32 float=F32
+
+----- ERROR
+FloatLiteralOutOfRange { module: "my/mod", location: SrcSpan { start: 21, end: 27 }, value: "3.5e38", target: "F32" }

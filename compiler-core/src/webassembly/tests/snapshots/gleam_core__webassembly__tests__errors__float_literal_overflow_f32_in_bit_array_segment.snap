@@ -1,0 +1,16 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+expression: "\npub fn main() {\n    <<3.5e38:float>>\n}\n"
+---
+----- SOURCE CODE
+
+pub fn main() {
+    <<3.5e38:float>>
+}
+
+
+----- CONFIG
+int=I32 float=F32
+
+----- ERROR
+FloatLiteralOutOfRange { module: "my/mod", location: SrcSpan { start: 23, end: 29 }, value: "3.5e38", target: "F32" }
