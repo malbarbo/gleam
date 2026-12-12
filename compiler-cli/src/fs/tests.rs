@@ -4,6 +4,8 @@
 use std::io::Cursor;
 
 use camino::{Utf8Path, Utf8PathBuf};
+#[cfg(unix)]
+use gleam_core::io::{Command, CommandExecutor, Stdio};
 use gleam_core::io::{Content, OutputFile};
 use itertools::Itertools;
 
@@ -284,4 +286,18 @@ fn create_tar_archive_sets_proper_permissions() {
         let path_str = entry_path.to_str().expect("path string");
         assert_eq!(mode, 0o600, "entry {path_str} has unexpected mode")
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_of_a_command_that_a_signal_ends_gives_its_status() {
+    let command = Command {
+        program: "sh".into(),
+        args: vec!["-c".into(), "kill -KILL $$".into()],
+        env: vec![],
+        cwd: None,
+        stdio: Stdio::Null,
+    };
+
+    assert_eq!(super::ProjectIO::new().exec(command), Ok(128 + 9));
 }

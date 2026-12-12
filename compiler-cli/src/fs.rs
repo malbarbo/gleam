@@ -239,7 +239,7 @@ impl CommandExecutor for ProjectIO {
             .status();
 
         match result {
-            Ok(status) => Ok(status.code().unwrap_or_default()),
+            Ok(status) => Ok(exit_code(status)),
 
             Err(error) => Err(match error.kind() {
                 io::ErrorKind::NotFound => Error::ShellProgramNotFound {
@@ -254,6 +254,21 @@ impl CommandExecutor for ProjectIO {
             }),
         }
     }
+}
+
+/// The exit code of a process, or 128 plus the number of the signal that ended
+/// it, as a shell gives.
+#[cfg(unix)]
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or_default())
+}
+
+#[cfg(not(unix))]
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    status.code().unwrap_or_default()
 }
 
 impl BeamCompilerIO for ProjectIO {
