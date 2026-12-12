@@ -9,6 +9,7 @@ mod builtins;
 mod captures;
 mod dynamic;
 mod environment;
+mod externals;
 mod global;
 mod glue;
 mod hash;
@@ -28,16 +29,17 @@ mod stack;
 mod stdlib;
 mod string;
 
+pub use externals::builtin_function_names;
 pub use lines::{Lines, LinesFunction};
 #[cfg(test)]
 mod tests;
 
 use array::*;
 use bit_array::*;
-pub use builtins::builtin_function_names;
 use builtins::*;
 use captures::{Capture, Variables};
 use dynamic::*;
+use externals::Implementation;
 use glue::*;
 use hash::*;
 use instructions::*;
@@ -1889,16 +1891,19 @@ impl<'a> Generator<'a> {
     }
 
     /// The public function `name` of the runtime and its module.
-    fn runtime_function(&self, name: &str) -> Option<(EcoString, &'a TypedFunction)> {
-        self.runtime.iter().find_map(|runtime_module| {
-            let module = &runtime_module.module;
-            module
-                .definitions
-                .functions
-                .iter()
-                .find(|f| function_name(f) == name && f.publicity.is_importable())
-                .map(|f| (module.name.clone(), f))
-        })
+    fn runtime_function(&self, name: &str) -> (EcoString, &'a TypedFunction) {
+        self.runtime
+            .iter()
+            .find_map(|runtime_module| {
+                let module = &runtime_module.module;
+                module
+                    .definitions
+                    .functions
+                    .iter()
+                    .find(|f| function_name(f) == name && f.publicity.is_importable())
+                    .map(|f| (module.name.clone(), f))
+            })
+            .unwrap_or_else(|| panic!("the runtime to have the function {name}"))
     }
 
     /// The type of the runtime that represents `type_`, when `type_` is an
@@ -2014,11 +2019,6 @@ impl<'a> Generator<'a> {
             .map(|(name, id, params, results)| (name.into(), id, params.to_vec(), results.to_vec()))
             .collect();
         for (name, id, params, results) in func_info {
-            // Gleam names can't start with `_`, so these don't shadow Gleam
-            // functions; the others are only reached through glue.
-            if name.starts_with('_') {
-                let _ = self.add_function_to_globals(name.clone(), id);
-            }
             let _ = self.rust_functions.insert(name.clone(), id);
             let _ = available.insert(name, (params, results));
         }
@@ -2078,119 +2078,80 @@ impl<'a> Generator<'a> {
                         location: function.location,
                     });
                 }
-                if let Some((_, runtime_function)) = self.runtime_function(name) {
-                    self.validate_runtime_external(function, name, runtime_function)?;
-                    continue;
-                }
-                if is_glued(name) {
-                    self.validate_rust_external(function, name, available)?;
-                    continue;
-                }
-                if let Some((params, results)) = available.get(name) {
-                    let wasm_params =
-                        self.val_types(function.arguments.iter().map(|arg| arg.type_.clone()));
-                    let wasm_results = self.val_types(iter::once(function.return_type.clone()));
-                    if !function
-                        .arguments
-                        .iter()
-                        .all(|arg| self.is_external_type(&arg.type_))
-                        || !self.is_external_type(&function.return_type)
-                        || (&wasm_params, &wasm_results) != (params, results)
-                    {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: format!(
-                                "fn({}) -> {}",
-                                params.iter().map(|p| format!("{p:?}")).join(", "),
-                                results.iter().map(|r| format!("{r:?}")).join(", "),
-                            )
-                            .into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else if let Some(builtin) = BuiltinFunctionExternal::by_name(name) {
-                    self.validate_builtin_external(function, name, builtin)?;
-                } else if let Some(array_function) = ArrayFunction::by_name(name)
-                    && self.module.type_info.package == RUNTIME_PACKAGE
-                {
-                    self.validate_array_external(function, name, array_function)?;
-                } else if name == HASH {
-                    if !(function.arguments.len() == 1
-                        && function
-                            .arguments
-                            .first()
-                            .is_some_and(|arg| is_generic_type(&arg.type_))
-                        && function.return_type.is_int())
-                    {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: "fn(a) -> Int".into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else if name == DYNAMIC_CAST {
-                    if !(function.arguments.len() == 1
-                        && function
-                            .arguments
-                            .first()
-                            .is_some_and(|arg| is_generic_type(&arg.type_))
-                        && self
-                            .represent(&function.return_type)
-                            .same_as(&self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![])))
-                    {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: "fn(a) -> Dynamic".into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else if name == CATCH {
-                    if !is_catch_signature(function) {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: "fn(fn() -> a, fn(a) -> b, fn(String, String, String, \
-String, String, String, Bool, Dynamic) -> b) -> b"
-                                .into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else if name == TRY {
-                    if !is_try_signature(function) {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: "fn(fn() -> a, fn(a) -> b, fn() -> b) -> b".into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else if name == INSPECT {
-                    if !(function.arguments.len() == 1
-                        && function
-                            .arguments
-                            .first()
-                            .is_some_and(|arg| is_generic_type(&arg.type_))
-                        && function.return_type.is_string())
-                    {
-                        return Err(Error::WrongBuiltinFunctionSignature {
-                            location: function.location,
-                            name: name.clone(),
-                            expected: "fn(a) -> String".into(),
-                            got: self.type_pretty_name(&function_type(function)),
-                        });
-                    }
-                } else {
-                    return Err(Error::UnknownBuiltinFunction {
-                        location: function.location,
-                        name: name.clone(),
-                    });
-                }
+                self.validate_builtin(function, name, available)?;
             }
         }
         Ok(())
+    }
+
+    /// Checks that the external `function` of the module `"builtins"` exists
+    /// and has the type of its implementation.
+    fn validate_builtin(
+        &mut self,
+        function: &TypedFunction,
+        name: &EcoString,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let wrong_signature = |expected: &str| Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: expected.into(),
+            got: self.type_pretty_name(&function_type(function)),
+        };
+        // `fn(a) -> b`, whatever `b` is.
+        let takes_any = match function.arguments.as_slice() {
+            [argument] => is_generic_type(&argument.type_),
+            _ => false,
+        };
+        let unknown = || Error::UnknownBuiltinFunction {
+            location: function.location,
+            name: name.clone(),
+        };
+        let (is_valid, expected) = match Implementation::of(name).ok_or_else(unknown)? {
+            Implementation::Runtime => {
+                let (_, runtime_function) = self.runtime_function(name);
+                return self.validate_runtime_external(function, name, runtime_function);
+            }
+            Implementation::Rust => return self.validate_rust_external(function, name, available),
+            Implementation::RustNumbers => {
+                return self.validate_rust_numbers_external(function, name, available);
+            }
+            Implementation::Array(array_function) => {
+                if self.module.type_info.package != RUNTIME_PACKAGE {
+                    return Err(unknown());
+                }
+                return self.validate_array_external(function, name, array_function);
+            }
+            Implementation::Compiler(builtin) => {
+                return self.validate_builtin_external(function, name, builtin);
+            }
+            Implementation::Inspect => (
+                takes_any && function.return_type.is_string(),
+                "fn(a) -> String",
+            ),
+            Implementation::Hash => (takes_any && function.return_type.is_int(), "fn(a) -> Int"),
+            Implementation::DynamicCast => {
+                let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
+                (
+                    takes_any && self.represent(&function.return_type).same_as(&dynamic),
+                    "fn(a) -> Dynamic",
+                )
+            }
+            Implementation::Catch => (
+                is_catch_signature(function),
+                "fn(fn() -> a, fn(a) -> b, fn(String, String, String, String, String, String, \
+                 Bool, Dynamic) -> b) -> b",
+            ),
+            Implementation::Try => (
+                is_try_signature(function),
+                "fn(fn() -> a, fn(a) -> b, fn() -> b) -> b",
+            ),
+        };
+        if is_valid {
+            Ok(())
+        } else {
+            Err(wrong_signature(expected))
+        }
     }
 
     /// Checks that the type of the external `function` is an instance of
@@ -2214,6 +2175,39 @@ String, String, String, Bool, Dynamic) -> b) -> b"
                 got: self.type_pretty_name(&function_type(function)),
             })
         }
+    }
+
+    /// Checks that the external `function` takes and returns the wasm numbers
+    /// that the function of builtins-wasm does.
+    fn validate_rust_numbers_external(
+        &mut self,
+        function: &TypedFunction,
+        name: &EcoString,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let (params, results) = available.get(name).expect("a function of builtins-wasm");
+        let wasm_params = self.val_types(function.arguments.iter().map(|arg| arg.type_.clone()));
+        let wasm_results = self.val_types(iter::once(function.return_type.clone()));
+        let is_external = function
+            .arguments
+            .iter()
+            .map(|argument| &argument.type_)
+            .chain([&function.return_type])
+            .all(|type_| self.is_external_type(type_));
+        if is_external && (&wasm_params, &wasm_results) == (params, results) {
+            return Ok(());
+        }
+        Err(Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: format!(
+                "fn({}) -> {}",
+                params.iter().map(|p| format!("{p:?}")).join(", "),
+                results.iter().map(|r| format!("{r:?}")).join(", "),
+            )
+            .into(),
+            got: self.type_pretty_name(&function_type(function)),
+        })
     }
 
     fn validate_rust_external(
@@ -4661,52 +4655,45 @@ String, String, String, Bool, Dynamic) -> b) -> b"
                 panic!("the analyser to reject the module {external_module}")
             }
         }
-        if let Some((runtime_module, _)) = self.runtime_function(fname) {
-            return self.function_runtime(&runtime_module, fname, required_type);
-        }
-        if is_glued(fname) {
-            return self.function_rust(fname, &function_type(function));
-        }
-        if fname == INSPECT {
-            // The runtime shows a value with its own text, see `inspect` of
-            // `dynamic`.
-            if let Some(hook) = self.inspect.clone()
-                && self.module_package(module) != RUNTIME_PACKAGE
-            {
-                return self.function_inspect_hook(required_type, hook);
+        let implementation = Implementation::of(fname).expect("a validated external function");
+        match implementation {
+            Implementation::Runtime => {
+                let (runtime_module, _) = self.runtime_function(fname);
+                self.function_runtime(&runtime_module, fname, required_type)
             }
-            return self.function_inspect(required_type);
-        }
-        if fname == HASH {
-            return self.function_hash_external(required_type);
-        }
-        if fname == DYNAMIC_CAST {
-            return self.function_dynamic_cast_external(required_type);
-        }
-        if fname == CATCH {
-            return self.function_catch_external(function, module, required_type);
-        }
-        if fname == TRY {
-            return self.function_try_external(required_type);
-        }
-        if let Some(array_function) = ArrayFunction::by_name(fname) {
-            return self.function_array_external(array_function, required_type);
-        }
-        if let Some(builtin) = BuiltinFunctionExternal::by_name(fname) {
-            if matches!(
-                builtin,
-                BuiltinFunctionExternal::FloatTruncate | BuiltinFunctionExternal::FloatRound
-            ) && self.int_overflow == WasmIntOverflow::Fail
-                && self.module_package(module) != RUNTIME_PACKAGE
-            {
-                return self.function_checked_float_to_int(builtin, function, module);
+            Implementation::Rust => self.function_rust(fname, &function_type(function)),
+            Implementation::RustNumbers => Id::func(fname.clone(), self.rust_function(fname)),
+            Implementation::Inspect => {
+                // The runtime shows a value with its own text, see `inspect` of
+                // `dynamic`.
+                if let Some(hook) = self.inspect.clone()
+                    && self.module_package(module) != RUNTIME_PACKAGE
+                {
+                    return self.function_inspect_hook(required_type, hook);
+                }
+                self.function_inspect(required_type)
             }
-            // Created on first use, also for externals declared in
-            // imported modules.
-            let index = self.get_function_builtin_external(builtin);
-            return Id::func(fname.clone(), index);
+            Implementation::Hash => self.function_hash_external(required_type),
+            Implementation::DynamicCast => self.function_dynamic_cast_external(required_type),
+            Implementation::Catch => self.function_catch_external(function, module, required_type),
+            Implementation::Try => self.function_try_external(required_type),
+            Implementation::Array(array_function) => {
+                self.function_array_external(array_function, required_type)
+            }
+            Implementation::Compiler(builtin) => {
+                if matches!(
+                    builtin,
+                    BuiltinFunctionExternal::FloatTruncate | BuiltinFunctionExternal::FloatRound
+                ) && self.int_overflow == WasmIntOverflow::Fail
+                    && self.module_package(module) != RUNTIME_PACKAGE
+                {
+                    return self.function_checked_float_to_int(builtin, function, module);
+                }
+                // Created on first use, also for externals declared in
+                // imported modules.
+                Id::func(fname.clone(), self.get_function_builtin_external(builtin))
+            }
         }
-        self.find_global_expect(fname)
     }
 
     /// The function `name` of the host module `host_module`, declared in
@@ -5906,8 +5893,8 @@ String, String, String, Bool, Dynamic) -> b) -> b"
                 &hook,
             );
         }
-        let print = self.find_global_expect(PRINT).func_id();
-        let heap_base = self.find_global_expect(HEAP_BASE).func_id();
+        let print = self.rust_function(PRINT);
+        let heap_base = self.rust_function(HEAP_BASE);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let (module, line) = self.source_location(echo.location().start);

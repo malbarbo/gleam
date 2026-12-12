@@ -525,9 +525,9 @@ impl<'a> Generator<'a> {
         } else {
             let string_to_memory =
                 self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-            let heap_base = self.find_global_expect(HEAP_BASE).func_id();
-            let print = self.find_global_expect(PRINT).func_id();
-            let exit = self.find_global_expect(EXIT).func_id();
+            let heap_base = self.rust_function(HEAP_BASE);
+            let print = self.rust_function(PRINT);
+            let exit = self.rust_function(EXIT);
             // kind at file:line
             //   message
             let [kind, file, _, _, line, message, _, _] = params[..] else {

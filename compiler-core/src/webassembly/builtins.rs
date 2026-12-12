@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use super::*;
-use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
+use strum::{EnumIter, IntoStaticStr};
 
 /// A type in the keys of the generated functions: its name qualified by its
 /// module, as two types can have the same printed name.
@@ -122,7 +122,7 @@ impl BuiltinFunction {
 
 /// A builtin that a Gleam program declares as an `@external`, named as the
 /// external function.
-#[derive(Hash, PartialEq, Eq, Clone, Copy, Debug, EnumIter, EnumString, IntoStaticStr)]
+#[derive(Hash, PartialEq, Eq, Clone, Copy, Debug, EnumIter, IntoStaticStr)]
 pub(super) enum BuiltinFunctionExternal {
     #[strum(serialize = "_string_concat")]
     StringConcat,
@@ -288,24 +288,7 @@ pub(super) enum BuiltinFunctionExternal {
     GlobalSet,
 }
 
-pub fn builtin_function_names() -> Vec<EcoString> {
-    BuiltinFunctionExternal::iter()
-        .map(|b| b.name().into())
-        .chain([
-            INSPECT.into(),
-            HASH.into(),
-            DYNAMIC_CAST.into(),
-            CATCH.into(),
-        ])
-        .chain(ArrayFunction::all().iter().map(|f| f.name().into()))
-        .collect()
-}
-
 impl BuiltinFunctionExternal {
-    pub(super) fn by_name(name: &str) -> Option<BuiltinFunctionExternal> {
-        name.parse().ok()
-    }
-
     pub(super) fn name(self) -> &'static str {
         self.into()
     }
@@ -509,20 +492,18 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "$start", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         // the configuration of the rust builtins
-        if let Some(config) = self.find_global(CONFIG) {
-            let int_bits = match self.int {
-                IntType::I32 => 32,
-                IntType::I64 => 64,
-            };
-            let float_bits = match self.float {
-                FloatType::F32 => 32,
-                FloatType::F64 => 64,
-            };
-            let _ = instructions
-                .i32_const(int_bits)
-                .i32_const(float_bits)
-                .call(config.func_id());
-        }
+        let int_bits = match self.int {
+            IntType::I32 => 32,
+            IntType::I64 => 64,
+        };
+        let float_bits = match self.float {
+            FloatType::F32 => 32,
+            FloatType::F64 => 64,
+        };
+        let _ = instructions
+            .i32_const(int_bits)
+            .i32_const(float_bits)
+            .call(self.rust_function(CONFIG));
         self.code_string_literals(&mut instructions);
         self.code_bit_arrays(&mut instructions);
         let _ = instructions.call(constants).end();
@@ -1090,7 +1071,7 @@ impl<'a> Generator<'a> {
 
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let repr_index = self.function_repr(arg_type);
-        let heap_base = self.find_global_expect(HEAP_BASE);
+        let heap_base = self.rust_function(HEAP_BASE);
         let memory_to_string =
             self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
 
@@ -1104,7 +1085,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
         let _ = instructions
-            .call(heap_base.func_id())
+            .call(heap_base)
             .local_set(ptr)
             .local_get(ptr)
             .local_get(value)
@@ -1170,8 +1151,8 @@ impl<'a> Generator<'a> {
         let value = self.wasm_local(int_vt);
         let ptr = self.wasm_local(ValType::I32);
         let id = match self.int {
-            IntType::I32 => self.find_global_expect(I32_TO_STR),
-            IntType::I64 => self.find_global_expect(I64_TO_STR),
+            IntType::I32 => self.rust_function(I32_TO_STR),
+            IntType::I64 => self.rust_function(I64_TO_STR),
         };
         let needed = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_int", &[value, ptr], &[ValType::I32]);
@@ -1184,7 +1165,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(value)
             .local_get(ptr)
-            .call(id.func_id())
+            .call(id)
             .end();
         function.finish(self)
     }
@@ -1228,8 +1209,8 @@ impl<'a> Generator<'a> {
         let value = self.wasm_local(float_vt);
         let ptr = self.wasm_local(ValType::I32);
         let id = match self.float {
-            FloatType::F32 => self.find_global_expect(F32_TO_STR),
-            FloatType::F64 => self.find_global_expect(F64_TO_STR),
+            FloatType::F32 => self.rust_function(F32_TO_STR),
+            FloatType::F64 => self.rust_function(F64_TO_STR),
         };
         let needed = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_float", &[value, ptr], &[ValType::I32]);
@@ -1242,7 +1223,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(value)
             .local_get(ptr)
-            .call(id.func_id())
+            .call(id)
             .end();
         function.finish(self)
     }
@@ -1479,9 +1460,9 @@ impl<'a> Generator<'a> {
     /// writes after the top of the arena, so the top is first moved past
     /// `ptr`, where this repr writes.
     fn code_repr_hook(&mut self, type_: &Arc<Type>, inspect: FunctionId) -> FunctionId {
-        let arena_mark = self.find_global_expect(ARENA_MARK).func_id();
-        let arena_release = self.find_global_expect(ARENA_RELEASE).func_id();
-        let heap_base = self.find_global_expect(HEAP_BASE).func_id();
+        let arena_mark = self.rust_function(ARENA_MARK);
+        let arena_release = self.rust_function(ARENA_RELEASE);
+        let heap_base = self.rust_function(HEAP_BASE);
         let cabi_realloc = self.rust_function(CABI_REALLOC);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
@@ -1845,7 +1826,7 @@ impl<'a> Generator<'a> {
         let ptr = self.wasm_local(ValType::I32);
         // locals
         let needed = self.wasm_local(ValType::I32);
-        let repr = self.find_global_expect(UTF_CODEPOINT_REPR);
+        let repr = self.rust_function(UTF_CODEPOINT_REPR);
         let mut function = Function::new(
             self,
             "_repr_utf_code_point",
@@ -1861,7 +1842,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(codepoint)
             .local_get(ptr)
-            .call(repr.func_id())
+            .call(repr)
             .end();
         function.finish(self)
     }
@@ -1889,7 +1870,7 @@ impl<'a> Generator<'a> {
             }
             CustomType::External { to_str, .. } => {
                 let to_str = to_str.expect("external type with a text");
-                let to_str_fn = self.find_global_expect(to_str);
+                let to_str_fn = self.rust_function(to_str);
                 let needed = self.wasm_local(ValType::I32);
                 let mut function =
                     Function::new(self, "_repr_external", &[value, ptr], &[ValType::I32]);
@@ -1902,7 +1883,7 @@ impl<'a> Generator<'a> {
                     .ensure_memory(needed)
                     .local_get(value)
                     .local_get(ptr)
-                    .call(to_str_fn.func_id())
+                    .call(to_str_fn)
                     .end();
                 function.finish(self)
             }

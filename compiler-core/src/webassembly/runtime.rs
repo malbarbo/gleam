@@ -16,9 +16,8 @@
 //!
 //! The external type is represented by the public type of the runtime with
 //! the same name, and the external function is the public function of the
-//! runtime with the same name. The names of the public types and functions
-//! are unique in the runtime, and its functions don't share a name with the
-//! Rust builtins.
+//! runtime with the same name, when the table of `externals` has it. The names
+//! of the public types and functions are unique in the runtime.
 //!
 //! The modules of the runtime are analysed when a program is generated. They
 //! import only the prelude and each other, and programs can't import them.

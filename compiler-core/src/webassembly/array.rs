@@ -74,10 +74,6 @@ impl ArrayFunction {
         }
     }
 
-    pub(super) fn by_name(name: &str) -> Option<ArrayFunction> {
-        Self::all().iter().copied().find(|f| f.name() == name)
-    }
-
     fn shape(self) -> (&'static [Shape], Shape) {
         match self {
             ArrayFunction::Size => (&[Shape::Array], Shape::Int),

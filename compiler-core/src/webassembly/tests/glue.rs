@@ -186,8 +186,8 @@ pub fn main() {
     );
 }
 
-/// A function of builtins-wasm whose name starts with `_` is called without
-/// glue, with the wasm values of the external types.
+/// A function of builtins-wasm that takes and returns only numbers is called
+/// without glue, with the wasm values of the external types.
 #[test]
 fn rust_with_wasm_values() {
     run_ok(
@@ -201,15 +201,19 @@ fn to_i32(a: Int) -> I32
 @external(webassembly, "builtins", "_i32_to_int")
 fn to_int(a: I32) -> Int
 
-@external(webassembly, "builtins", "_heap_base")
-fn scratch() -> I32
+@external(webassembly, "builtins", "_arena_alloc")
+fn alloc(size: I32) -> I32
 
-@external(webassembly, "builtins", "_i32_to_str")
-fn to_str(n: I32, ptr: I32) -> I32
+@external(webassembly, "builtins", "_memory_store_u32")
+fn store(address: I32, value: I32) -> I32
+
+@external(webassembly, "builtins", "_memory_load_u32")
+fn load(address: I32) -> I32
 
 pub fn main() {
-  // the length of "-42", written at the scratch memory
-  assert to_int(to_str(to_i32(-42), scratch())) == 3
+  let address = alloc(to_i32(8))
+  let _ = store(address, to_i32(42))
+  assert to_int(load(address)) == 42
 }
 "#,
     );
