@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use super::{
-    compile_wasm, count_ref_calls, run_ok, run_ok_i64, run_wasm, wasm_function_names,
+    compile_wasm, count_ref_calls, run_fail, run_ok, run_ok_i64, run_wasm, wasm_function_names,
     wasm_local_names, wasm_type_names,
 };
 
@@ -1082,7 +1082,8 @@ pub fn main() {
 fn mono_local_generic_function_return_only_type_var() {
     // make() returns a type var that only appears in the return type (via panic).
     // The WASM must compile correctly even though the type var is not in the params.
-    let result = run_wasm(
+    // outer(42) calls make() which panics at runtime, but WASM compilation must succeed.
+    run_fail(
         r#"
 pub fn main() {
     let outer = fn(a: a) {
@@ -1093,17 +1094,7 @@ pub fn main() {
     0
 }
 "#,
-        vec![],
-    );
-    // outer(42) calls make() which panics at runtime, but WASM compilation must succeed.
-    assert!(
-        !result.status.success(),
-        "Expected runtime panic but got success"
-    );
-    assert!(
-        result.stderr.contains("panic"),
-        "Expected panic message, got: {}",
-        result.stderr
+        "panic at src/my/mod.gleam:4",
     );
 }
 

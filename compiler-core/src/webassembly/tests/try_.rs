@@ -55,11 +55,7 @@ fn run(src: &str, config: WebAssemblyConfig) -> WasmOutput {
     if output.status.success() {
         let _ = std::fs::remove_dir_all(&dir);
     }
-    WasmOutput {
-        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        status: output.status,
-    }
+    output.into()
 }
 
 #[track_caller]

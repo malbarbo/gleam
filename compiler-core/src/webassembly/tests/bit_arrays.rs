@@ -5,7 +5,7 @@
 //! functions of the runtime module `builtins/bit_array`.
 
 use super::{
-    TEST_PACKAGE, compile_wasm, for_each_operator, run_wasm, run_wasm_js_with_config,
+    TEST_PACKAGE, compile_wasm, for_each_operator, run_fail, run_wasm, run_wasm_js_with_config,
     run_wasm_with_config,
 };
 use crate::config::{WasmFloat, WasmInt};
@@ -930,18 +930,15 @@ fn runtime_panic_location() {
         .position(|line| line.contains(message))
         .expect("panic in the runtime")
         + 1;
-    let result = run_wasm(
+    run_fail(
         r#"
 pub fn main() {
   let x = <<1, 2>>
   <<x:bits-size(24)>>
 }
 "#,
-        vec![],
+        &format!("src/builtins/bit_array.gleam:{line}"),
     );
-    assert!(!result.status.success());
-    let location = format!("src/builtins/bit_array.gleam:{line}");
-    assert!(result.stderr.contains(&location), "{}", result.stderr);
 }
 
 /// The externals of the runtime are checked with its types, so a module
