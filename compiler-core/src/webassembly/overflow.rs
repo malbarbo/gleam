@@ -99,7 +99,7 @@ impl Generator<'_> {
         self.add_function_to_globals(name, index)
     }
 
-    /// `name(a, b, file, module, function, line)`.
+    /// `name(a, b, location..)`, with the values of `push_failure_location`.
     fn function_checked_int(&mut self, operation: IntOperation) -> FunctionId {
         if let Some(function) = self.checked_int.get(&operation) {
             return *function;
@@ -110,7 +110,7 @@ impl Generator<'_> {
         let location = self.failure_location_locals();
         let result = self.wasm_local(int_vt);
         let mut params = vec![a, b];
-        params.extend(location);
+        params.extend(&location);
         let mut function = Function::new(self, operation.name(), &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let min = -(BigInt::from(1) << (instructions.int_bits() - 1));

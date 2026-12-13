@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 //! The failures of `panic`, `todo`, `let assert` and `assert`, and of the
-//! overflows, which call `_panic` with what failed, the file, the module, the
-//! function, the line, and the message that the program gave, if any.
+//! overflows, which call `_panic` with what failed, where it is, and the
+//! message that the program gave, if any.
 //!
 //! `_panic` makes a `Failure` of the runtime (`runtime/failure.gleam`) when
 //! something reads the values that explain the failure:
@@ -16,8 +16,8 @@
 //!   host, and `_start` calls `_panic_exit` with one that nothing caught,
 //!   which throws the `Error`, or prints the failure and exits.
 //!
-//! Otherwise `_panic` takes only the kind of what failed. It prints the
-//! failure and exits.
+//! Otherwise `_panic` takes only what it prints before it exits: the kind of
+//! what failed, the file, the line and the message.
 
 use super::dynamic::{ANYREF, DYNAMIC_MODULE};
 use super::glue::{ARENA_MARK, ARENA_RELEASE};
@@ -45,15 +45,16 @@ pub(super) enum Failure<'e> {
 }
 
 impl Failure<'_> {
-    /// The variant of the type `Kind` of the runtime.
-    fn kind(&self) -> &'static str {
+    /// The variant of `Cause` in the runtime, and the function of the runtime
+    /// that gives its `Kind`.
+    fn names(&self) -> (&'static str, &'static str) {
         match self {
-            Failure::Panic => "KindPanic",
-            Failure::Todo => "KindTodo",
-            Failure::LetAssert { .. } => "KindLetAssert",
-            Failure::Assert { .. } => "KindAssert",
-            Failure::IntOverflow => "KindIntOverflow",
-            Failure::StackOverflow => "KindStackOverflow",
+            Failure::Panic => ("Panic", "kind_panic"),
+            Failure::Todo => ("Todo", "kind_todo"),
+            Failure::LetAssert { .. } => ("LetAssert", "kind_let_assert"),
+            Failure::Assert { .. } => ("Assert", "kind_assert"),
+            Failure::IntOverflow => ("IntOverflow", "kind_int_overflow"),
+            Failure::StackOverflow => ("StackOverflow", "kind_stack_overflow"),
         }
     }
 }
@@ -102,15 +103,11 @@ pub(super) const FAILURE_CATCH: &str = "failure_catch";
 /// ended it.
 pub(super) const STACK_OVERFLOW_TRY: &str = "stack_overflow_try";
 
-/// The type of the error of a function `fn(fn() -> a) -> Result(a, error)`,
-/// or `None` when `function` does not have that shape.
+/// The type of the error of `function`, when its type is
+/// `fn(fn() -> a) -> Result(a, error)`.
 pub(super) fn run_error_type(function: &TypedFunction) -> Option<Arc<Type>> {
-    let [run] = function.arguments.as_slice() else {
-        return None;
-    };
-    let (params, value) = run.type_.fn_types()?;
-    let (ok, error) = function.return_type.result_types()?;
-    (params.is_empty() && is_generic_type(&value) && ok.same_as(&value)).then_some(error)
+    let run = RunFunction::of(&function_type(function))?;
+    is_generic_type(&run.value).then_some(run.error)
 }
 
 /// The module and the name of the import that `stack_overflow_try` calls with
@@ -127,17 +124,19 @@ struct RunFunction {
 }
 
 impl RunFunction {
-    fn new(type_: &Arc<Type>) -> Self {
-        let (params, return_) = type_.fn_types().expect("a function type");
+    /// `None` when `type_` does not have that shape.
+    fn of(type_: &Arc<Type>) -> Option<Self> {
+        let (params, return_) = type_.fn_types()?;
         let [run] = params.as_slice() else {
-            panic!("one param, the function to run")
+            return None;
         };
-        let (value, error) = return_.result_types().expect("a result");
-        RunFunction {
+        let (run_params, value) = run.fn_types()?;
+        let (ok, error) = return_.result_types()?;
+        (run_params.is_empty() && ok.same_as(&value)).then(|| RunFunction {
             run: run.clone(),
             value,
             error,
-        }
+        })
     }
 
     fn result(&self) -> Arc<Type> {
@@ -157,11 +156,11 @@ impl<'a> Generator<'a> {
         start: u32,
         message: Option<&TypedExpr>,
     ) {
+        let names = error.names();
         if self.keeps_failures() {
-            self.push_cause(instructions, locals, &scope, start, error);
-        } else {
-            self.push_failure_kind(instructions, &error);
+            self.push_cause_values(instructions, locals, &scope, start, error);
         }
+        self.make_cause(instructions, names);
         self.push_failure_location(instructions, start);
         match message {
             Some(message) => {
@@ -173,8 +172,7 @@ impl<'a> Generator<'a> {
             }
             None => self.push_no_message(instructions),
         }
-        let panic = self.function_panic();
-        let _ = instructions.call(panic).unreachable();
+        self.call_panic(instructions);
     }
 
     /// Whether something reads the values of a failure, so the program makes
@@ -183,14 +181,21 @@ impl<'a> Generator<'a> {
         self.javascript_host || self.failure == WasmFailure::Exception
     }
 
-    /// Pushes the `Kind` of `error`.
-    fn push_failure_kind(&mut self, instructions: &mut Instructions<'_, '_>, error: &Failure<'_>) {
-        let kind = self.runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
-        let Some((CustomType::Enum { values }, _)) = self.custom_type(&kind) else {
-            panic!("the kind of a failure to be an enum");
+    /// Makes the `Cause` of the failure with `names`, whose values are on the
+    /// stack, or pushes its `Kind`, see `keeps_failures`.
+    fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, (cause, kind): (&str, &str)) {
+        let function = if self.keeps_failures() {
+            self.failure_constructor("Cause", cause)
+        } else {
+            let type_ = self.runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
+            self.runtime_function_id(FAILURE_MODULE, kind, vec![], type_)
         };
-        let value = Self::enum_value_index(&values, &error.kind().into());
-        let _ = instructions.i32_const(value as i32);
+        let _ = instructions.call(function);
+    }
+
+    fn call_panic(&mut self, instructions: &mut Instructions<'_, '_>) {
+        let panic = self.function_panic();
+        let _ = instructions.call(panic).unreachable();
     }
 
     /// Pushes the message of a failure without one.
@@ -199,8 +204,8 @@ impl<'a> Generator<'a> {
         let _ = instructions.nil_const().call(error);
     }
 
-    /// Pushes the file, the module, the function and the line of a failure
-    /// at `start`, the params of `_panic` after what failed.
+    /// Pushes where a failure at `start` is, the params of `_panic` after what
+    /// failed, see `failure_location_types`.
     pub(super) fn push_failure_location(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -218,22 +223,37 @@ impl<'a> Generator<'a> {
         function: EcoString,
         line: u32,
     ) {
-        for string in [self.source_file(module), module.clone(), function] {
+        let mut strings = vec![self.source_file(module)];
+        if self.keeps_failures() {
+            strings.extend([module.clone(), function]);
+        }
+        for string in strings {
             let index = self.string_index(&string);
             let _ = instructions.global_as_non_null(index);
         }
         let _ = instructions.int_const(&line.into());
     }
 
-    /// The locals of the values that `push_failure_location` pushes.
-    pub(super) fn failure_location_locals(&mut self) -> [LocalId; 4] {
-        let string = self.val_type(&type_::string());
-        let int = self.int.val_type();
-        [string, string, string, int].map(|val_type| self.wasm_local(val_type))
+    /// The types of the values that `push_failure_location` pushes: the file,
+    /// the module and the function when something reads them, and the line.
+    fn failure_location_types(&self) -> Vec<Arc<Type>> {
+        let strings = if self.keeps_failures() { 3 } else { 1 };
+        let mut types = vec![type_::string(); strings];
+        types.push(type_::int());
+        types
     }
 
-    /// Calls `_panic` for an `Int` overflow at `location`, the locals of the
-    /// file, the module, the function and the line.
+    /// The locals of the values that `push_failure_location` pushes.
+    pub(super) fn failure_location_locals(&mut self) -> Vec<LocalId> {
+        let types = self.failure_location_types();
+        self.val_types(types)
+            .into_iter()
+            .map(|val_type| self.wasm_local(val_type))
+            .collect()
+    }
+
+    /// Calls `_panic` for an `Int` overflow at `location`, the locals of
+    /// `failure_location_locals`.
     pub(super) fn int_overflow_failure(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -276,23 +296,16 @@ impl<'a> Generator<'a> {
         });
     }
 
-    /// Calls `_panic` for an `Int` overflow at the file, the module, the
-    /// function and the line that `push_location` pushes.
+    /// Calls `_panic` for an `Int` overflow where `push_location` pushes.
     fn int_overflow_failure_with(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         push_location: impl FnOnce(&mut Self, &mut Instructions<'_, '_>),
     ) {
-        if self.keeps_failures() {
-            let cause = self.failure_constructor("Cause", "IntOverflow");
-            let _ = instructions.call(cause);
-        } else {
-            self.push_failure_kind(instructions, &Failure::IntOverflow);
-        }
+        self.make_cause(instructions, Failure::IntOverflow.names());
         push_location(self, instructions);
         self.push_no_message(instructions);
-        let panic = self.function_panic();
-        let _ = instructions.call(panic).unreachable();
+        self.call_panic(instructions);
     }
 
     /// The constructor `constructor` of the type `type_` of the module
@@ -309,8 +322,8 @@ impl<'a> Generator<'a> {
         self.variant_constructor(params, type_, variant)
     }
 
-    /// Pushes the `Cause` of `error`, at `start`.
-    fn push_cause(
+    /// Pushes the values of the `Cause` of `error`, at `start`.
+    fn push_cause_values(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         locals: &Locals,
@@ -318,11 +331,8 @@ impl<'a> Generator<'a> {
         start: u32,
         error: Failure<'_>,
     ) {
-        let constructor = match error {
-            Failure::Panic => "Panic",
-            Failure::Todo => "Todo",
-            Failure::IntOverflow => "IntOverflow",
-            Failure::StackOverflow => "StackOverflow",
+        match error {
+            Failure::Panic | Failure::Todo | Failure::IntOverflow | Failure::StackOverflow => {}
             Failure::LetAssert {
                 value,
                 type_,
@@ -334,7 +344,6 @@ impl<'a> Generator<'a> {
                 for position in [start, subject.location().end, pattern.start, pattern.end] {
                     let _ = instructions.int_const(&position.into());
                 }
-                "LetAssert"
             }
             Failure::Assert { value, kind } => {
                 self.push_assertion(instructions, locals, scope, kind);
@@ -342,11 +351,8 @@ impl<'a> Generator<'a> {
                 for position in [start, location.end, location.start] {
                     let _ = instructions.int_const(&position.into());
                 }
-                "Assert"
             }
-        };
-        let constructor = self.failure_constructor("Cause", constructor);
-        let _ = instructions.call(constructor);
+        }
     }
 
     /// Pushes the `Assertion` of `kind`.
@@ -433,41 +439,36 @@ impl<'a> Generator<'a> {
         let _ = instructions.call(cast);
     }
 
-    /// `_panic(what, file, module, function, line, message)`, where `what` is
-    /// the `Cause` of the failure, or only its `Kind`, see `keeps_failures`.
+    /// `_panic(what, location.., message)`, where `what` is the `Cause` of the
+    /// failure, or only its `Kind`, see `keeps_failures`.
     fn function_panic(&mut self) -> FunctionId {
         if let Some(panic) = self.panic {
             return panic;
         }
-        let params = self.panic_params();
+        let types = self.panic_params();
+        let params = self.val_types(types.iter().cloned());
         let panic = self.allocate_placeholder_function(PANIC, &params, &[]);
         // The code that makes the error of the host may fail too.
         self.panic = Some(panic);
         if self.failure == WasmFailure::Exception {
             self.panic_exit = Some(self.code_panic_exit());
         }
-        let code = self.code_panic(&params);
+        let code = self.code_panic(types, &params);
         replace_function_body(&mut self.wasm_module, panic, code);
         panic
     }
 
-    fn panic_params(&mut self) -> Vec<ValType> {
+    /// The types of the params of `_panic`.
+    fn panic_params(&self) -> Vec<Arc<Type>> {
         let what = if self.keeps_failures() {
             "Cause"
         } else {
             "Kind"
         };
-        let what = self.runtime_named_type(FAILURE_MODULE, what, vec![]);
-        let string = type_::string();
-        let message = type_::result(string.clone(), type_::nil());
-        self.val_types([
-            what,
-            string.clone(),
-            string.clone(),
-            string,
-            type_::int(),
-            message,
-        ])
+        let mut types = vec![self.runtime_named_type(FAILURE_MODULE, what, vec![])];
+        types.extend(self.failure_location_types());
+        types.push(type_::result(type_::string(), type_::nil()));
+        types
     }
 
     /// The type of a failure.
@@ -487,7 +488,7 @@ impl<'a> Generator<'a> {
         tag
     }
 
-    fn code_panic(&mut self, params: &[ValType]) -> FunctionId {
+    fn code_panic(&mut self, types: Vec<Arc<Type>>, params: &[ValType]) -> FunctionId {
         // params
         let params: Vec<_> = params
             .iter()
@@ -495,11 +496,11 @@ impl<'a> Generator<'a> {
             .collect();
         let mut function = Function::new(self, PANIC, &params, &[]);
         let mut instructions = function.extend_instructions(self);
+        for param in &params {
+            let _ = instructions.local_get(*param);
+        }
         if self.keeps_failures() {
             let failure = self.failure_constructor("Failure", "Failure");
-            for param in &params {
-                let _ = instructions.local_get(*param);
-            }
             let _ = instructions.call(failure);
             if self.failure == WasmFailure::Exception {
                 let tag = self.failure_tag();
@@ -508,23 +509,9 @@ impl<'a> Generator<'a> {
                 self.exit_with_failure(&mut instructions);
             }
         } else {
-            let [kind, file, _module, _function, line, message] = params[..] else {
-                unreachable!("the params of `_panic`")
-            };
-            let types = vec![
-                self.runtime_named_type(FAILURE_MODULE, "Kind", vec![]),
-                type_::string(),
-                type_::int(),
-                type_::result(type_::string(), type_::nil()),
-            ];
             let text =
                 self.runtime_function_id(FAILURE_MODULE, "failure_text", types, type_::string());
-            let _ = instructions
-                .local_get(kind)
-                .local_get(file)
-                .local_get(line)
-                .local_get(message)
-                .call(text);
+            let _ = instructions.call(text);
             self.exit_with_text(&mut instructions);
         }
         let _ = instructions.end();
@@ -612,7 +599,7 @@ impl<'a> Generator<'a> {
                 location: function.location,
             });
         }
-        let run = RunFunction::new(type_);
+        let run = RunFunction::of(type_).expect("a validated external function");
         let builtin = BuiltinFunction::FailureCatch(
             self.val_type(&run.run),
             self.val_type(&run.result()),
@@ -697,7 +684,7 @@ impl<'a> Generator<'a> {
 
     /// `stack_overflow_try` for its type `type_`.
     pub(super) fn function_stack_overflow_try(&mut self, type_: &Arc<Type>) -> Id {
-        let run = RunFunction::new(type_);
+        let run = RunFunction::of(type_).expect("a validated external function");
         let builtin = BuiltinFunction::StackOverflowTry(
             self.val_type(&run.run),
             self.val_type(&run.result()),

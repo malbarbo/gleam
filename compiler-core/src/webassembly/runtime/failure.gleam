@@ -8,7 +8,7 @@
 
 import builtins/array.{type Array, array_to_list}
 import builtins/dynamic.{
-  type Dynamic, dynamic_array, dynamic_int, dynamic_nil, dynamic_string,
+  type Dynamic, dynamic_array, dynamic_int, dynamic_nil, dynamic_string, map,
 }
 
 /// A failure, at the expression that raised it: the path of its file, its
@@ -56,15 +56,39 @@ pub type Asserted {
   Unevaluated(start: Int, end: Int)
 }
 
-/// A `Cause` without its values, all that a program that only prints its
-/// failures needs.
+/// What a program prints of a `Cause`: its name, the `gleam_error` of the
+/// JavaScript target, and the message of that target for a failure without
+/// one. A function for each cause gives it, so that a program has only the
+/// texts of the failures that it can have.
 pub type Kind {
-  KindPanic
-  KindTodo
-  KindLetAssert
-  KindAssert
-  KindIntOverflow
-  KindStackOverflow
+  Kind(name: String, default_message: String)
+}
+
+pub fn kind_panic() -> Kind {
+  Kind("panic", "`panic` expression evaluated.")
+}
+
+pub fn kind_todo() -> Kind {
+  Kind(
+    "todo",
+    "`todo` expression evaluated. This code has not yet been implemented.",
+  )
+}
+
+pub fn kind_let_assert() -> Kind {
+  Kind("let_assert", "Pattern match failed, no pattern matched the value.")
+}
+
+pub fn kind_assert() -> Kind {
+  Kind("assert", "Assertion failed.")
+}
+
+pub fn kind_int_overflow() -> Kind {
+  Kind("int_overflow", "Int overflow.")
+}
+
+pub fn kind_stack_overflow() -> Kind {
+  Kind("stack_overflow", "Stack overflow.")
 }
 
 /// Opens `failure`: calls the function of its cause, and `with` with the
@@ -129,7 +153,7 @@ pub fn failure_text(
   line: Int,
   message: Result(String, Nil),
 ) -> String {
-  kind_name(kind)
+  kind.name
   <> " at "
   <> file
   <> ":"
@@ -154,7 +178,7 @@ pub fn failure_to_dynamic(failure: Failure) -> Dynamic {
   let Failure(cause:, file:, module:, function:, line:, message:) = failure
   let kind = cause_kind(cause)
   dynamic_array([
-    dynamic_string(kind_name(kind)),
+    dynamic_string(kind.name),
     dynamic_string(file),
     dynamic_string(module),
     dynamic_string(function),
@@ -195,19 +219,12 @@ fn assertion_details(assertion: Assertion) -> List(Dynamic) {
     ]
     FunctionCall(arguments:) -> [
       dynamic_string("function_call"),
-      dynamic_array(all_details(array_to_list(arguments))),
+      dynamic_array(map(array_to_list(arguments), asserted_details, [])),
     ]
     Expression(expression:) -> [
       dynamic_string("expression"),
       asserted_details(expression),
     ]
-  }
-}
-
-fn all_details(asserted: List(Asserted)) -> List(Dynamic) {
-  case asserted {
-    [] -> []
-    [first, ..rest] -> [asserted_details(first), ..all_details(rest)]
   }
 }
 
@@ -227,44 +244,19 @@ fn asserted_details(asserted: Asserted) -> Dynamic {
 
 fn cause_kind(cause: Cause) -> Kind {
   case cause {
-    Panic -> KindPanic
-    Todo -> KindTodo
-    LetAssert(..) -> KindLetAssert
-    Assert(..) -> KindAssert
-    IntOverflow -> KindIntOverflow
-    StackOverflow -> KindStackOverflow
-  }
-}
-
-/// The `gleam_error` of the JavaScript target.
-fn kind_name(kind: Kind) -> String {
-  case kind {
-    KindPanic -> "panic"
-    KindTodo -> "todo"
-    KindLetAssert -> "let_assert"
-    KindAssert -> "assert"
-    KindIntOverflow -> "int_overflow"
-    KindStackOverflow -> "stack_overflow"
+    Panic -> kind_panic()
+    Todo -> kind_todo()
+    LetAssert(..) -> kind_let_assert()
+    Assert(..) -> kind_assert()
+    IntOverflow -> kind_int_overflow()
+    StackOverflow -> kind_stack_overflow()
   }
 }
 
 fn message_or_default(message: Result(String, Nil), kind: Kind) -> String {
   case message {
     Ok(message) -> message
-    Error(Nil) -> default_message(kind)
-  }
-}
-
-/// The message of the JavaScript target for a failure without one.
-fn default_message(kind: Kind) -> String {
-  case kind {
-    KindPanic -> "`panic` expression evaluated."
-    KindTodo ->
-      "`todo` expression evaluated. This code has not yet been implemented."
-    KindLetAssert -> "Pattern match failed, no pattern matched the value."
-    KindAssert -> "Assertion failed."
-    KindIntOverflow -> "Int overflow."
-    KindStackOverflow -> "Stack overflow."
+    Error(Nil) -> kind.default_message
   }
 }
 

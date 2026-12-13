@@ -368,7 +368,8 @@ fn utf_codepoint_to_int(value: UtfCodepoint) -> Int
 
 // -- Lists --------------------------------------------------------------------
 
-fn map(list: List(a), fun: fn(a) -> b, acc: List(b)) -> List(b) {
+/// The items of `list` with `fun` applied, after the ones of `acc` in reverse.
+pub fn map(list: List(a), fun: fn(a) -> b, acc: List(b)) -> List(b) {
   case list {
     [] -> reverse_and_prepend(acc, [])
     [item, ..rest] -> map(rest, fun, [fun(item), ..acc])
