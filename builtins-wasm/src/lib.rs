@@ -25,7 +25,7 @@ mod io;
 mod exports {
     use crate::abi::{Out, bytes_arg, str_arg};
     use crate::io::{self, STDERR};
-    use crate::num::{self, FLOAT_BUF_LEN, Xoshiro256};
+    use crate::num::{self, FLOAT_BUF_LEN, FloatWidth, Xoshiro256};
     use crate::text;
     use core::ptr;
 
@@ -59,15 +59,20 @@ mod exports {
     // configuration and memory
 
     // Zero initialized (no data segment); 64 bits until `_config` says otherwise.
-    static mut FLOAT32: bool = false;
+    static mut FLOAT_WIDTH: FloatWidth = FloatWidth::F64;
 
-    fn f32mode() -> bool {
-        unsafe { FLOAT32 }
+    fn float_width() -> FloatWidth {
+        unsafe { FLOAT_WIDTH }
     }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn _config(float_bits: i32) {
-        unsafe { FLOAT32 = float_bits == 32 };
+        let width = if float_bits == 32 {
+            FloatWidth::F32
+        } else {
+            FloatWidth::F64
+        };
+        unsafe { FLOAT_WIDTH = width };
     }
 
     #[unsafe(no_mangle)]
@@ -149,13 +154,13 @@ mod exports {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn _f32_to_str(f: f32, ptr: *mut u8) -> u32 {
         let mut buf = [0; FLOAT_BUF_LEN];
-        unsafe { write_to(ptr, num::format_float(f as f64, true, &mut buf)) }
+        unsafe { write_to(ptr, num::format_float(f as f64, FloatWidth::F32, &mut buf)) }
     }
 
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn _f64_to_str(f: f64, ptr: *mut u8) -> u32 {
         let mut buf = [0; FLOAT_BUF_LEN];
-        unsafe { write_to(ptr, num::format_float(f, false, &mut buf)) }
+        unsafe { write_to(ptr, num::format_float(f, FloatWidth::F64, &mut buf)) }
     }
 
     /// Writes `//utfcodepoint(c)`, as on JavaScript, at most 20 bytes.
@@ -195,12 +200,12 @@ mod exports {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn float_parse(ptr: i32, len: i32, ret: i32) {
         let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(num::float_parse(s, f32mode()), Out::f64)
+        Out::new(ret).result(num::float_parse(s, float_width()), Out::f64)
     }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn float_to_string(f: f64, ret: i32) {
-        Out::new(ret).string(num::float_to_string(f, f32mode()))
+        Out::new(ret).string(num::float_to_string(f, float_width()))
     }
 
     #[unsafe(no_mangle)]

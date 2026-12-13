@@ -11,6 +11,14 @@ pub fn int_to_string(n: i64) -> String {
     String::from(itoa::Buffer::new().format(n))
 }
 
+/// The width of the `Float` of the program.
+#[derive(Clone, Copy)]
+pub enum FloatWidth {
+    // The first one, so a static with it is zero.
+    F64,
+    F32,
+}
+
 //////////////
 // float to string
 
@@ -21,7 +29,7 @@ pub const FLOAT_BUF_LEN: usize = 32;
 /// round-trip digits laid out as ECMAScript `Number#toString` does, with `.0`
 /// added when there is no fractional part and without the `+` of the exponent.
 /// `-0.0` gives `"0.0"`, as in JavaScript.
-pub fn format_float(x: f64, f32mode: bool, buf: &mut [u8; FLOAT_BUF_LEN]) -> &str {
+pub fn format_float(x: f64, width: FloatWidth, buf: &mut [u8; FLOAT_BUF_LEN]) -> &str {
     let mut w = Writer { buf, len: 0 };
     if x.is_nan() {
         w.push_str("NaN.0");
@@ -31,10 +39,9 @@ pub fn format_float(x: f64, f32mode: bool, buf: &mut [u8; FLOAT_BUF_LEN]) -> &st
         w.push_str("0.0");
     } else {
         let mut ryu = ryu::Buffer::new();
-        let repr = if f32mode {
-            ryu.format_finite(x as f32)
-        } else {
-            ryu.format_finite(x)
+        let repr = match width {
+            FloatWidth::F32 => ryu.format_finite(x as f32),
+            FloatWidth::F64 => ryu.format_finite(x),
         };
         layout(repr, &mut w);
     }
@@ -43,8 +50,8 @@ pub fn format_float(x: f64, f32mode: bool, buf: &mut [u8; FLOAT_BUF_LEN]) -> &st
     unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
 }
 
-pub fn float_to_string(x: f64, f32mode: bool) -> String {
-    String::from(format_float(x, f32mode, &mut [0; FLOAT_BUF_LEN]))
+pub fn float_to_string(x: f64, width: FloatWidth) -> String {
+    String::from(format_float(x, width, &mut [0; FLOAT_BUF_LEN]))
 }
 
 struct Writer<'a> {
@@ -165,14 +172,13 @@ fn is_float_syntax(s: &[u8]) -> bool {
     i == s.len()
 }
 
-pub fn float_parse(s: &str, f32mode: bool) -> Option<f64> {
+pub fn float_parse(s: &str, width: FloatWidth) -> Option<f64> {
     if !is_float_syntax(s.as_bytes()) {
         return None;
     }
-    let x = if f32mode {
-        fast_float2::parse::<f32, _>(s).ok()? as f64
-    } else {
-        fast_float2::parse::<f64, _>(s).ok()?
+    let x = match width {
+        FloatWidth::F32 => fast_float2::parse::<f32, _>(s).ok()? as f64,
+        FloatWidth::F64 => fast_float2::parse::<f64, _>(s).ok()?,
     };
     x.is_finite().then_some(x)
 }
@@ -283,21 +289,24 @@ mod tests {
             (f64::NEG_INFINITY, "-Infinity.0"),
         ];
         for &(x, expected) in cases {
-            assert_eq!(float_to_string(x, false), expected, "{x:e}");
+            assert_eq!(float_to_string(x, FloatWidth::F64), expected, "{x:e}");
         }
     }
 
     #[test]
     fn float_to_string_f32() {
-        assert_eq!(float_to_string(0.1f32 as f64, true), "0.1");
-        assert_eq!(float_to_string(0.1f32 as f64, false), "0.10000000149011612");
-        assert_eq!(float_to_string(1e21f32 as f64, true), "1.0e21");
-        assert_eq!(float_to_string(16777217.0, true), "16777216.0");
+        assert_eq!(float_to_string(0.1f32 as f64, FloatWidth::F32), "0.1");
         assert_eq!(
-            float_to_string(3.4028235e38f32 as f64, true),
+            float_to_string(0.1f32 as f64, FloatWidth::F64),
+            "0.10000000149011612"
+        );
+        assert_eq!(float_to_string(1e21f32 as f64, FloatWidth::F32), "1.0e21");
+        assert_eq!(float_to_string(16777217.0, FloatWidth::F32), "16777216.0");
+        assert_eq!(
+            float_to_string(3.4028235e38f32 as f64, FloatWidth::F32),
             "3.4028235e38"
         );
-        assert_eq!(float_to_string(-0.0, true), "0.0");
+        assert_eq!(float_to_string(-0.0, FloatWidth::F32), "0.0");
     }
 
     #[test]
@@ -310,7 +319,7 @@ mod tests {
             -f64::MAX,
             -f64::MIN_POSITIVE,
         ] {
-            format_float(x, false, &mut buf);
+            format_float(x, FloatWidth::F64, &mut buf);
         }
     }
 
@@ -346,11 +355,11 @@ mod tests {
             ("1.0f", None),
         ];
         for &(s, expected) in cases {
-            assert_eq!(float_parse(s, false), expected, "{s:?}");
+            assert_eq!(float_parse(s, FloatWidth::F64), expected, "{s:?}");
         }
-        assert_eq!(float_parse("1.0e39", true), None);
-        assert_eq!(float_parse("1.0e38", true), Some(1e38f32 as f64));
-        assert_eq!(float_parse("0.1", true), Some(0.1f32 as f64));
+        assert_eq!(float_parse("1.0e39", FloatWidth::F32), None);
+        assert_eq!(float_parse("1.0e38", FloatWidth::F32), Some(1e38f32 as f64));
+        assert_eq!(float_parse("0.1", FloatWidth::F32), Some(0.1f32 as f64));
     }
 
     #[test]
@@ -447,7 +456,7 @@ mod tests {
         assert_eq!(expected.len(), xs.len());
         let mut divergences = 0;
         for (x, e) in xs.iter().zip(expected) {
-            let got = float_to_string(*x, false);
+            let got = float_to_string(*x, FloatWidth::F64);
             if got != e {
                 divergences += 1;
                 eprintln!("{:016x}: got {got}, node {e}", x.to_bits());
@@ -460,10 +469,13 @@ mod tests {
     #[test]
     fn float_round_trips() {
         for x in float_samples() {
-            assert_eq!(float_to_string(x, false).parse::<f64>().unwrap(), x);
+            assert_eq!(
+                float_to_string(x, FloatWidth::F64).parse::<f64>().unwrap(),
+                x
+            );
             let y = x as f32;
             if y.is_finite() {
-                let s = float_to_string(y as f64, true);
+                let s = float_to_string(y as f64, FloatWidth::F32);
                 assert_eq!(s.parse::<f32>().unwrap(), y, "{s}");
             }
         }
