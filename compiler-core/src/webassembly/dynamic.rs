@@ -415,6 +415,7 @@ impl<'a> Generator<'a> {
             | ValType::V128) => AnyRefBox::Struct(self.declare_type(WasmType::Struct {
                 name: format!("Box({val_type})").into(),
                 fields: vec![("value".into(), val_type)],
+                kind: StructKind::Final,
             })),
         }
     }

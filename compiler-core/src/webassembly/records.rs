@@ -22,18 +22,31 @@ pub(super) struct RecordField {
     pub(super) index: Option<u32>,
 }
 
-impl Record {
-    fn new(type_index: TypeId, types: Vec<Arc<Type>>, indices: Vec<Option<u32>>) -> Self {
-        Record {
-            type_index,
-            fields: types
-                .into_iter()
-                .zip_eq(indices)
-                .map(|(type_, index)| RecordField { type_, index })
-                .collect(),
-        }
-    }
+/// The fields `types` at `indices`, in the order of the definition.
+fn record_fields(types: Vec<Arc<Type>>, indices: Vec<Option<u32>>) -> Vec<RecordField> {
+    types
+        .into_iter()
+        .zip_eq(indices)
+        .map(|(type_, index)| RecordField { type_, index })
+        .collect()
+}
 
+/// The items of `values`, one for each field of `fields`, that are stored, in
+/// the order of the struct. In a variant, the fields shared by all the variants
+/// come first.
+pub(super) fn stored<T>(
+    fields: &[RecordField],
+    values: impl IntoIterator<Item = T>,
+) -> impl Iterator<Item = T> {
+    fields
+        .iter()
+        .zip_eq(values)
+        .filter_map(|(field, value)| Some((field.index?, value)))
+        .sorted_by_key(|(index, _)| *index)
+        .map(|(_, value)| value)
+}
+
+impl Record {
     pub(super) fn field(&self, position: usize) -> &RecordField {
         self.fields.get(position).expect("field of the record")
     }
@@ -42,16 +55,9 @@ impl Record {
         self.fields.iter().map(|field| &field.type_)
     }
 
-    /// The items of `values`, one for each field, that are stored, in the
-    /// order of the struct. In a variant, the fields shared by all the variants
-    /// come first.
+    /// See `stored`.
     pub(super) fn stored<T>(&self, values: impl IntoIterator<Item = T>) -> impl Iterator<Item = T> {
-        self.fields
-            .iter()
-            .zip(values)
-            .filter_map(|(field, value)| Some((field.index?, value)))
-            .sorted_by_key(|(index, _)| *index)
-            .map(|(_, value)| value)
+        stored(&self.fields, values)
     }
 }
 
@@ -61,16 +67,14 @@ impl Generator<'_> {
         let name = self
             .type_pretty_name(&type_::tuple(types.clone()))
             .replace("#", "Tuple");
-        let indices = self.field_indices(&types);
-        let fields = val_types
-            .into_iter()
-            .zip(&indices)
-            .enumerate()
-            .filter(|(_, (_, index))| index.is_some())
-            .map(|(position, (val_type, _))| (position.to_string().into(), val_type))
-            .collect();
-        let type_index = self.declare_type(WasmType::Struct { name, fields });
-        Record::new(type_index, types, indices)
+        let names = (0..types.len()).map(|position| position.to_string().into());
+        let fields = self.fields_in_order(types);
+        let type_index = self.declare_type(WasmType::Struct {
+            name,
+            fields: stored(&fields, names.zip(val_types)).collect(),
+            kind: StructKind::Final,
+        });
+        Record { type_index, fields }
     }
 
     /// The record of `type_`, whose only constructor is the one of
@@ -81,11 +85,23 @@ impl Generator<'_> {
         custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> Record {
+        let type_index = self.struct_type_index(type_, custom_type, args);
+        let fields = self.struct_fields(custom_type, args);
+        Record { type_index, fields }
+    }
+
+    /// The fields of the only constructor of `custom_type`.
+    pub(super) fn struct_fields(
+        &self,
+        custom_type: &TypedCustomType,
+        args: &[Arc<Type>],
+    ) -> Vec<RecordField> {
         let constructor = constructor_at(custom_type, 0);
-        let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
-        let indices = self.field_indices(&types);
-        let type_index = self.struct_type_index(type_, constructor, &types, &indices);
-        Record::new(type_index, types, indices)
+        self.fields_in_order(Monomorphizer::variant_constructor(
+            custom_type,
+            constructor,
+            args,
+        ))
     }
 
     /// The record of the constructor at `index` of the union `type_`. The
@@ -102,19 +118,20 @@ impl Generator<'_> {
         let layout = self.union_layout(type_);
         let constructor = constructor_at(custom_type, index);
         let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
+        let fields = record_fields(types, layout.fields(index).to_vec());
         let type_index = if layout.null() == Some(index) {
             self.mono_union_supertype_index(type_, custom_type)
         } else {
-            self.union_subtype_index(type_, custom_type, constructor, &types, &layout, index)
+            self.union_subtype_index(type_, custom_type, constructor, &fields, &layout)
         };
-        Record::new(type_index, types, layout.fields(index).to_vec())
+        Record { type_index, fields }
     }
 
-    /// The index of the struct field of each value of `types`, the fields of a
-    /// tuple or a record. A value of a unit type is not stored.
-    fn field_indices(&self, types: &[Arc<Type>]) -> Vec<Option<u32>> {
+    /// The fields `types` of a tuple or a record, which are in its struct in this
+    /// order. A value of a unit type is not stored.
+    fn fields_in_order(&self, types: Vec<Arc<Type>>) -> Vec<RecordField> {
         let mut next = 0;
-        types
+        let indices = types
             .iter()
             .map(|type_| {
                 if self.is_unit(type_) {
@@ -124,6 +141,7 @@ impl Generator<'_> {
                     Some(next - 1)
                 }
             })
-            .collect()
+            .collect();
+        record_fields(types, indices)
     }
 }

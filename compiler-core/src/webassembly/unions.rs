@@ -256,69 +256,48 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
     ) -> TypeId {
-        let custom_type_key = qualified_type_name(type_);
-        if let Some(id) = self.custom_type_begin(&custom_type_key) {
-            return id;
-        }
-        let layout = self.union_layout(type_);
-        let first = custom_type
-            .constructors
-            .first()
-            .expect("union to have constructors");
-        let args = type_
-            .named_type_information()
-            .map(|(_, _, a)| a)
-            .unwrap_or_default();
-        let types = Monomorphizer::variant_constructor(custom_type, first, &args);
+        self.custom_type_index(type_, |s| {
+            let layout = s.union_layout(type_);
+            let first = constructor_at(custom_type, 0);
+            let args = type_
+                .named_type_information()
+                .map(|(_, _, a)| a)
+                .unwrap_or_default();
+            let types = Monomorphizer::variant_constructor(custom_type, first, &args);
 
-        let mut shared_fields = Vec::with_capacity(layout.shared_positions.len());
-        for pos in &layout.shared_positions {
-            let arg = first.arguments.get(*pos).expect("shared field");
-            let type_ = types.get(*pos).expect("shared field");
-            shared_fields.push((field_name(*pos, arg), self.val_type(type_)));
-        }
-
-        let shared_fields = layout.with_tag(shared_fields);
-        let name = custom_type.name.clone();
-        self.custom_type_end(custom_type_key, |this, reserved| {
-            let union = WasmType::Union {
-                name,
-                fields: shared_fields,
-            };
-            this.declare_custom_type(union, reserved)
+            let mut shared_fields = Vec::with_capacity(layout.shared_positions.len());
+            for pos in &layout.shared_positions {
+                let arg = first.arguments.get(*pos).expect("shared field");
+                let type_ = types.get(*pos).expect("shared field");
+                shared_fields.push((field_name(*pos, arg), s.val_type(type_)));
+            }
+            WasmType::Struct {
+                name: custom_type.name.clone(),
+                fields: layout.with_tag(shared_fields),
+                kind: StructKind::Union,
+            }
         })
     }
 
-    /// The struct of the constructor `constructor`, at `index` of the union
-    /// `type_`, with the fields `types` where `layout` says.
+    /// The struct of the constructor `constructor` of the union `type_`, with
+    /// `fields`.
     pub(super) fn union_subtype_index(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
         constructor: &TypedRecordConstructor,
-        types: &[Arc<Type>],
+        fields: &[RecordField],
         layout: &UnionFieldLayout,
-        index: usize,
     ) -> TypeId {
         let union = self.mono_union_supertype_index(type_, custom_type);
-        let val_types = self.val_types(types.iter().cloned());
-        let fields = constructor
-            .arguments
-            .iter()
-            .enumerate()
-            .map(|(position, argument)| field_name(position, argument))
-            .zip(val_types)
-            .zip(layout.fields(index))
-            .filter_map(|(field, index)| Some(((*index)?, field)))
-            .sorted_by_key(|(index, _)| *index)
-            .map(|(_, field)| field)
-            .collect();
-        let fields = layout.with_tag(fields);
+        let val_types = self.val_types(fields.iter().map(|field| field.type_.clone()));
+        let names = field_names(constructor);
+        let fields = layout.with_tag(stored(fields, names.zip(val_types)).collect());
         let name = ecow::eco_format!("{}.{}", self.type_pretty_name(type_), constructor.name);
-        self.declare_type(WasmType::Variant {
+        self.declare_type(WasmType::Struct {
             name,
             fields,
-            union,
+            kind: StructKind::Variant(union),
         })
     }
 
