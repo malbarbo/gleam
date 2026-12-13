@@ -1156,10 +1156,6 @@ fn to_int_loop(bytes: Words, position: Int, remaining: Int, acc: Int) -> Int {
 
 // -- Strings ------------------------------------------------------------------
 
-pub fn bit_array_is_utf8(bits: Bits) -> Bool {
-  bitwise_and(bits.end - bits.start, 7) == 0 && is_utf8(aligned(bits))
-}
-
 /// The string of the bytes of `bits`, which shares them when `bits` starts
 /// at a whole byte.
 pub fn bit_array_to_string(bits: Bits) -> Result(String, Nil) {

@@ -365,7 +365,7 @@ types are in the modules.
 | `dict_combine` | the union, which joins the values of a key that is in both |
 | `dict_identity` | its argument, for the transient dicts of the standard library, which are the same type |
 | `string_tree_from_string` / `string_tree_to_string` / `string_tree_concat` / `string_tree_byte_size` | |
-| `bit_array_bit_size` / `bit_array_concat` / `bit_array_slice` / `bit_array_compare` / `bit_array_to_string` / `bit_array_is_utf8` | |
+| `bit_array_bit_size` / `bit_array_concat` / `bit_array_slice` / `bit_array_compare` / `bit_array_to_string` | |
 | `bit_array_byte_at` | the byte at an index, or -1 when the bit array does not have its 8 bits |
 | `memory_read_bits` / `memory_write_bits` | see "Memory of `gleam/wasm/memory`" |
 | `dynamic_array` | a `Dynamic` tuple of a list |

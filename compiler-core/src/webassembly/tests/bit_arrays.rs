@@ -28,8 +28,12 @@ pub fn slice(x: BitArray, position: Int, length: Int) -> Result(BitArray, Nil)
 @external(webassembly, "builtins", "bit_array_concat")
 pub fn concat(arrays: List(BitArray)) -> BitArray
 
-@external(webassembly, "builtins", "bit_array_is_utf8")
-pub fn is_utf8(x: BitArray) -> Bool
+pub fn is_utf8(x: BitArray) -> Bool {
+  case to_string(x) {
+    Ok(_) -> True
+    Error(_) -> False
+  }
+}
 
 @external(webassembly, "builtins", "bit_array_to_string")
 pub fn to_string(x: BitArray) -> Result(String, Nil)

@@ -176,7 +176,8 @@ time of before.
 
 `dynamic.classify` over `dynamic_view` takes 3.6 times the time of before, 2.9
 ns, and 2.4 times with the options of sgleam. The user accepted it on
-2026-12-12.
+2026-12-12. `bit_array.is_utf8` over `to_string` takes 3.8 times for 10 KB, 3.3
+µs, and 2.5 times for a short one. The user accepted it on 2026-12-13.
 
 `dynamic_view` gives a whole list, and not its first item and the rest, so
 that the functions that decode and classify a `Dynamic` are written over it.

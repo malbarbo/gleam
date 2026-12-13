@@ -92,7 +92,6 @@ const RUNTIME: &[&str] = &[
     "bit_array_byte_at",
     "bit_array_compare",
     "bit_array_concat",
-    "bit_array_is_utf8",
     "bit_array_slice",
     "bit_array_to_string",
     "dict_combine",
