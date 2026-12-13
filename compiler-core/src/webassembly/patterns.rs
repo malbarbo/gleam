@@ -280,7 +280,7 @@ impl<'a> Generator<'a> {
                         let tag = self.constructor_index(type_, name);
                         let layout = self.union_layout(type_);
                         let right = self.pattern_local(pattern);
-                        let type_index = if layout.null_tag == Some(tag) {
+                        let type_index = if layout.null() == Some(tag) {
                             // The variant is null, its fields, of unit types,
                             // are not stored.
                             let _ = instructions
@@ -293,13 +293,13 @@ impl<'a> Generator<'a> {
                             let (supertype_index, type_index, _) =
                                 self.mono_union_subtype_index(type_, &custom_type, tag, &args);
                             let _ = instructions.local_tee(right);
-                            if layout.null_tag.is_some() {
+                            if layout.null().is_some() {
                                 let _ = instructions.ref_is_null().br_if(fail_target);
-                                if layout.tagged {
+                                if layout.is_tagged() {
                                     let _ = instructions.local_get(right);
                                 }
                             }
-                            if layout.tagged {
+                            if layout.is_tagged() {
                                 let _ = instructions
                                     .struct_get(supertype_index, 0)
                                     .i32_const(tag as i32)

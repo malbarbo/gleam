@@ -99,21 +99,18 @@ impl<'a> Generator<'a> {
                 let _ = match (&custom_type, union) {
                     (CustomType::Enum { .. }, _) => instructions.local_get(value),
                     (_, Some((layout, supertype))) => {
-                        let other = (0..constructors.len())
-                            .find(|index| layout.null_tag != Some(*index))
-                            .expect("a variant that is not null");
-                        let read_tag = |instructions: &mut Instructions<'_, '_>| {
-                            let _ = if layout.tagged {
-                                instructions
+                        let read_tag = |instructions: &mut Instructions<'_, '_>| match layout.tag {
+                            UnionTag::Tagged { .. } => {
+                                let _ = instructions
                                     .local_get(value)
                                     .ref_as_non_null()
-                                    .struct_get(supertype, 0)
-                            } else {
-                                // Only one variant is not null.
-                                instructions.i32_const(other as i32)
-                            };
+                                    .struct_get(supertype, 0);
+                            }
+                            UnionTag::NullOrOther { other, .. } => {
+                                let _ = instructions.i32_const(other as i32);
+                            }
                         };
-                        match layout.null_tag {
+                        match layout.null() {
                             Some(null_tag) => instructions.local_get(value).ref_is_null().if_else(
                                 ValType::I32,
                                 |then| {
@@ -209,7 +206,7 @@ impl<'a> Generator<'a> {
                 let constructor = constructor_at(custom_type, index);
                 let layout = self.union_layout(type_);
                 let types = Monomorphizer::variant_constructor(custom_type, constructor, &args);
-                if layout.null_tag == Some(index) {
+                if layout.null() == Some(index) {
                     // Its fields are of unit types.
                     let supertype = self.mono_union_supertype_index(type_, custom_type);
                     let fields = types.iter().map(|_| (supertype, None)).collect();

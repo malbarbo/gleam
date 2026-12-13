@@ -597,7 +597,7 @@ impl<'a> Generator<'a> {
                 for (index, constructor) in custom_type.constructors.iter().enumerate() {
                     let (_, type_index, types) =
                         self.union_subtype_index(type_, custom_type, index, arguments);
-                    if layout.null_tag == Some(index) {
+                    if layout.null() == Some(index) {
                         let _ = instructions.local_get(value).ref_is_null().if_(
                             InstrSeqType::Simple(None),
                             |then_| {
@@ -618,7 +618,7 @@ impl<'a> Generator<'a> {
                         views.push((index, type_index, view));
                     }
                 }
-                if !layout.tagged {
+                if !layout.is_tagged() {
                     let (_, type_index, view) = views
                         .into_iter()
                         .exactly_one()

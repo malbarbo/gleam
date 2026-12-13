@@ -226,8 +226,8 @@ impl<'a> Generator<'a> {
         args: &[Arc<Type>],
     ) -> FunctionId {
         let layout = self.union_layout(type_);
-        let null_tag = layout.null_tag;
-        let tagged = layout.tagged;
+        let null_tag = layout.null();
+        let tagged = layout.is_tagged();
         let composite_vt = if null_tag.is_some() {
             self.val_type_ref_nullable(supertype_index)
         } else {

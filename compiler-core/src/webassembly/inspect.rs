@@ -882,8 +882,8 @@ impl<'a> Generator<'a> {
                 let custom_type = custom_type.clone();
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let layout = self.union_layout(type_);
-                let null_tag = layout.null_tag;
-                let tagged = layout.tagged;
+                let null_tag = layout.null();
+                let tagged = layout.is_tagged();
 
                 // The text of the null variant, whose fields have unit types,
                 // is a constant.

@@ -602,7 +602,7 @@ impl<'a> Generator<'a> {
             }
             CustomType::Union { custom_type } => {
                 let struct_index = self.mono_union_supertype_index(type_, custom_type);
-                if self.union_layout(type_).null_tag.is_some() {
+                if self.union_layout(type_).null().is_some() {
                     self.val_type_ref_nullable(struct_index)
                 } else {
                     self.composite_val_type(struct_index)
@@ -619,7 +619,7 @@ impl<'a> Generator<'a> {
             || type_.tuple_types().is_some()
             || match self.custom_type(type_) {
                 Some((CustomType::Struct { .. } | CustomType::Array, _)) => true,
-                Some((CustomType::Union { .. }, _)) => self.union_layout(type_).null_tag.is_none(),
+                Some((CustomType::Union { .. }, _)) => self.union_layout(type_).null().is_none(),
                 Some((CustomType::External { .. } | CustomType::Enum { .. }, _)) | None => false,
                 Some((CustomType::Runtime { .. }, _)) => {
                     panic!("runtime types should be replaced by their representation")

@@ -230,7 +230,7 @@ impl<'a> Generator<'a> {
                             .expect("inferred variant index")
                             as usize;
                         let layout = self.union_layout(type_);
-                        if layout.null_tag == Some(index) {
+                        if layout.null() == Some(index) {
                             let supertype_index =
                                 self.mono_union_supertype_index(type_, &custom_type);
                             return self.add_const(
@@ -264,7 +264,7 @@ impl<'a> Generator<'a> {
                         self.consts.push(WasmConst::Struct {
                             global_index: id,
                             type_index,
-                            tag: layout.tagged.then_some(index as i32),
+                            tag: layout.is_tagged().then_some(index as i32),
                             elements,
                         });
                         id

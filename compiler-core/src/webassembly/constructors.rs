@@ -106,14 +106,17 @@ impl<'a> Generator<'a> {
             CustomType::Union { custom_type } => {
                 let (_, type_index, types) =
                     self.mono_union_subtype_index(&return_, custom_type, index, args);
-                let tag = self.union_layout(&return_).tagged.then_some(index as i32);
+                let tag = self
+                    .union_layout(&return_)
+                    .is_tagged()
+                    .then_some(index as i32);
                 (type_index, tag, types)
             }
         };
         let (null_supertype, field_mapping) = if let CustomType::Union { custom_type } = custom_type
         {
             let layout = self.union_layout(&return_);
-            let null_supertype = (layout.null_tag == Some(index))
+            let null_supertype = (layout.null() == Some(index))
                 .then(|| self.mono_union_supertype_index(&return_, custom_type));
             (null_supertype, layout.fields(index).to_vec())
         } else {

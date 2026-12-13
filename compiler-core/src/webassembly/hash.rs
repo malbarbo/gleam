@@ -364,7 +364,7 @@ impl<'a> Generator<'a> {
             panic!("union type expected")
         };
         let layout = self.union_layout(type_);
-        let null_tag = layout.null_tag;
+        let null_tag = layout.null();
         let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
         let union_vt = self.val_type(type_);
         // params
@@ -420,7 +420,7 @@ impl<'a> Generator<'a> {
                 },
             );
         }
-        if !layout.tagged {
+        if !layout.is_tagged() {
             // The value is of the only variant that is not null.
             let (type_index, hash_index) = variant_hashes
                 .into_iter()

@@ -13,18 +13,40 @@ use super::*;
 /// not stored, see `Generator::is_unit`.
 #[derive(Debug, Clone)]
 pub(super) struct UnionFieldLayout {
-    /// Whether the structs start with a field with the index of the variant.
-    /// A union whose variants are a null one and one other has no tag, since
-    /// a value that is not null can only be of the other variant.
-    pub(super) tagged: bool,
-    /// The index of the variant represented by null, the only one without
-    /// stored fields, when there is one.
-    pub(super) null_tag: Option<usize>,
-    shared_count: usize,
+    pub(super) tag: UnionTag,
+    /// The positions of the shared fields that are stored, in the order of
+    /// their fields in the structs.
+    shared_positions: Vec<usize>,
     field_indices: Vec<Vec<Option<u32>>>,
 }
 
+/// How a value tells its variant. The variants are given by the indexes of
+/// their constructors.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum UnionTag {
+    /// The structs start with a field with the index of the variant. The
+    /// variant `null`, the only one without stored fields, when there is one,
+    /// is represented by null.
+    Tagged { null: Option<usize> },
+    /// The variant `null` is represented by null, and the only other one,
+    /// `other`, by a struct without a tag.
+    NullOrOther { null: usize, other: usize },
+}
+
 impl UnionFieldLayout {
+    /// The index of the variant represented by null.
+    pub(super) fn null(&self) -> Option<usize> {
+        match self.tag {
+            UnionTag::Tagged { null } => null,
+            UnionTag::NullOrOther { null, .. } => Some(null),
+        }
+    }
+
+    /// Whether the structs start with the index of the variant.
+    pub(super) fn is_tagged(&self) -> bool {
+        matches!(self.tag, UnionTag::Tagged { .. })
+    }
+
     /// The layout of `custom_type`, where `units` tells, for each argument of
     /// each constructor, whether it has a unit type.
     fn compute(custom_type: &TypedCustomType, units: &[Vec<bool>]) -> UnionFieldLayout {
@@ -59,19 +81,24 @@ impl UnionFieldLayout {
             }
         }
 
-        let shared_count = shared_positions.len();
-        let null_tag = units
+        let null = units
             .iter()
             .positions(|units| units.iter().all(|unit| *unit))
             .exactly_one()
             .ok();
-        let tagged = !(null_tag.is_some() && constructors.len() == 2);
-        let first_field = u32::from(tagged);
+        let tag = match null {
+            Some(null) if constructors.len() == 2 => UnionTag::NullOrOther {
+                null,
+                other: 1 - null,
+            },
+            _ => UnionTag::Tagged { null },
+        };
+        let first_field = u32::from(matches!(tag, UnionTag::Tagged { .. }));
 
         let field_indices = units
             .iter()
             .map(|units| {
-                let mut next_specific = first_field + shared_count as u32;
+                let mut next_specific = first_field + shared_positions.len() as u32;
                 units
                     .iter()
                     .enumerate()
@@ -92,9 +119,8 @@ impl UnionFieldLayout {
             .collect();
 
         UnionFieldLayout {
-            tagged,
-            null_tag,
-            shared_count,
+            tag,
+            shared_positions,
             field_indices,
         }
     }
@@ -102,7 +128,7 @@ impl UnionFieldLayout {
     /// The tag field, followed by `fields`, the fields of a struct of the
     /// union.
     fn with_tag(&self, fields: Vec<(EcoString, ValType)>) -> Vec<(EcoString, ValType)> {
-        if self.tagged {
+        if self.is_tagged() {
             iter::once(("tag".into(), ValType::I32))
                 .chain(fields)
                 .collect()
@@ -181,16 +207,10 @@ impl<'a> Generator<'a> {
             .unwrap_or_default();
         let types = Monomorphizer::variant_constructor(custom_type, first, &args);
 
-        // Build shared fields (those with wasm index <= shared_count, i.e. in supertype)
-        let field_indices = layout.fields(0);
-        let mut shared_fields = Vec::with_capacity(layout.shared_count);
-        for (pos, (arg, type_)) in first.arguments.iter().zip(types.iter()).enumerate() {
-            let field_index = field_indices.get(pos).copied().expect("field index");
-            if field_index.is_none_or(|field_index| {
-                field_index >= u32::from(layout.tagged) + layout.shared_count as u32
-            }) {
-                continue;
-            }
+        let mut shared_fields = Vec::with_capacity(layout.shared_positions.len());
+        for pos in &layout.shared_positions {
+            let arg = first.arguments.get(*pos).expect("shared field");
+            let type_ = types.get(*pos).expect("shared field");
             let label = if let Some((_, label)) = &arg.label {
                 label.clone()
             } else {
