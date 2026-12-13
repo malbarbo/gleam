@@ -20,6 +20,7 @@ mod lines;
 mod link;
 mod liveness;
 mod monomorphize;
+mod numbers;
 mod overflow;
 mod panic;
 mod runtime;
@@ -45,6 +46,7 @@ use hash::*;
 use instructions::*;
 use js_string::*;
 use monomorphize::*;
+use numbers::*;
 use overflow::IntOperation;
 use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
