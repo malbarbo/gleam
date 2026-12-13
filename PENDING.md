@@ -48,7 +48,13 @@ What is open, one line each, with where its detail lives.
   argument" for the params of its functions, whose body only panics.
 - **The line of a generated function**: with `call_lines`, the functions that
   the compiler writes, such as an equality or a constructor, get the line of
-  the first call that needs them.
+  the first call that needs them. `extend_instructions` reads the lines of the
+  function that is being generated: only `code_function` should turn them on,
+  as it does with the depth of the calls.
+- **A call through the closure of a recursive function** may stay a
+  `call_ref`: `closure_adapter` copies what is known about the result of the
+  function when it makes the adapter, which may be before the code of the
+  function. Inferred from the code, not reproduced.
 - **A constant of a custom type or a list is made again in each use**:
   `constant_value` writes the code of its value, and not the global of the
   constant, which only other constants read.

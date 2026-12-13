@@ -77,7 +77,7 @@ The review of this plan found two bugs that the new types would expose:
        /// How the values are represented.
        repr: Representations,
        /// The function that is being generated.
-       function: FunctionContext,
+       context: FunctionContext,
        /// The module that is being made.
        wasm_module: walrus::Module,
        linker: link::Linker,
@@ -116,8 +116,8 @@ The review of this plan found two bugs that the new types would expose:
    | `Constructors<'a>` | `constructed`, `pending` |
    | `Failures` | `panic`, `failure_tag`, `panic_exit` |
    | `Specializations` | as today, plus `next_specialization` |
-   | in `lines.rs` | `call_lines`, `call_lines_functions`, in one `Option` |
-   | in `bit_array.rs` | `bit_arrays`, `bit_array_from_bytes` |
+   | `LineRecords`, in `lines.rs` | `call_lines`, `call_lines_functions`, in one `Option` |
+   | `BitArrays`, in `bit_array.rs` | `bit_arrays`, `bit_array_from_bytes` |
 
    `closure_types` is with the types, because closing a group of recursive
    types changes both. A field alone in its subject stays a field. `error`,
@@ -194,7 +194,9 @@ Before:
    144,630.
 2. The variant of a constant, in `type_/pattern.rs`, with the prefix
    `analyse:` and tests that fail before it: `set_subject_variable_variant`
-   inserts the same value with the new type.
+   inserts the same value with the new type. The review of the wave found that a
+   guard then had a copy of the value, without the variant: `type_/guard.rs`
+   refers to the constant by name.
 3. The module of a function that a hook calls, with a test that fails before.
 
 State:
