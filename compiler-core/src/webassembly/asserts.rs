@@ -336,19 +336,10 @@ impl<'a> Generator<'a> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        assert: &crate::ast::Assert<TypedExpr>,
+        assert: &TypedAssert,
     ) {
         let value = &assert.value;
         assert!(value.type_().is_bool());
-        let fail = |this: &mut Self, instructions: &mut Instructions<'_, '_>, kind| {
-            this.panic(
-                instructions,
-                scope.clone(),
-                Failure::Assert { value, kind },
-                assert.location.start,
-                assert.message.as_ref(),
-            );
-        };
         let asserted = |expression, value| Asserted { expression, value };
         let kind = match value {
             TypedExpr::BinOp {
@@ -357,40 +348,7 @@ impl<'a> Generator<'a> {
                 right,
                 ..
             } => {
-                // block outer
-                //   block short
-                //     left; br_if.eqz short
-                //     right; if { true; br outer }
-                //     fail, left true and right false
-                //   end
-                //   fail, left false and right unevaluated
-                // end
-                let _ = instructions.block_(BOOL_VALTYPE, |outer| {
-                    let outer_id = outer.id();
-                    let _ = outer.block_(InstrSeqType::Simple(None), |short| {
-                        let short_id = short.id();
-                        let _ = short
-                            .expression(self, scope.clone(), left)
-                            .i32_eqz()
-                            .br_if(short_id)
-                            .expression(self, scope.clone(), right)
-                            .if_(|then_s| {
-                                let _ = then_s.bool_const(true).br(outer_id);
-                            });
-                        let kind = AssertKind::BinaryOperator {
-                            operator: BinOp::And.name(),
-                            left: asserted(left, AssertedValue::Bool(true)),
-                            right: asserted(right, AssertedValue::Bool(false)),
-                        };
-                        fail(self, short, kind);
-                    });
-                    let kind = AssertKind::BinaryOperator {
-                        operator: BinOp::And.name(),
-                        left: asserted(left, AssertedValue::Bool(false)),
-                        right: asserted(right, AssertedValue::Unevaluated),
-                    };
-                    fail(self, outer, kind);
-                });
+                self.assert_and(instructions, scope, assert, left, right);
                 return;
             }
             TypedExpr::BinOp {
@@ -483,7 +441,76 @@ impl<'a> Generator<'a> {
             |then_s| {
                 let _ = then_s.bool_const(true);
             },
-            |else_s| fail(self, else_s, kind),
+            |else_s| self.assert_fail(else_s, scope, assert, kind),
+        );
+    }
+
+    /// `assert left && right`, whose error has the operand that failed.
+    ///
+    /// ```wat
+    /// block outer (result Bool):
+    ///   block short:
+    ///     left; br_if.eqz short
+    ///     right; if { true; br outer }
+    ///     fail, left true and right false
+    ///   end short
+    ///   fail, left false and right unevaluated
+    /// end outer
+    /// ```
+    fn assert_and(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
+        assert: &TypedAssert,
+        left: &TypedExpr,
+        right: &TypedExpr,
+    ) {
+        let kind = |left_value, right_value| AssertKind::BinaryOperator {
+            operator: BinOp::And.name(),
+            left: Asserted {
+                expression: left,
+                value: left_value,
+            },
+            right: Asserted {
+                expression: right,
+                value: right_value,
+            },
+        };
+        let _ = instructions.block_(BOOL_VALTYPE, |outer| {
+            let outer_id = outer.id();
+            let _ = outer.block_(InstrSeqType::Simple(None), |short| {
+                let short_id = short.id();
+                let _ = short
+                    .expression(self, scope.clone(), left)
+                    .i32_eqz()
+                    .br_if(short_id)
+                    .expression(self, scope.clone(), right)
+                    .if_(|then_s| {
+                        let _ = then_s.bool_const(true).br(outer_id);
+                    });
+                let kind = kind(AssertedValue::Bool(true), AssertedValue::Bool(false));
+                self.assert_fail(short, scope, assert, kind);
+            });
+            let kind = kind(AssertedValue::Bool(false), AssertedValue::Unevaluated);
+            self.assert_fail(outer, scope, assert, kind);
+        });
+    }
+
+    /// The failure of `assert`, whose error has `kind`.
+    fn assert_fail(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
+        assert: &TypedAssert,
+        kind: AssertKind<'_>,
+    ) {
+        let value = &assert.value;
+        self.panic(
+            instructions,
+            scope.clone(),
+            Failure::Assert { value, kind },
+            assert.location.start,
+            assert.message.as_ref(),
         );
     }
 
