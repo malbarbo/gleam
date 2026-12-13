@@ -307,35 +307,28 @@ impl<'a> Generator<'a> {
         let Some((CustomType::Union { custom_type }, args)) = self.custom_type(type_) else {
             panic!("union type expected")
         };
-        let layout = self.union_layout(type_);
-        let null_tag = layout.null();
-        let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
+        let functions = self.union_functions(
+            type_,
+            &custom_type,
+            &args,
+            |s, index, constructor, record| {
+                let key = TypeKey::variant(type_, &constructor.name);
+                let builtin = BuiltinFunction::HashInto(val_type_ref(record.type_index), key);
+                let parent = type_.clone();
+                s.get_function_constructor(builtin, type_, index, move |s| {
+                    s.code_variant_hash_into(record, index as i32, &parent)
+                })
+            },
+        );
         let union_vt = self.val_type(type_);
         // params
         let value = self.wasm_local(union_vt);
         let h = self.wasm_local(ValType::I32);
         // locals
         let tag = self.wasm_local(ValType::I32);
-        let mut variant_hashes: Vec<Option<(TypeId, FunctionId)>> =
-            Vec::with_capacity(custom_type.constructors.len());
-        for (i, constructor) in custom_type.constructors.iter().enumerate() {
-            if null_tag == Some(i) {
-                variant_hashes.push(None);
-            } else {
-                let record = self.variant_record(type_, &custom_type, i, &args);
-                let type_index = record.type_index;
-                let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::HashInto(val_type_ref(type_index), key);
-                let union_type = type_.clone();
-                let hash_index = self.get_function_constructor(builtin, type_, i, move |s| {
-                    s.code_variant_hash_into(record, i as i32, &union_type)
-                });
-                variant_hashes.push(Some((type_index, hash_index)));
-            }
-        }
         let mut function = Function::new(self, "_hash_into_union", &[value, h], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        if let Some(null_tag) = null_tag {
+        if let Some(null_tag) = self.union_layout(type_).null() {
             // The fields of the null variant, of unit types, have the value 0.
             let hashes = self
                 .variant_record(type_, &custom_type, null_tag, &args)
@@ -355,41 +348,14 @@ impl<'a> Generator<'a> {
                 let _ = body.local_get(h).return_();
             });
         }
-        if !layout.is_tagged() {
-            // The value is of the only variant that is not null.
-            let (type_index, hash_index) = variant_hashes
-                .into_iter()
-                .flatten()
-                .exactly_one()
-                .expect("one variant that is not null");
-            let _ = instructions
-                .local_get(value)
-                .ref_cast_non_null(HeapType::Concrete(type_index))
-                .local_get(h)
-                .return_call(hash_index);
-            return function.finish(self);
-        }
         let _ = instructions
-            .local_get(value)
-            .ref_as_non_null()
-            .struct_get(supertype_index, 0)
-            .local_set(tag);
-        for (i, info) in variant_hashes.iter().enumerate() {
-            if let Some((type_index, hash_index)) = *info {
-                let _ = instructions
-                    .local_get(tag)
-                    .i32_const(i as i32)
-                    .i32_eq()
-                    .if_(|body| {
-                        let _ = body
-                            .local_get(value)
-                            .ref_cast_non_null(HeapType::Concrete(type_index))
-                            .local_get(h)
-                            .return_call(hash_index);
-                    });
-            }
-        }
-        let _ = instructions.unreachable();
+            .union_tag(&functions, value, tag)
+            .union_tail_call(functions, tag, |variant, type_index| {
+                let _ = variant
+                    .local_get(value)
+                    .ref_cast_non_null(HeapType::Concrete(type_index))
+                    .local_get(h);
+            });
         function.finish(self)
     }
 

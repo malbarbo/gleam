@@ -109,24 +109,6 @@ impl<'a> Generator<'a> {
         self.get_function_builtin(builtin, code)
     }
 
-    fn function_variant_eq(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        index: usize,
-        args: &[Arc<Type>],
-    ) -> (TypeId, FunctionId) {
-        let record = self.variant_record(type_, custom_type, index, args);
-        let type_index = record.type_index;
-        let key = TypeKey::variant(type_, &constructor_at(custom_type, index).name);
-        let builtin = BuiltinFunction::Equal(val_type_ref(type_index), key);
-        let union_type = type_.clone();
-        let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_record_eq(record, Some(&union_type))
-        });
-        (type_index, eq_index)
-    }
-
     /// The equality of the fields of a struct, a tuple or a variant of the
     /// union `parent`. The last field compared is a field of type
     /// `parent` when there is one (the rest of a list), otherwise the last
@@ -188,34 +170,22 @@ impl<'a> Generator<'a> {
         custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> FunctionId {
-        let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-        let layout = self.union_layout(type_);
-        let null_tag = layout.null();
-        let tagged = layout.is_tagged();
-        let composite_vt = if null_tag.is_some() {
-            val_type_ref_nullable(supertype_index)
-        } else {
-            val_type_ref(supertype_index)
-        };
+        let functions =
+            self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
+                let key = TypeKey::variant(type_, &constructor.name);
+                let builtin = BuiltinFunction::Equal(val_type_ref(record.type_index), key);
+                let parent = type_.clone();
+                s.get_function_constructor(builtin, type_, index, move |s| {
+                    s.code_record_eq(record, Some(&parent))
+                })
+            });
+        let union_vt = self.val_type(type_);
         // params
-        let a = self.wasm_local(composite_vt); // union
-        let b = self.wasm_local(composite_vt); // union
+        let a = self.wasm_local(union_vt);
+        let b = self.wasm_local(union_vt);
         // locals
         let tag = self.wasm_local(ValType::I32);
-        // return Bool
-
-        // Pre-compute variant eq pairs for non-null constructors
-        let mut variant_eqs: Vec<Option<(TypeId, FunctionId)>> =
-            Vec::with_capacity(custom_type.constructors.len());
-        for i in 0..custom_type.constructors.len() {
-            if null_tag == Some(i) {
-                variant_eqs.push(None);
-            } else {
-                let (type_index, eq_index) = self.function_variant_eq(type_, custom_type, i, args);
-                variant_eqs.push(Some((type_index, eq_index)));
-            }
-        }
-
+        let has_null = self.union_layout(type_).null().is_some();
         let mut function = Function::new(self, "_equal_union", &[a, b], &[BOOL_VALTYPE]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions
@@ -224,7 +194,7 @@ impl<'a> Generator<'a> {
             .ref_eq()
             .return_if(true);
 
-        if null_tag.is_some() {
+        if has_null {
             // If either is null but not both (ref_eq already handled both-null)
             let _ = instructions
                 .local_get(a)
@@ -235,53 +205,25 @@ impl<'a> Generator<'a> {
                 .return_if(false);
         }
 
-        if !tagged {
-            // The values are of the only variant that is not null.
-            let (type_index, eq_index) = variant_eqs
-                .into_iter()
-                .flatten()
-                .exactly_one()
-                .expect("one variant that is not null");
+        if let UnionFunctions::Tagged { union, .. } = functions {
             let _ = instructions
+                .local_get(a)
+                .ref_as_non_null()
+                .struct_get(union, 0)
+                .local_tee(tag)
+                .local_get(b)
+                .ref_as_non_null()
+                .struct_get(union, 0)
+                .i32_ne()
+                .return_if(false);
+        }
+        let _ = instructions.union_tail_call(functions, tag, |variant, type_index| {
+            let _ = variant
                 .local_get(a)
                 .ref_cast_non_null(HeapType::Concrete(type_index))
                 .local_get(b)
-                .ref_cast_non_null(HeapType::Concrete(type_index))
-                .return_call(eq_index);
-            return function.finish(self);
-        }
-
-        let _ = instructions
-            .local_get(a)
-            .ref_as_non_null()
-            .struct_get(supertype_index, 0)
-            .local_tee(tag)
-            .local_get(b)
-            .ref_as_non_null()
-            .struct_get(supertype_index, 0)
-            .i32_ne()
-            .return_if(false);
-
-        // Dispatch on tag: for each non-null variant, check tag == i and call its eq.
-        for (i, info) in variant_eqs.iter().enumerate() {
-            if let Some((type_index, eq_index)) = info {
-                let type_index = *type_index;
-                let eq_index = *eq_index;
-                let _ = instructions
-                    .local_get(tag)
-                    .i32_const(i as i32)
-                    .i32_eq()
-                    .if_(|body| {
-                        let _ = body
-                            .local_get(a)
-                            .ref_cast_non_null(HeapType::Concrete(type_index))
-                            .local_get(b)
-                            .ref_cast_non_null(HeapType::Concrete(type_index))
-                            .return_call(eq_index);
-                    });
-            }
-        }
-        let _ = instructions.bool_const(false);
+                .ref_cast_non_null(HeapType::Concrete(type_index));
+        });
         function.finish(self)
     }
 }

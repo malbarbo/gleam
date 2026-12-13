@@ -552,54 +552,31 @@ impl<'a> Generator<'a> {
                 let _ = instructions.local_get(value).call(view);
             }
             CustomType::Union { custom_type } => {
-                let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-                let layout = self.union_layout(type_);
-                let mut views = vec![];
-                for (index, constructor) in custom_type.constructors.iter().enumerate() {
-                    let record = self.variant_record(type_, custom_type, index, arguments);
-                    if layout.null() == Some(index) {
-                        let _ = instructions.local_get(value).ref_is_null().if_(|then_| {
-                            let types = record.types().cloned().collect_vec();
-                            self.view_constant(then_, type_, &constructor.name, &types);
-                            let _ = then_.return_();
-                        });
-                    } else {
-                        let type_index = record.type_index;
-                        let view =
-                            self.function_constructor_view(type_, index, constructor, record);
-                        views.push((index, type_index, view));
-                    }
+                if let Some(null) = self.union_layout(type_).null() {
+                    let constructor = constructor_at(custom_type, null);
+                    let record = self.variant_record(type_, custom_type, null, arguments);
+                    let types = record.types().cloned().collect_vec();
+                    let _ = instructions.local_get(value).ref_is_null().if_(|then_| {
+                        self.view_constant(then_, type_, &constructor.name, &types);
+                        let _ = then_.return_();
+                    });
                 }
-                if !layout.is_tagged() {
-                    let (_, type_index, view) = views
-                        .into_iter()
-                        .exactly_one()
-                        .expect("one variant that is not null");
-                    let _ = instructions
-                        .local_get(value)
-                        .ref_cast_non_null(HeapType::Concrete(type_index))
-                        .call(view);
-                    return;
-                }
+                let functions = self.union_functions(
+                    type_,
+                    custom_type,
+                    arguments,
+                    |s, index, constructor, record| {
+                        s.function_constructor_view(type_, index, constructor, record)
+                    },
+                );
                 let tag = self.wasm_local(ValType::I32);
                 let _ = instructions
-                    .local_get(value)
-                    .ref_as_non_null()
-                    .struct_get(supertype_index, 0)
-                    .local_set(tag);
-                for (index, type_index, view) in views {
-                    let _ = instructions
-                        .local_get(tag)
-                        .i32_const(index as i32)
-                        .i32_eq()
-                        .if_(|then_| {
-                            let _ = then_
-                                .local_get(value)
-                                .ref_cast_non_null(HeapType::Concrete(type_index))
-                                .return_call(view);
-                        });
-                }
-                let _ = instructions.unreachable();
+                    .union_tag(&functions, value, tag)
+                    .union_tail_call(functions, tag, |variant, type_index| {
+                        let _ = variant
+                            .local_get(value)
+                            .ref_cast_non_null(HeapType::Concrete(type_index));
+                    });
             }
             CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with constructors")

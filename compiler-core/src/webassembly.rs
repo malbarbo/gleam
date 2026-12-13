@@ -112,7 +112,7 @@ use specialization::*;
 use start::Entry;
 use string::*;
 use types::*;
-use unions::UnionTag;
+use unions::{UnionFunctions, UnionTag};
 use wasm_types::*;
 use words::*;
 

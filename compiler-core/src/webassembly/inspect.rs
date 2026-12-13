@@ -819,14 +819,9 @@ impl<'a> Generator<'a> {
         // return I32 - number of written bytes
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-        let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-        let layout = self.union_layout(type_);
-        let null_tag = layout.null();
-        let tagged = layout.is_tagged();
-
         // The text of the null variant, whose fields have unit types,
         // is a constant.
-        let null_name_and_index = null_tag.map(|null_tag| {
+        let null_text = self.union_layout(type_).null().map(|null_tag| {
             let constructor = constructor_at(custom_type, null_tag);
             let mut text = constructor.name.clone();
             let record = self.variant_record(type_, custom_type, null_tag, args);
@@ -851,22 +846,20 @@ impl<'a> Generator<'a> {
             self.string_index(&text)
         });
 
-        let mut variant_reprs: Vec<Option<(TypeId, FunctionId)>> =
-            Vec::with_capacity(custom_type.constructors.len());
-        for i in 0..custom_type.constructors.len() {
-            if null_tag == Some(i) {
-                variant_reprs.push(None);
-            } else {
-                let (type_index, repr_index) =
-                    self.function_variant_repr(type_, custom_type, i, args);
-                variant_reprs.push(Some((type_index, repr_index)));
-            }
-        }
+        let functions =
+            self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
+                let key = TypeKey::variant(type_, &constructor.name);
+                let builtin = BuiltinFunction::Repr(val_type_ref(record.type_index), key);
+                let constructor = constructor.clone();
+                s.get_function_constructor(builtin, type_, index, move |s| {
+                    s.code_record_repr(&constructor.name, &labels(&constructor), record)
+                })
+            });
 
-        let tag_local = self.wasm_local(ValType::I32);
+        let tag = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        if let Some(string_index) = null_name_and_index {
+        if let Some(string_index) = null_text {
             let _ = instructions.local_get(value).ref_is_null().if_(|body| {
                 let _ = body
                     .global_as_non_null(string_index)
@@ -875,66 +868,14 @@ impl<'a> Generator<'a> {
                     .return_();
             });
         }
-        if !tagged {
-            // The value is of the only variant that is not null.
-            let (type_index, repr_index) = variant_reprs
-                .into_iter()
-                .flatten()
-                .exactly_one()
-                .expect("one variant that is not null");
-            let _ = instructions
-                .local_get(value)
-                .ref_cast_non_null(HeapType::Concrete(type_index))
-                .local_get(ptr)
-                .return_call(repr_index);
-            return function.finish(self);
-        }
         let _ = instructions
-            .local_get(value)
-            .ref_as_non_null()
-            .struct_get(supertype_index, 0)
-            .local_set(tag_local);
-        for (i, info) in variant_reprs.iter().enumerate() {
-            if let Some((type_index, repr_index)) = info {
-                let type_index = *type_index;
-                let repr_index = *repr_index;
-                let _ = instructions
-                    .local_get(tag_local)
-                    .i32_const(i as i32)
-                    .i32_eq()
-                    .if_(|body| {
-                        let _ = body
-                            .local_get(value)
-                            .ref_cast_non_null(HeapType::Concrete(type_index))
-                            .local_get(ptr)
-                            .call(repr_index)
-                            .return_();
-                    });
-            }
-        }
-        let _ = instructions.unreachable();
+            .union_tag(&functions, value, tag)
+            .union_tail_call(functions, tag, |variant, type_index| {
+                let _ = variant
+                    .local_get(value)
+                    .ref_cast_non_null(HeapType::Concrete(type_index))
+                    .local_get(ptr);
+            });
         function.finish(self)
-    }
-
-    fn function_variant_repr(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        index: usize,
-        args: &[Arc<Type>],
-    ) -> (TypeId, FunctionId) {
-        let record = self.variant_record(type_, custom_type, index, args);
-        let type_index = record.type_index;
-        let constructor = constructor_at(custom_type, index);
-        let constructor_name = constructor.name.clone();
-        let builtin = BuiltinFunction::Repr(
-            val_type_ref(type_index),
-            TypeKey::variant(type_, &constructor_name),
-        );
-        let labels = labels(constructor);
-        let repr_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_record_repr(&constructor_name, &labels, record)
-        });
-        (type_index, repr_index)
     }
 }

@@ -33,6 +33,77 @@ pub(super) enum UnionTag {
     NullOrOther { null: usize, other: usize },
 }
 
+/// The functions that an operation, such as the equality, has for each variant
+/// of a union, except for the one represented by null.
+pub(super) enum UnionFunctions {
+    /// The values that are not null are of one variant.
+    Only(VariantFunction),
+    /// The structs start with the tag of the variant, its index, which is also
+    /// in `union`, the struct of the union.
+    Tagged {
+        union: TypeId,
+        variants: Vec<(usize, VariantFunction)>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct VariantFunction {
+    /// The struct of the variant.
+    type_index: TypeId,
+    function: FunctionId,
+}
+
+impl Instructions<'_, '_> {
+    /// Stores the tag of the union value `value` in the local `tag`, when the
+    /// union has tags. The value is not null.
+    pub(super) fn union_tag(
+        &mut self,
+        functions: &UnionFunctions,
+        value: LocalId,
+        tag: LocalId,
+    ) -> &mut Self {
+        match functions {
+            UnionFunctions::Only(_) => self,
+            UnionFunctions::Tagged { union, .. } => self
+                .local_get(value)
+                .ref_as_non_null()
+                .struct_get(*union, 0)
+                .local_set(tag),
+        }
+    }
+
+    /// Returns the result of the function of the variant whose tag is in the
+    /// local `tag`, with the arguments that `arguments` pushes. It receives the
+    /// struct of the variant, to which the value has to be cast.
+    pub(super) fn union_tail_call(
+        &mut self,
+        functions: UnionFunctions,
+        tag: LocalId,
+        arguments: impl Fn(&mut Instructions<'_, '_>, TypeId),
+    ) -> &mut Self {
+        let call = |instructions: &mut Instructions<'_, '_>, variant: VariantFunction| {
+            arguments(instructions, variant.type_index);
+            let _ = instructions.return_call(variant.function);
+        };
+        match functions {
+            UnionFunctions::Only(variant) => {
+                call(self, variant);
+                self
+            }
+            UnionFunctions::Tagged { variants, .. } => {
+                for (index, variant) in variants {
+                    let _ = self
+                        .local_get(tag)
+                        .i32_const(index as i32)
+                        .i32_eq()
+                        .if_(|then| call(then, variant));
+                }
+                self.unreachable()
+            }
+        }
+    }
+}
+
 impl UnionFieldLayout {
     /// The index of the variant represented by null.
     pub(super) fn null(&self) -> Option<usize> {
@@ -249,6 +320,35 @@ impl<'a> Generator<'a> {
             fields,
             union,
         })
+    }
+
+    /// The functions of the variants of the union `type_`, which `function`
+    /// gives for the index, the constructor and the record of each one.
+    pub(super) fn union_functions(
+        &mut self,
+        type_: &Arc<Type>,
+        custom_type: &TypedCustomType,
+        args: &[Arc<Type>],
+        mut function: impl FnMut(&mut Self, usize, &TypedRecordConstructor, Record) -> FunctionId,
+    ) -> UnionFunctions {
+        let union = self.mono_union_supertype_index(type_, custom_type);
+        let mut variant = |this: &mut Self, index| {
+            let record = this.variant_record(type_, custom_type, index, args);
+            VariantFunction {
+                type_index: record.type_index,
+                function: function(this, index, constructor_at(custom_type, index), record),
+            }
+        };
+        match self.union_layout(type_).tag {
+            UnionTag::NullOrOther { other, .. } => UnionFunctions::Only(variant(self, other)),
+            UnionTag::Tagged { null } => UnionFunctions::Tagged {
+                union,
+                variants: (0..custom_type.constructors.len())
+                    .filter(|index| Some(*index) != null)
+                    .map(|index| (index, variant(self, index)))
+                    .collect(),
+            },
+        }
     }
 
     /// Replaces the value of the union type `type_` on the stack by its field
