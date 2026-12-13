@@ -575,11 +575,9 @@ impl Generator<'_> {
             .words_new()
             .local_set(bytes)
             .local_get(bytes);
-        for _ in &parts {
-            let _ = instructions.local_get(bytes);
-        }
-        let _ = instructions.int_const(&0.into());
-        self.write_segments(instructions, parts);
+        self.write_segments(instructions, bytes, parts, |_, instructions| {
+            let _ = instructions.int_const(&0.into());
+        });
         let from_bytes = self.bit_array_from_bytes_id();
         let _ = instructions.call(from_bytes);
     }
@@ -610,19 +608,29 @@ impl Generator<'_> {
             .local_tee(result);
         self.bits_field(instructions, "bytes");
         let _ = instructions.local_set(bytes);
-        for _ in &parts {
-            let _ = instructions.local_get(bytes);
-        }
-        let _ = instructions.local_get(result);
-        self.bits_field(instructions, "end");
-        let _ = instructions.local_get(size).int_sub();
-        self.write_segments(instructions, parts);
+        self.write_segments(instructions, bytes, parts, |s, instructions| {
+            let _ = instructions.local_get(result);
+            s.bits_field(instructions, "end");
+            let _ = instructions.local_get(size).int_sub();
+        });
         let _ = instructions.drop().local_get(result);
     }
 
-    /// `[bytes, ..., bytes, position] -> [end]`: writes `parts`, each one to the
-    /// `bytes` on the stack for it, the first one at the bit `position`.
-    fn write_segments(&mut self, instructions: &mut Instructions<'_, '_>, parts: Vec<Segment>) {
+    /// Writes `parts` to the words in the local `bytes`, the first one at the bit
+    /// that `position` pushes, and pushes the bit after the last one.
+    fn write_segments(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        bytes: LocalId,
+        parts: Vec<Segment>,
+        position: impl FnOnce(&mut Self, &mut Instructions<'_, '_>),
+    ) {
+        // Each part is written to the `bytes` below the position, which is the
+        // result of the part before it.
+        for _ in &parts {
+            let _ = instructions.local_get(bytes);
+        }
+        position(self, instructions);
         for part in parts {
             let (name, takes_size) = part.kind.write_function();
             let mut arguments = vec![words_type(), type_::int(), part.kind.value_type()];
