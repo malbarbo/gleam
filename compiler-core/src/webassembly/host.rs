@@ -160,12 +160,9 @@ impl<'a> Generator<'a> {
         let return_ = self.represent(&return_);
         let to_js = self.conversion_calls(&params, Direction::ToJs);
         let from_js = self.conversion_call(&return_, Direction::FromJs);
-        let param_types: Vec<_> = params.iter().map(|param| self.val_type(param)).collect();
+        let param_types = self.val_types(params.iter().cloned());
         let return_type = self.val_type(&return_);
-        let import_params: Vec<_> = params
-            .iter()
-            .map(|param| self.js_val_type(param, Direction::ToJs))
-            .collect();
+        let import_params = self.js_val_types(&params, Direction::ToJs);
         let import_return = self.js_val_type(&return_, Direction::FromJs);
         let import_type = self.wasm_module.types.add(&import_params, &[import_return]);
         let (import, _) = self
@@ -829,11 +826,7 @@ impl<'a> Generator<'a> {
     fn function_js_trampoline(&mut self, type_: &Arc<Type>) -> FunctionId {
         let (params, return_) = type_.fn_types().expect("a function type");
         let js_params: Vec<_> = iter::once(EXTERNREF)
-            .chain(
-                params
-                    .iter()
-                    .map(|param| self.js_val_type(param, Direction::FromJs)),
-            )
+            .chain(self.js_val_types(&params, Direction::FromJs))
             .collect();
         let js_result = self.js_val_type(&return_, Direction::ToJs);
         let builtin =
@@ -870,7 +863,7 @@ impl<'a> Generator<'a> {
         let (params, return_) = type_.fn_types().expect("a function type");
         let closure = self.closure_type(params.clone(), return_.clone());
         let param_vts: Vec<_> = iter::once(val_type_ref(closure.type_index))
-            .chain(params.iter().map(|param| self.val_type(param)))
+            .chain(self.val_types(params.iter().cloned()))
             .collect();
         let result_vt = self.val_type(&return_);
         let builtin = BuiltinFunction::JsCall(param_vts.clone(), result_vt, TypeKey::new(type_));
@@ -878,11 +871,7 @@ impl<'a> Generator<'a> {
             let to_js = s.conversion_calls(&params, Direction::ToJs);
             let from_js = s.conversion_call(&return_, Direction::FromJs);
             let js_params: Vec<_> = iter::once(EXTERNREF)
-                .chain(
-                    params
-                        .iter()
-                        .map(|param| s.js_val_type(param, Direction::ToJs)),
-                )
+                .chain(s.js_val_types(&params, Direction::ToJs))
                 .collect();
             let js_result = s.js_val_type(&return_, Direction::FromJs);
             let call = s.host_import(GLEAM_JS, "call", &js_params, &[js_result]);
@@ -909,6 +898,18 @@ impl<'a> Generator<'a> {
         } else {
             EXTERNREF
         }
+    }
+
+    /// The `js_val_type` of each one of `types`.
+    pub(super) fn js_val_types(
+        &mut self,
+        types: &[Arc<Type>],
+        direction: Direction,
+    ) -> Vec<ValType> {
+        types
+            .iter()
+            .map(|type_| self.js_val_type(type_, direction))
+            .collect()
     }
 
     /// The name of the host module `host_module` in the program. As in a

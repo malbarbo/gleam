@@ -132,7 +132,7 @@ impl<'a> Generator<'a> {
     }
 
     fn host_variants(&mut self, type_: &Arc<Type>) -> Vec<HostVariant> {
-        let (custom_type, args) = self.custom_type(type_).expect("a custom type");
+        let (custom_type, args) = self.custom_type_expect(type_);
         match custom_type {
             CustomType::Enum { values } => values
                 .into_iter()
@@ -183,7 +183,7 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         value: LocalId,
     ) {
-        let (custom_type, _) = self.custom_type(type_).expect("a custom type");
+        let (custom_type, _) = self.custom_type_expect(type_);
         let custom_type = match custom_type {
             CustomType::Enum { .. } => {
                 let _ = instructions.local_get(value);
@@ -254,10 +254,7 @@ impl<'a> Generator<'a> {
             record,
             ..
         } = variant;
-        let js_vts: Vec<_> = types
-            .iter()
-            .map(|type_| self.js_val_type(type_, Direction::ToJs))
-            .collect();
+        let js_vts = self.js_val_types(&types, Direction::ToJs);
         let new = self.class_function(
             &module,
             &format!("{name}${constructor}"),
