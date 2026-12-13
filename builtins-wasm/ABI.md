@@ -276,7 +276,7 @@ arrays of `Dynamic`.
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `array_size` | `fn(Array(a)) -> Int` | `array.len` |
-| `array_get` | `fn(Array(a), Int) -> Result(a, Nil)` | `array.get`; an error when the index is out of range |
+| `array_get` | `fn(Array(a), Int) -> a` | `array.get`, which traps when the index is out of range |
 | `array_set` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element replaced |
 | `array_insert` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element inserted at the index, which may be the size |
 | `array_remove` | `fn(Array(a), Int) -> Array(a)` | a copy without the element |
