@@ -242,15 +242,29 @@ pub fn bit_array_write_int(
   little: Bool,
 ) -> Int {
   let rest = bitwise_and(size, 7)
-  case little {
-    False -> {
+  case little, bitwise_and(bitwise_or(at, size), 7) {
+    False, 0 -> write_bytes(bytes, bitwise_shift_right(at, 3), value, size)
+    False, _ -> {
       let at = put_bits(bytes, at, int_bits(value, size - rest, rest), rest)
       write_int_big(bytes, at, value, size - rest)
     }
-    True -> {
+    True, _ -> {
       let whole = size - rest
       let at = write_int_little(bytes, at, value, 0, whole)
       put_bits(bytes, at, int_bits(value, whole, rest), rest)
+    }
+  }
+}
+
+/// Writes the `size` low bits of `value`, which are whole bytes, from the byte
+/// `index`, the most significant first. Returns the position after them.
+fn write_bytes(bytes: Words, index: Int, value: Int, size: Int) -> Int {
+  case size {
+    0 -> index * 8
+    _ -> {
+      let size = size - 8
+      let _ = bytes_set(bytes, index, bitwise_shift_right(value, size))
+      write_bytes(bytes, index + 1, value, size)
     }
   }
 }
