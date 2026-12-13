@@ -159,40 +159,6 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn function_variant_repr(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
-        args: &[Arc<Type>],
-    ) -> (TypeId, FunctionId) {
-        let (_, type_index, types) =
-            self.union_subtype_index(type_, custom_type, constructor, args);
-        let constructor_name = constructor.name.clone();
-        let builtin = BuiltinFunction::CustomTypeRepr(
-            self.val_type_ref(type_index),
-            TypeKey::variant(type_, &constructor_name),
-        );
-        let layout = self.union_layout(type_);
-        let variant_index = custom_type
-            .constructors
-            .iter()
-            .position(|c| c.name == constructor.name)
-            .expect("constructor in union");
-        let mapping = layout.fields(variant_index).to_vec();
-        let labels = labels(constructor);
-        let repr_index = self.get_function_constructor(builtin, type_, variant_index, move |s| {
-            s.code_composite_repr(
-                &constructor_name,
-                &labels,
-                Some(&mapping),
-                type_index,
-                &types,
-            )
-        });
-        (type_index, repr_index)
-    }
-
     fn code_float_repr(&mut self) -> FunctionId {
         let float_vt = self.float.val_type();
         let value = self.wasm_local(float_vt);
@@ -1025,5 +991,39 @@ impl<'a> Generator<'a> {
                 function.finish(self)
             }
         }
+    }
+
+    fn function_variant_repr(
+        &mut self,
+        type_: &Arc<Type>,
+        custom_type: &TypedCustomType,
+        constructor: &TypedRecordConstructor,
+        args: &[Arc<Type>],
+    ) -> (TypeId, FunctionId) {
+        let (_, type_index, types) =
+            self.union_subtype_index(type_, custom_type, constructor, args);
+        let constructor_name = constructor.name.clone();
+        let builtin = BuiltinFunction::CustomTypeRepr(
+            self.val_type_ref(type_index),
+            TypeKey::variant(type_, &constructor_name),
+        );
+        let layout = self.union_layout(type_);
+        let variant_index = custom_type
+            .constructors
+            .iter()
+            .position(|c| c.name == constructor.name)
+            .expect("constructor in union");
+        let mapping = layout.fields(variant_index).to_vec();
+        let labels = labels(constructor);
+        let repr_index = self.get_function_constructor(builtin, type_, variant_index, move |s| {
+            s.code_composite_repr(
+                &constructor_name,
+                &labels,
+                Some(&mapping),
+                type_index,
+                &types,
+            )
+        });
+        (type_index, repr_index)
     }
 }

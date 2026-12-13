@@ -9,14 +9,18 @@
 //! patterns are in `bit_array_patterns`.
 
 use super::*;
-use crate::ast::{
-    BitArraySegment, Endianness, TypedConstantBitArraySegment, TypedExprBitArraySegment,
-};
+use crate::ast::{BitArraySegment, Endianness};
 use crate::strings::{string_to_utf16_bytes, string_to_utf32_bytes};
 use num_traits::ToPrimitive;
 
 /// The runtime module of bit arrays.
 pub(super) const BIT_ARRAY_MODULE: &str = "builtins/bit_array";
+
+/// The largest literal integer segment whose bits are computed when
+/// compiling: in an expression, they are part of the literal bits, and in a
+/// pattern, they are compared with the bits of the other literals, instead
+/// of with its value.
+pub(super) const MAX_LITERAL_INT_SIZE: u64 = 1 << 16;
 
 /// The bits of a bit array, from the most significant bit of the first byte.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
@@ -186,16 +190,6 @@ impl Bits {
     }
 }
 
-impl Segment {
-    fn constant(value: LocalId, size: u64, write: Write) -> Self {
-        Segment {
-            value: SegmentValue::Local(value),
-            size: SegmentSize::Constant(size),
-            write,
-        }
-    }
-}
-
 /// The value of a literal of a bit array.
 pub(super) enum LiteralValue<'a> {
     Int(BigInt),
@@ -310,6 +304,16 @@ struct Segment {
     value: SegmentValue,
     size: SegmentSize,
     write: Write,
+}
+
+impl Segment {
+    fn constant(value: LocalId, size: u64, write: Write) -> Self {
+        Segment {
+            value: SegmentValue::Local(value),
+            size: SegmentSize::Constant(size),
+            write,
+        }
+    }
 }
 
 enum SegmentValue {
@@ -463,7 +467,7 @@ impl Generator<'_> {
 
     /// Creates the bit array of `segments`, whose values and sizes are pushed
     /// by `evaluate`.
-    pub(super) fn bit_array<V: Literal>(
+    fn bit_array<V: Literal>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         segments: &[BitArraySegment<V, Arc<Type>>],
@@ -632,6 +636,26 @@ impl Generator<'_> {
         let _ = instructions.local_get(bits);
         self.bits_field(instructions, "start");
         let _ = instructions.int_sub();
+    }
+
+    /// `[Int Int] -> [Int]`: `operation` in the size of a segment at
+    /// `location`, checked there when the module checks.
+    pub(super) fn size_operation(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        operation: IntOperation,
+        location: SrcSpan,
+    ) {
+        if self.checks_int_overflow() {
+            self.checked_int_operation(instructions, operation, location.start);
+        } else {
+            let _ = match operation {
+                IntOperation::Add => instructions.int_add(),
+                IntOperation::Sub => instructions.int_sub(),
+                IntOperation::Mul => instructions.int_mul(),
+                IntOperation::Div => unreachable!("a division in a size is not checked"),
+            };
+        }
     }
 
     /// Replaces the `Bits` of the runtime on the stack by its field `label`.
@@ -822,8 +846,34 @@ impl Generator<'_> {
     }
 }
 
-/// The largest literal integer segment whose bits are computed when
-/// compiling: in an expression, they are part of the literal bits, and in a
-/// pattern, they are compared with the bits of the other literals, instead
-/// of with its value.
-pub(super) const MAX_LITERAL_INT_SIZE: u64 = 1 << 16;
+/// Pushes the size in bits of the code point of `codepoint`, an `Int` or a
+/// `UtfCodepoint`, in the UTF-8 or UTF-16 of `write`: one unit, and one more
+/// from each limit.
+pub(super) fn push_codepoint_size(
+    instructions: &mut Instructions<'_, '_>,
+    codepoint: LocalId,
+    is_int: bool,
+    write: Write,
+) {
+    let (limits, unit): (&[i32], i32) = if let Write::CodepointUtf8 = write {
+        (&[0x80, 0x800, 0x10000], 8)
+    } else {
+        (&[0x10000], 16)
+    };
+    let _ = instructions.i32_const(1);
+    for limit in limits {
+        let _ = instructions.local_get(codepoint);
+        if is_int {
+            let _ = instructions.int_to_i32();
+        }
+        let _ = instructions.i32_const(*limit).i32_ge_s().i32_add();
+    }
+    let _ = instructions.i32_const(unit).i32_mul().i32_to_int();
+}
+
+pub(super) fn push_size(instructions: &mut Instructions<'_, '_>, size: &SegmentSize) {
+    let _ = match size {
+        SegmentSize::Constant(size) => instructions.int_const(&(*size).into()),
+        SegmentSize::Local(size) => instructions.local_get(*size),
+    };
+}

@@ -2,10 +2,68 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 //! The functions on strings that the compiler generates: `<>`, the equality, and
-//! the ones that the standard library declares, for UTF-8 strings and for
-//! JavaScript ones.
+//! the ones that the standard library declares. Some use the functions of
+//! `js_string` when the strings are JavaScript ones.
 
 use super::*;
+
+/// The cons of `List(String)`, which `string_join` walks.
+#[derive(Clone, Copy)]
+pub(super) struct StringListCons {
+    pub(super) list_vt: ValType,
+    index: TypeId,
+    rest_field: u32,
+    first_field: Option<u32>,
+}
+
+impl Instructions<'_, '_> {
+    /// `[] -> []`: runs `body` for each element of the list `strings`, in
+    /// `item`, walking it with `l`.
+    pub(super) fn string_list_for_each(
+        &mut self,
+        cons: StringListCons,
+        strings: LocalId,
+        l: LocalId,
+        item: LocalId,
+        body: &dyn Fn(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        self.local_get(strings)
+            .local_set(l)
+            .block_(InstrSeqType::Simple(None), |block_s| {
+                let block_id = block_s.id();
+                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
+                    let loop_id = loop_s.id();
+                    let _ = loop_s
+                        .local_get(l)
+                        .ref_is_null()
+                        .br_if(block_id)
+                        .local_get(l)
+                        .variant_field_get(cons.index, cons.first_field)
+                        .local_set(item);
+                    body(loop_s);
+                    let _ = loop_s
+                        .local_get(l)
+                        .ref_cast_non_null(HeapType::Concrete(cons.index))
+                        .struct_get(cons.index, cons.rest_field)
+                        .local_set(l)
+                        .br(loop_id);
+                });
+            })
+    }
+
+    /// `[] -> []`: runs `body` when an element was `seen`, so that the
+    /// separator goes before every element but the first.
+    pub(super) fn separator_before(
+        &mut self,
+        seen: LocalId,
+        body: &dyn Fn(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        self.local_get(seen)
+            .if_(InstrSeqType::Simple(None), |then_s| body(then_s))
+            .i32_const(1)
+            .local_set(seen)
+    }
+}
 
 impl<'a> Generator<'a> {
     /// The function of `<>`.
@@ -742,6 +800,20 @@ impl<'a> Generator<'a> {
             .unreachable()
             .end();
         function.finish(self)
+    }
+
+    pub(super) fn string_list_cons(&mut self) -> StringListCons {
+        let list_type = type_::list(type_::string());
+        let list_vt = self.val_type(&list_type);
+        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
+        let (_, index, _) = self.mono_union_subtype_index(&list_type, &custom_type, &cons, &args);
+        let (rest_field, first_field) = self.list_cons_fields(&list_type);
+        StringListCons {
+            list_vt,
+            index,
+            rest_field,
+            first_field,
+        }
     }
 
     /// `string_join(strings, separator)`: one pass to size the result and

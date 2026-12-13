@@ -472,8 +472,6 @@ impl<'a> Generator<'a> {
             .expect("field index")
     }
 
-    /// The module and the location of the definition of the outermost custom
-    /// type in `type_`, looking first at `type_` and then at its arguments.
     /// The module and the location of the definition of the type `name` of
     /// `module`.
     pub(super) fn type_definition(
@@ -494,6 +492,8 @@ impl<'a> Generator<'a> {
         Some((module.clone(), custom_type.location))
     }
 
+    /// The module and the location of the definition of the outermost custom
+    /// type in `type_`, looking first at `type_` and then at its arguments.
     pub(super) fn custom_type_definition(&self, type_: &Arc<Type>) -> Option<(EcoString, SrcSpan)> {
         if let Some((module, _, _)) = type_.named_type_information()
             && module != PRELUDE_MODULE_NAME

@@ -303,7 +303,7 @@ impl<'a> Generator<'a> {
         id
     }
 
-    pub(super) fn fields(
+    fn fields(
         &mut self,
         constructor: &TypedRecordConstructor,
         types: &[Arc<Type>],

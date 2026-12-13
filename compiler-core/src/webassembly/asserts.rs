@@ -53,6 +53,20 @@ fn assert_function_type() -> Arc<Type> {
     )
 }
 
+/// The function of `assert = { module, function }`, which must have the
+/// type `fn(String, String, Int, fn() -> Nil) -> Nil`.
+pub(super) fn assert_function(
+    assert: &WasmFunction,
+    all_modules: &HashMap<EcoString, &TypedModule>,
+    failure: WasmFailure,
+) -> Result<AssertFunction, Error> {
+    if failure != WasmFailure::Exception {
+        return Err(Error::AssertWithoutException);
+    }
+    let function = hook_function("assert", assert, all_modules, &assert_function_type())?;
+    Ok(AssertFunction::new(assert, function.location))
+}
+
 /// A copy of `module`, whose `assert`s `wrap_asserts` can change.
 pub(super) fn clone_module(module: &TypedModule) -> TypedModule {
     let definitions = &module.definitions;
@@ -519,18 +533,4 @@ impl<'a> Generator<'a> {
             name,
         }
     }
-}
-
-/// The function of `assert = { module, function }`, which must have the
-/// type `fn(String, String, Int, fn() -> Nil) -> Nil`.
-pub(super) fn assert_function(
-    assert: &WasmFunction,
-    all_modules: &HashMap<EcoString, &TypedModule>,
-    failure: WasmFailure,
-) -> Result<AssertFunction, Error> {
-    if failure != WasmFailure::Exception {
-        return Err(Error::AssertWithoutException);
-    }
-    let function = hook_function("assert", assert, all_modules, &assert_function_type())?;
-    Ok(AssertFunction::new(assert, function.location))
 }

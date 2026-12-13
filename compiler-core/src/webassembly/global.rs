@@ -5,7 +5,6 @@
 //! `global_set` writes. The standard library keeps its global state in it.
 
 use super::*;
-use dynamic::DYNAMIC_MODULE;
 
 impl Generator<'_> {
     /// `global_get()`, the value of the global, or `Nil` before the first

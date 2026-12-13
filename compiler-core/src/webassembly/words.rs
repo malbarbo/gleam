@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! The bytes of a bit array, in the `i64`s of a `Words`, and the functions of
-//! the runtime that read, write and copy them.
+//! The bytes of a bit array, in the `i64`s of a `Words`, and the functions that
+//! the compiler generates to read, write and copy them, and to convert them to
+//! and from strings.
 
 use super::*;
 

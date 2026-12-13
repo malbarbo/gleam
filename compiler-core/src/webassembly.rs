@@ -70,7 +70,6 @@ pub use runtime::{RuntimeModule, modules as runtime_modules};
 use array::*;
 use asserts::assert_function;
 use bit_array::*;
-use bit_array_patterns::*;
 use builtins::*;
 use captures::{Capture, Variables};
 use closures::*;

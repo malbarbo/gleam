@@ -21,7 +21,7 @@
 //! its function, its offset and its line.
 
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::ops::Range;
 
 use walrus::ir::InstrLocId;

@@ -375,26 +375,6 @@ impl Generator<'_> {
         SegmentSize::Local(local)
     }
 
-    /// `[Int Int] -> [Int]`: `operation` in the size of a segment at
-    /// `location`, checked there when the module checks.
-    pub(super) fn size_operation(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        operation: IntOperation,
-        location: SrcSpan,
-    ) {
-        if self.checks_int_overflow() {
-            self.checked_int_operation(instructions, operation, location.start);
-        } else {
-            let _ = match operation {
-                IntOperation::Add => instructions.int_add(),
-                IntOperation::Sub => instructions.int_sub(),
-                IntOperation::Mul => instructions.int_mul(),
-                IntOperation::Div => unreachable!("a division in a size is not checked"),
-            };
-        }
-    }
-
     /// The value of `size`, with the operators of `Int`.
     fn bit_array_size(
         &mut self,
@@ -589,42 +569,10 @@ impl Generator<'_> {
     }
 }
 
-/// Pushes the size in bits of the code point of `codepoint`, an `Int` or a
-/// `UtfCodepoint`, in the UTF-8 or UTF-16 of `write`: one unit, and one more
-/// from each limit.
-pub(super) fn push_codepoint_size(
-    instructions: &mut Instructions<'_, '_>,
-    codepoint: LocalId,
-    is_int: bool,
-    write: Write,
-) {
-    let (limits, unit): (&[i32], i32) = if let Write::CodepointUtf8 = write {
-        (&[0x80, 0x800, 0x10000], 8)
-    } else {
-        (&[0x10000], 16)
-    };
-    let _ = instructions.i32_const(1);
-    for limit in limits {
-        let _ = instructions.local_get(codepoint);
-        if is_int {
-            let _ = instructions.int_to_i32();
-        }
-        let _ = instructions.i32_const(*limit).i32_ge_s().i32_add();
-    }
-    let _ = instructions.i32_const(unit).i32_mul().i32_to_int();
-}
-
 /// Pushes the bit array of a pattern and the position.
 fn push_bits_at(instructions: &mut Instructions<'_, '_>, matching: &Matching) {
     let _ = instructions.local_get(matching.bits);
     push_position(instructions, &matching.position);
-}
-
-pub(super) fn push_size(instructions: &mut Instructions<'_, '_>, size: &SegmentSize) {
-    let _ = match size {
-        SegmentSize::Constant(size) => instructions.int_const(&(*size).into()),
-        SegmentSize::Local(size) => instructions.local_get(*size),
-    };
 }
 
 fn push_position(instructions: &mut Instructions<'_, '_>, position: &Position) {
@@ -674,7 +622,7 @@ fn is_literal_segment(segment: &TypedPatternBitArraySegment) -> bool {
 }
 
 /// Whether `value` is an integer of `size` bits.
-pub(super) fn fits(value: &BigInt, size: u64, signed: bool) -> bool {
+fn fits(value: &BigInt, size: u64, signed: bool) -> bool {
     if size == 0 {
         return *value == BigInt::ZERO;
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! The linear memory, which only the functions in Rust and the ones of the
-//! environment use: the copies of strings and bytes between it and the values
-//! of the program.
+//! The linear memory, which the functions in Rust, the ones of the environment
+//! and the text of the values use: the copies of strings and bytes between it
+//! and the values of the program, and the writes that make it grow.
 
 use super::*;
 

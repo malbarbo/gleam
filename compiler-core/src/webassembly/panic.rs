@@ -19,10 +19,8 @@
 //! Otherwise `_panic` takes only what it prints before it exits: the kind of
 //! what failed, the file, the line and the message.
 
-use super::dynamic::DYNAMIC_MODULE;
-use super::glue::{ARENA_MARK, ARENA_RELEASE};
-use super::host::{Direction, GLEAM_JS};
 use super::*;
+use host::{Direction, GLEAM_JS};
 
 /// What failed, with the values that the `Cause` of the runtime has.
 pub(super) enum Failure<'e> {

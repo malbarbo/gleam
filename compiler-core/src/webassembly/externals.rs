@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! The functions that the standard library and the runtime may declare as
-//! `@external(webassembly, "builtins", name)`, and who implements each one.
-//! The name says nothing about it, so a function can move between Rust, Gleam
+//! The external functions: the module that each one names, the check of its
+//! type, and the function that implements it.
+//!
+//! A table has the functions that the standard library and the runtime may
+//! declare as `@external(webassembly, "builtins", name)`, and who implements
+//! each one. The name says nothing about it, so a function can move between Rust, Gleam
 //! and the compiler without a change in the ones that declare it.
 
 use std::sync::LazyLock;
@@ -190,55 +193,6 @@ const RUST: &[&str] = &[
 const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "arena_release"];
 
 impl<'a> Generator<'a> {
-    /// Checks that the type of the external `function` is the type of
-    /// `builtin`.
-    fn validate_builtin_external(
-        &self,
-        function: &TypedFunction,
-        name: &EcoString,
-        builtin: BuiltinFunctionExternal,
-    ) -> Result<(), Error> {
-        let (params, result) = builtin.type_();
-        let types = function
-            .arguments
-            .iter()
-            .map(|arg| &arg.type_)
-            .chain(iter::once(&function.return_type));
-        let is_valid = function.arguments.len() == params.len()
-            && params
-                .iter()
-                .chain(iter::once(&result))
-                .zip(types)
-                .all(|(expected, type_)| match expected {
-                    // `BitArray` is `Bits` in the runtime
-                    BuiltinType::Gleam(expected) => {
-                        self.represent(expected).same_as(&self.represent(type_))
-                    }
-                    BuiltinType::External(name) => {
-                        self.external_val_type(type_)
-                            == self.wasm_external(name).map(|(val_type, _)| val_type)
-                    }
-                });
-        if is_valid {
-            return Ok(());
-        }
-        let show = |type_: &BuiltinType| match type_ {
-            BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
-            BuiltinType::External(name) => (*name).into(),
-        };
-        Err(Error::WrongBuiltinFunctionSignature {
-            location: function.location,
-            name: name.clone(),
-            expected: format!(
-                "fn({}) -> {}",
-                params.iter().map(show).join(", "),
-                show(&result)
-            )
-            .into(),
-            got: self.type_pretty_name(&function_type(function)),
-        })
-    }
-
     pub(super) fn functions_external(&mut self) -> Result<(), Error> {
         let mut available: HashMap<EcoString, (Vec<ValType>, Vec<ValType>)> = HashMap::new();
         let func_info: Vec<(EcoString, FunctionId, Vec<ValType>, Vec<ValType>)> = self
@@ -253,6 +207,32 @@ impl<'a> Generator<'a> {
 
         // Validate external function signatures
         self.validate_externals(&available)
+    }
+
+    fn validate_externals(
+        &mut self,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let functions: Vec<_> = self.module.definitions.functions.iter().collect();
+        for function in functions {
+            if let Some((module, name, location)) = &function.external_webassembly {
+                if module == WASI_MODULE {
+                    self.validate_wasi_external(function, name, *location)?;
+                    continue;
+                }
+                if module != BUILTINS_MODULE {
+                    // A function of the host or of the environment.
+                    continue;
+                }
+                if !reaches_builtins(&self.module.type_info.package) {
+                    return Err(Error::ExternalOutsideStdlib {
+                        location: function.location,
+                    });
+                }
+                self.validate_builtin(function, name, available)?;
+            }
+        }
+        Ok(())
     }
 
     /// A function of WASI that builtins-wasm imports too has to have the
@@ -284,32 +264,6 @@ impl<'a> Generator<'a> {
             expected: signature(&params, &results),
             got: signature(&got_params, &got_results),
         })
-    }
-
-    fn validate_externals(
-        &mut self,
-        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
-    ) -> Result<(), Error> {
-        let functions: Vec<_> = self.module.definitions.functions.iter().collect();
-        for function in functions {
-            if let Some((module, name, location)) = &function.external_webassembly {
-                if module == WASI_MODULE {
-                    self.validate_wasi_external(function, name, *location)?;
-                    continue;
-                }
-                if module != BUILTINS_MODULE {
-                    // A function of the host or of the environment.
-                    continue;
-                }
-                if !reaches_builtins(&self.module.type_info.package) {
-                    return Err(Error::ExternalOutsideStdlib {
-                        location: function.location,
-                    });
-                }
-                self.validate_builtin(function, name, available)?;
-            }
-        }
-        Ok(())
     }
 
     /// Checks that the external `function` of the module `"builtins"` exists
@@ -380,6 +334,55 @@ impl<'a> Generator<'a> {
         } else {
             Err(wrong_signature(expected))
         }
+    }
+
+    /// Checks that the type of the external `function` is the type of
+    /// `builtin`.
+    fn validate_builtin_external(
+        &self,
+        function: &TypedFunction,
+        name: &EcoString,
+        builtin: BuiltinFunctionExternal,
+    ) -> Result<(), Error> {
+        let (params, result) = builtin.type_();
+        let types = function
+            .arguments
+            .iter()
+            .map(|arg| &arg.type_)
+            .chain(iter::once(&function.return_type));
+        let is_valid = function.arguments.len() == params.len()
+            && params
+                .iter()
+                .chain(iter::once(&result))
+                .zip(types)
+                .all(|(expected, type_)| match expected {
+                    // `BitArray` is `Bits` in the runtime
+                    BuiltinType::Gleam(expected) => {
+                        self.represent(expected).same_as(&self.represent(type_))
+                    }
+                    BuiltinType::External(name) => {
+                        self.external_val_type(type_)
+                            == self.wasm_external(name).map(|(val_type, _)| val_type)
+                    }
+                });
+        if is_valid {
+            return Ok(());
+        }
+        let show = |type_: &BuiltinType| match type_ {
+            BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
+            BuiltinType::External(name) => (*name).into(),
+        };
+        Err(Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: format!(
+                "fn({}) -> {}",
+                params.iter().map(show).join(", "),
+                show(&result)
+            )
+            .into(),
+            got: self.type_pretty_name(&function_type(function)),
+        })
     }
 
     /// Checks that the type of the external `function` is an instance of

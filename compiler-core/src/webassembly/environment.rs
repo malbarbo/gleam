@@ -11,7 +11,6 @@
 //! The analyser rejects any other type, see `is_environment_param`.
 
 use super::*;
-use glue::{ARENA_MARK, ARENA_RELEASE};
 
 impl<'a> Generator<'a> {
     /// The function `name` of the module `module` of the environment,

@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 //! The closures, the values of the function types: a struct with the code and,
-//! in a subtype, the captures. A function that is used as a value has a single
-//! closure, with an adapter that ignores it.
+//! in a subtype, the captures. A function without captures that is used as a
+//! value has a single closure, and the adapter that it calls ignores the
+//! closure.
 
 use super::*;
 

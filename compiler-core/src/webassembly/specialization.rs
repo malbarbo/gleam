@@ -34,7 +34,7 @@
 
 use super::*;
 use crate::ast::{
-    ArgNames, CallArg, TypedPipelineAssignment,
+    ArgNames, TypedPipelineAssignment,
     visit::{visit_typed_assignment, visit_typed_expr_call, visit_typed_pipeline_assignment},
 };
 use captures::local_variable_definition;

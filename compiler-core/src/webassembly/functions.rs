@@ -77,7 +77,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn var(&mut self, name: &EcoString, required_type: &Arc<Type>) -> Id {
+    fn var(&mut self, name: &EcoString, required_type: &Arc<Type>) -> Id {
         if is_generic_type(required_type) {
             panic!("generic type should not reach code generation: {required_type:#?}");
         }
@@ -241,12 +241,7 @@ impl<'a> Generator<'a> {
         id
     }
 
-    pub(super) fn function(
-        &mut self,
-        function: &TypedFunction,
-        export: bool,
-        base_name: EcoString,
-    ) -> Id {
+    fn function(&mut self, function: &TypedFunction, export: bool, base_name: EcoString) -> Id {
         if let Some(id) = self.find_global(&base_name) {
             return id;
         }

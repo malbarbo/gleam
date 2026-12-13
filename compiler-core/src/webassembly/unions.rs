@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! The custom types with more than one constructor with fields: a supertype
-//! with the fields that all the constructors share, and a subtype for each one,
-//! see `UnionFieldLayout`.
+//! The custom types with more than one constructor, at least one of them with
+//! fields: a supertype with the fields that all the constructors share, and a
+//! subtype for each one, see `UnionFieldLayout`.
 
 use super::*;
 

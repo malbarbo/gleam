@@ -69,7 +69,7 @@ impl<'a> Generator<'a> {
         self.restore_call_line(line);
     }
 
-    pub(super) fn statement(
+    fn statement(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
@@ -769,7 +769,7 @@ impl<'a> Generator<'a> {
         };
     }
 
-    pub(super) fn assignment(
+    fn assignment(
         &mut self,
         locals: &Locals,
         mut scope: Scope,

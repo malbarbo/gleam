@@ -11,7 +11,8 @@
 //! `dynamic_cast`, that call the functions of `runtime/js.gleam`. A value of
 //! a custom type is an instance of the class of its variant, created and
 //! read with the functions of the JavaScript target for its type, from the
-//! module of the custom types of its module (see `javascript::types_module`).
+//! module of the custom types of its module (see `host_classes` and
+//! `javascript::types_module`).
 //! A function is a JavaScript function that calls it with its arguments
 //! converted back, and converts its result. A value whose type is a type
 //! variable of the declaration is converted by the type it is used with, as
@@ -26,6 +27,10 @@
 use super::*;
 
 pub(super) const JS_MODULE: &str = "builtins/js";
+
+/// The module of the functions of the host that create and call JavaScript
+/// values, see `runtime/js.gleam`.
+pub(super) const GLEAM_JS: &str = "gleam:js";
 
 /// The module of the stdlib whose `dict.mjs`, next to its directory, has the
 /// `Dict` of the JavaScript target.
@@ -1019,10 +1024,6 @@ fn js_function_capture(generator: &Generator<'_>) -> Capture {
         is_value: true,
     }
 }
-
-/// The module of the functions of the host that create and call JavaScript
-/// values, see `runtime/js.gleam`.
-pub(super) const GLEAM_JS: &str = "gleam:js";
 
 /// The parts of the path of the directory of `module` in the build directory.
 fn build_directory(module: &TypedModule) -> Vec<&str> {
