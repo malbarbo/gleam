@@ -293,9 +293,7 @@ impl<'a> Generator<'a> {
         layout: &UnionFieldLayout,
     ) -> TypeId {
         let union = self.mono_union_supertype_index(type_, custom_type);
-        let val_types = self.val_types(fields.iter().map(|field| field.type_.clone()));
-        let names = field_names(constructor);
-        let fields = layout.with_tag(stored(fields, names.zip(val_types)).collect());
+        let fields = layout.with_tag(self.stored_types(fields, field_names(constructor)));
         let name = ecow::eco_format!("{}.{}", self.type_pretty_name(type_), constructor.name);
         self.declare_type(WasmType::Struct {
             name,

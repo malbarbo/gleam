@@ -406,11 +406,10 @@ impl<'a> Generator<'a> {
     ) -> TypeId {
         self.custom_type_index(type_, |s| {
             let fields = s.struct_fields(custom_type, args);
-            let val_types = s.val_types(fields.iter().map(|field| field.type_.clone()));
             let names = field_names(constructor_at(custom_type, 0));
             WasmType::Struct {
                 name: s.type_pretty_name(type_),
-                fields: stored(&fields, names.zip(val_types)).collect(),
+                fields: s.stored_types(&fields, names),
                 kind: StructKind::Final,
             }
         })

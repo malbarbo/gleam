@@ -34,7 +34,7 @@ fn record_fields(types: Vec<Arc<Type>>, indices: Vec<Option<u32>>) -> Vec<Record
 /// The items of `values`, one for each field of `fields`, that are stored, in
 /// the order of the struct. In a variant, the fields shared by all the variants
 /// come first.
-pub(super) fn stored<T>(
+fn stored<T>(
     fields: &[RecordField],
     values: impl IntoIterator<Item = T>,
 ) -> impl Iterator<Item = T> {
@@ -63,18 +63,29 @@ impl Record {
 
 impl Generator<'_> {
     pub(super) fn tuple_record(&mut self, types: Vec<Arc<Type>>) -> Record {
-        let val_types = self.val_types(types.iter().cloned());
         let name = self
             .type_pretty_name(&type_::tuple(types.clone()))
             .replace("#", "Tuple");
         let names = (0..types.len()).map(|position| position.to_string().into());
         let fields = self.fields_in_order(types);
+        let stored = self.stored_types(&fields, names);
         let type_index = self.declare_type(WasmType::Struct {
             name,
-            fields: stored(&fields, names.zip(val_types)).collect(),
+            fields: stored,
             kind: StructKind::Final,
         });
         Record { type_index, fields }
+    }
+
+    /// The name, from `names`, and the wasm type of each field of `fields` that
+    /// is stored, in the order of the struct.
+    pub(super) fn stored_types(
+        &mut self,
+        fields: &[RecordField],
+        names: impl Iterator<Item = EcoString>,
+    ) -> Vec<(EcoString, ValType)> {
+        let val_types = self.val_types(fields.iter().map(|field| field.type_.clone()));
+        stored(fields, names.zip(val_types)).collect()
     }
 
     /// The record of `type_`, whose only constructor is the one of
