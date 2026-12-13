@@ -253,45 +253,26 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_lift_string(addr) -> String`: reads the `(ptr, len)` pair at `addr`.
+    /// `_lift_string(addr) -> String`: the string of the `(ptr, len)` pair at
+    /// `addr`.
     fn function_lift_string_at(&mut self) -> FunctionId {
         self.function_once("_lift_string".into(), |s| s.code_lift_string_at())
     }
 
     fn code_lift_string_at(&mut self) -> FunctionId {
         let string_vt = self.repr.string.val_type();
+        let memory_to_string =
+            self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
         // params
         let addr = self.wasm_local(ValType::I32);
-        // locals
-        let ptr = self.wasm_local(ValType::I32);
-        let len = self.wasm_local(ValType::I32);
-        let i = self.wasm_local(ValType::I32);
-        let r = self.wasm_local(self.repr.bytes.val_type());
         let mut function = Function::new(self, "_lift_string", &[addr], &[string_vt]);
-        #[rustfmt::skip]
         let _ = function
             .extend_instructions(self)
             .local_get(addr)
             .i32_load(mem_arg(0))
-            .local_set(ptr)
             .local_get(addr)
             .i32_load(mem_arg(4))
-            .local_tee(len)
-            .bytes_new()
-            .local_set(r)
-            .for_index(i, len, |loop_s| {
-                let _ = loop_s
-                        // r[i] = ptr[i]
-                        .local_get(r)
-                        .local_get(i)
-                        .local_get(ptr)
-                        .local_get(i)
-                        .i32_add()
-                        .i32_load8_u(mem_arg(0))
-                        .bytes_set();
-            })
-            .local_get(r)
-            .string_from_bytes();
+            .call(memory_to_string);
         function.finish(self)
     }
 
