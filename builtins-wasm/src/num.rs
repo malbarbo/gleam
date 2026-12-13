@@ -11,7 +11,7 @@ pub fn int_to_string(n: i64) -> String {
     String::from(itoa::Buffer::new().format(n))
 }
 
-/// The width of the `Float` of the program.
+/// The width of a float.
 #[derive(Clone, Copy)]
 pub enum FloatWidth {
     // The first one, so a static with it is zero.

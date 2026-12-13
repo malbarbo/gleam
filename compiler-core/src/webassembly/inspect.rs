@@ -868,9 +868,8 @@ impl<'a> Generator<'a> {
                 function.finish(self)
             }
             CustomType::Struct { custom_type } => {
-                let custom_type = custom_type.clone();
-                let constructor = constructor_at(&custom_type, 0);
-                let (type_index, types) = self.mono_struct_type_index(type_, &custom_type, args);
+                let constructor = constructor_at(custom_type, 0);
+                let (type_index, types) = self.mono_struct_type_index(type_, custom_type, args);
                 self.code_composite_repr(
                     &constructor.name,
                     &labels(constructor),
@@ -880,8 +879,7 @@ impl<'a> Generator<'a> {
                 )
             }
             CustomType::Union { custom_type } => {
-                let custom_type = custom_type.clone();
-                let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
+                let supertype_index = self.mono_union_supertype_index(type_, custom_type);
                 let layout = self.union_layout(type_);
                 let null_tag = layout.null();
                 let tagged = layout.is_tagged();
@@ -889,9 +887,9 @@ impl<'a> Generator<'a> {
                 // The text of the null variant, whose fields have unit types,
                 // is a constant.
                 let null_name_and_index = null_tag.map(|null_tag| {
-                    let constructor = constructor_at(&custom_type, null_tag);
+                    let constructor = constructor_at(custom_type, null_tag);
                     let mut text = constructor.name.clone();
-                    let types = Monomorphizer::variant_constructor(&custom_type, constructor, args);
+                    let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
                     if !types.is_empty() {
                         let mut values =
                             types.iter().zip(labels(constructor)).map(|(type_, label)| {
@@ -920,7 +918,7 @@ impl<'a> Generator<'a> {
                         variant_reprs.push(None);
                     } else {
                         let (type_index, repr_index) =
-                            self.function_variant_repr(type_, &custom_type, i, args);
+                            self.function_variant_repr(type_, custom_type, i, args);
                         variant_reprs.push(Some((type_index, repr_index)));
                     }
                 }

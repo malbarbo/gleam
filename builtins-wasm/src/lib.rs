@@ -58,7 +58,8 @@ mod exports {
     //////////////
     // configuration and memory
 
-    // Zero initialized (no data segment); 64 bits until `_config` says otherwise.
+    // The width of the `Float` of the program. Zero initialized (no data
+    // segment); 64 bits until `_config` says otherwise.
     static mut FLOAT_WIDTH: FloatWidth = FloatWidth::F64;
 
     fn float_width() -> FloatWidth {
