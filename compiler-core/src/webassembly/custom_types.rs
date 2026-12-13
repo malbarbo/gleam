@@ -561,11 +561,7 @@ impl<'a> Generator<'a> {
     /// The index of the constructor `name` of `type_`, which has fields.
     pub(super) fn constructor_index(&self, type_: &Arc<Type>, name: &str) -> usize {
         let (custom_type, _) = self.definition_expect(type_);
-        custom_type
-            .constructors
-            .iter()
-            .position(|constructor| constructor.name == name)
-            .expect("constructor of the type")
+        constructor_position(&custom_type, name)
     }
 
     pub(super) fn enum_value_index(values: &[EcoString], name: &EcoString) -> usize {
@@ -589,6 +585,15 @@ fn wasm_external_type(package: &str, name: &str) -> Option<CustomType> {
     WasmExternal::by_name(name)
         .filter(|external| package == RUNTIME_PACKAGE || external.is_number())
         .map(CustomType::External)
+}
+
+/// The index of the constructor `name` of `custom_type`.
+pub(super) fn constructor_position(custom_type: &TypedCustomType, name: &str) -> usize {
+    custom_type
+        .constructors
+        .iter()
+        .position(|constructor| constructor.name == name)
+        .expect("constructor of the type")
 }
 
 /// The constructor at `index` of `custom_type`.

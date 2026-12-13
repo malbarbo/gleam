@@ -277,7 +277,7 @@ impl<'a> Generator<'a> {
                         );
                     }
                     CustomType::Union { custom_type } => {
-                        let tag = self.constructor_index(type_, name);
+                        let tag = constructor_position(&custom_type, name);
                         let layout = self.union_layout(type_);
                         let right = self.pattern_local(pattern);
                         let type_index = if layout.null() == Some(tag) {
