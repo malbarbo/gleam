@@ -228,7 +228,10 @@ impl<'a> Generator<'a> {
         let type_ = type_.clone();
         self.get_function_builtin(builtin, |s| {
             if s.is_class_type(&type_) {
-                s.code_class_conversion(&type_, direction)
+                match direction {
+                    Direction::ToJs => s.code_class_to_js(&type_),
+                    Direction::FromJs => s.code_class_from_js(&type_),
+                }
             } else if type_.fn_types().is_some() {
                 s.code_function_conversion(&type_, direction)
             } else {

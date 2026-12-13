@@ -8,6 +8,19 @@
 use super::*;
 use host::Direction;
 
+/// A variant of a custom type, whose class the host has.
+struct HostVariant {
+    /// The name of its constructor.
+    constructor: EcoString,
+    /// The type of the value that its conversion to JavaScript receives.
+    val_type: ValType,
+    /// The struct that a value of the custom type is cast to for it, when it is
+    /// cast.
+    cast: Option<TypeId>,
+    /// Its fields, which a value of an enum does not have.
+    record: Option<Record>,
+}
+
 impl<'a> Generator<'a> {
     /// Whether a value of the host type `type_` is an instance of the classes
     /// of the variants of its custom type, as on JavaScript: the ones of the
@@ -29,275 +42,301 @@ impl<'a> Generator<'a> {
     }
 
     /// Converts a value of a custom type to an instance of the class of its
-    /// variant with the function `Type$Variant` of the JavaScript target, and
-    /// back with the functions `Type$isVariant`, which tells its variant, and
-    /// `Type$Variant$i`, which reads its fields. A record of a type with a
-    /// single variant is read without checking its class.
-    pub(super) fn code_class_conversion(
-        &mut self,
-        type_: &Arc<Type>,
-        direction: Direction,
-    ) -> FunctionId {
-        let (custom_type, _) = self.custom_type(type_).expect("a custom type");
-        let (module, name, _) = type_.named_type_information().expect("a named type");
+    /// variant with the function `Type$Variant` of the JavaScript target.
+    pub(super) fn code_class_to_js(&mut self, type_: &Arc<Type>) -> FunctionId {
         let value_vt = self.val_type(type_);
-        let (param_vt, result_vt, function_name) = match direction {
-            Direction::ToJs => (value_vt, EXTERNREF, "_to_js"),
-            Direction::FromJs => (EXTERNREF, value_vt, "_from_js"),
-        };
-        let constructors = match &custom_type {
-            CustomType::Enum { values } => values.clone(),
-            CustomType::Struct { custom_type } | CustomType::Union { custom_type } => custom_type
-                .constructors
-                .iter()
-                .map(|constructor| constructor.name.clone())
-                .collect(),
-            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
-                panic!("a custom type with variants")
-            }
-        };
         // params
-        let value = self.wasm_local(param_vt);
+        let value = self.wasm_local(value_vt);
         // locals
-        let tag = self.wasm_local(ValType::I32);
-        let variants: Vec<_> = (0..constructors.len())
-            .map(|index| self.function_variant_conversion(type_, index, direction))
+        let index = self.wasm_local(ValType::I32);
+        let variants: Vec<_> = self
+            .host_variants(type_)
+            .into_iter()
+            .enumerate()
+            .map(|(index, variant)| {
+                let cast = variant.cast;
+                (cast, self.function_variant_to_js(type_, index, variant))
+            })
             .collect();
+        let mut function = Function::new(self, "_to_js", &[value], &[EXTERNREF]);
+        let mut instructions = function.extend_instructions(self);
+        self.variant_index(&mut instructions, type_, value);
+        let _ = instructions.local_set(index);
+        for (variant, (cast, conversion)) in variants.into_iter().enumerate() {
+            let _ = instructions
+                .local_get(index)
+                .i32_const(variant as i32)
+                .i32_eq()
+                .if_(|then| {
+                    let _ = then.local_get(value);
+                    if let Some(type_index) = cast {
+                        let _ = then.ref_cast_non_null(HeapType::Concrete(type_index));
+                    }
+                    let _ = then.return_call(conversion);
+                });
+        }
+        let _ = instructions.unreachable();
+        function.finish(self)
+    }
+
+    /// Converts an instance of the class of a variant of a custom type with the
+    /// functions `Type$isVariant` of the JavaScript target, which tell its
+    /// variant. The one of a type with a single variant is not checked.
+    pub(super) fn code_class_from_js(&mut self, type_: &Arc<Type>) -> FunctionId {
+        let (module, name, _) = type_.named_type_information().expect("a named type");
+        let result_vt = self.val_type(type_);
+        // params
+        let value = self.wasm_local(EXTERNREF);
+        let variants: Vec<_> = self
+            .host_variants(type_)
+            .into_iter()
+            .enumerate()
+            .map(|(index, variant)| {
+                let constructor = variant.constructor.clone();
+                (
+                    constructor,
+                    self.function_variant_from_js(type_, index, variant),
+                )
+            })
+            .collect();
+        let mut function = Function::new(self, "_from_js", &[value], &[result_vt]);
+        let mut instructions = function.extend_instructions(self);
+        self.return_wasm_value(&mut instructions, value, type_);
+        if let [(_, conversion)] = variants.as_slice() {
+            let _ = instructions.local_get(value).return_call(*conversion);
+            return function.finish(self);
+        }
+        for (constructor, conversion) in variants {
+            let is_variant = self.class_function(
+                &module,
+                &format!("{name}$is{constructor}"),
+                &[EXTERNREF],
+                ValType::I32,
+            );
+            let _ = instructions.local_get(value).call(is_variant).if_(|then| {
+                let _ = then.local_get(value).return_call(conversion);
+            });
+        }
         let fail = self.runtime_function_id(
             JS_MODULE,
             "js_unknown_variant",
             vec![js_value_type()],
             type_::nil(),
         );
-        let checks: Vec<_> = constructors
-            .iter()
-            .map(|constructor| {
-                self.class_function(
-                    &module,
-                    &format!("{name}$is{constructor}"),
-                    &[EXTERNREF],
-                    ValType::I32,
-                )
-            })
-            .collect();
-        let union = match &custom_type {
-            CustomType::Union { custom_type } => Some((
-                self.union_layout(type_),
-                self.mono_union_supertype_index(type_, custom_type),
-            )),
-            CustomType::Enum { .. }
-            | CustomType::Struct { .. }
-            | CustomType::External(_)
-            | CustomType::Runtime { .. }
-            | CustomType::Array => None,
-        };
-        let mut function = Function::new(self, function_name, &[value], &[result_vt]);
-        let mut instructions = function.extend_instructions(self);
-        match direction {
-            Direction::ToJs => {
-                // The index of the variant of the value.
-                let _ = match (&custom_type, union) {
-                    (CustomType::Enum { .. }, _) => instructions.local_get(value),
-                    (_, Some((layout, supertype))) => {
-                        let read_tag = |instructions: &mut Instructions<'_, '_>| match layout.tag {
-                            UnionTag::Tagged { .. } => {
-                                let _ = instructions
-                                    .local_get(value)
-                                    .ref_as_non_null()
-                                    .struct_get(supertype, 0);
-                            }
-                            UnionTag::NullOrOther { other, .. } => {
-                                let _ = instructions.i32_const(other as i32);
-                            }
-                        };
-                        match layout.null() {
-                            Some(null_tag) => instructions.local_get(value).ref_is_null().if_else(
-                                ValType::I32,
-                                |then| {
-                                    let _ = then.i32_const(null_tag as i32);
-                                },
-                                read_tag,
-                            ),
-                            None => {
-                                read_tag(&mut instructions);
-                                &mut instructions
-                            }
-                        }
-                    }
-                    _ => instructions.i32_const(0),
-                }
-                .local_set(tag);
-                for (index, (variant_type, conversion)) in variants.into_iter().enumerate() {
-                    let _ = instructions
-                        .local_get(tag)
-                        .i32_const(index as i32)
-                        .i32_eq()
-                        .if_(|then| {
-                            let _ = then.local_get(value);
-                            if let Some(type_index) = variant_type {
-                                let _ = then.ref_cast_non_null(HeapType::Concrete(type_index));
-                            }
-                            let _ = then.return_call(conversion);
-                        });
-                }
-                let _ = instructions.unreachable();
-            }
-            Direction::FromJs if variants.len() == 1 => {
-                self.return_wasm_value(&mut instructions, value, type_);
-                let (_, conversion) = variants.into_iter().next().expect("a variant");
-                let _ = instructions.local_get(value).return_call(conversion);
-            }
-            Direction::FromJs => {
-                self.return_wasm_value(&mut instructions, value, type_);
-                for ((_, conversion), check) in variants.into_iter().zip(checks) {
-                    let _ = instructions.local_get(value).call(check).if_(|then| {
-                        let _ = then.local_get(value).return_call(conversion);
-                    });
-                }
-                let _ = instructions
-                    .local_get(value)
-                    .call(fail)
-                    .drop()
-                    .unreachable();
-            }
-        }
+        let _ = instructions
+            .local_get(value)
+            .call(fail)
+            .drop()
+            .unreachable();
         function.finish(self)
     }
 
-    /// The function that converts a value of the variant at `index` of the
-    /// custom type `type_` in `direction`, and the struct type of the
-    /// variant to which a value of the custom type is cast before, when it
-    /// is cast. Its fields are converted to call `Type$Variant`, or read with
-    /// `Type$Variant$i` and converted back to create the value.
-    fn function_variant_conversion(
-        &mut self,
-        type_: &Arc<Type>,
-        index: usize,
-        direction: Direction,
-    ) -> (Option<TypeId>, FunctionId) {
+    fn host_variants(&mut self, type_: &Arc<Type>) -> Vec<HostVariant> {
         let (custom_type, args) = self.custom_type(type_).expect("a custom type");
-        let (module, name, _) = type_.named_type_information().expect("a named type");
-        let (variant_type, value_vt, record, constructor) = match &custom_type {
-            CustomType::Enum { values } => {
-                let constructor = values.get(index).expect("an enum value").clone();
-                (None, ValType::I32, None, constructor)
-            }
+        match custom_type {
+            CustomType::Enum { values } => values
+                .into_iter()
+                .map(|constructor| HostVariant {
+                    constructor,
+                    val_type: ValType::I32,
+                    cast: None,
+                    record: None,
+                })
+                .collect(),
             CustomType::Struct { custom_type } => {
-                let record = self.struct_record(type_, custom_type, &args);
-                let value_vt = val_type_ref(record.type_index);
-                let constructor = constructor_at(custom_type, 0).name.clone();
-                (None, value_vt, Some(record), constructor)
+                let record = self.struct_record(type_, &custom_type, &args);
+                vec![HostVariant {
+                    constructor: constructor_at(&custom_type, 0).name.clone(),
+                    val_type: val_type_ref(record.type_index),
+                    cast: None,
+                    record: Some(record),
+                }]
             }
             CustomType::Union { custom_type } => {
-                let record = self.variant_record(type_, custom_type, index, &args);
-                let constructor = constructor_at(custom_type, index).name.clone();
-                if self.union_layout(type_).null() == Some(index) {
-                    (None, self.val_type(type_), Some(record), constructor)
-                } else {
-                    let value_vt = val_type_ref(record.type_index);
-                    (Some(record.type_index), value_vt, Some(record), constructor)
-                }
+                let null = self.union_layout(type_).null();
+                (0..custom_type.constructors.len())
+                    .map(|index| {
+                        let record = self.variant_record(type_, &custom_type, index, &args);
+                        let cast = (null != Some(index)).then_some(record.type_index);
+                        HostVariant {
+                            constructor: constructor_at(&custom_type, index).name.clone(),
+                            val_type: match cast {
+                                Some(type_index) => val_type_ref(type_index),
+                                None => self.val_type(type_),
+                            },
+                            cast,
+                            record: Some(record),
+                        }
+                    })
+                    .collect()
             }
             CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with variants")
             }
+        }
+    }
+
+    /// Pushes the index of the variant of `value`, of the custom type `type_`.
+    fn variant_index(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        type_: &Arc<Type>,
+        value: LocalId,
+    ) {
+        let (custom_type, _) = self.custom_type(type_).expect("a custom type");
+        let custom_type = match custom_type {
+            CustomType::Enum { .. } => {
+                let _ = instructions.local_get(value);
+                return;
+            }
+            CustomType::Struct { .. } => {
+                let _ = instructions.i32_const(0);
+                return;
+            }
+            CustomType::Union { custom_type } => custom_type,
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
+                panic!("a custom type with variants")
+            }
         };
-        // The fields of external types represented by the runtime are converted
-        // as their representation, like the params of the function.
-        let types: Vec<_> = record
+        let layout = self.union_layout(type_);
+        let supertype = self.mono_union_supertype_index(type_, &custom_type);
+        let not_null = |instructions: &mut Instructions<'_, '_>| match layout.tag {
+            UnionTag::Tagged { .. } => {
+                let _ = instructions
+                    .local_get(value)
+                    .ref_as_non_null()
+                    .struct_get(supertype, 0);
+            }
+            UnionTag::NullOrOther { other, .. } => {
+                let _ = instructions.i32_const(other as i32);
+            }
+        };
+        match layout.null() {
+            Some(null) => {
+                let _ = instructions.local_get(value).ref_is_null().if_else(
+                    ValType::I32,
+                    |then| {
+                        let _ = then.i32_const(null as i32);
+                    },
+                    not_null,
+                );
+            }
+            None => not_null(instructions),
+        }
+    }
+
+    /// The types of the fields of `variant`. The ones of external types
+    /// represented by the runtime are converted as their representation, like
+    /// the params of a function of the host.
+    fn host_field_types(&self, variant: &HostVariant) -> Vec<Arc<Type>> {
+        variant
+            .record
             .iter()
             .flat_map(Record::types)
             .map(|type_| self.represent(type_))
-            .collect();
+            .collect()
+    }
+
+    /// The function that converts a value of `variant`, the one at `index` of the
+    /// custom type `type_`, to JavaScript: calls `Type$Variant` with its fields
+    /// converted.
+    fn function_variant_to_js(
+        &mut self,
+        type_: &Arc<Type>,
+        index: usize,
+        variant: HostVariant,
+    ) -> FunctionId {
+        let (module, name, _) = type_.named_type_information().expect("a named type");
+        let types = self.host_field_types(&variant);
+        let HostVariant {
+            constructor,
+            val_type,
+            record,
+            ..
+        } = variant;
         let js_vts: Vec<_> = types
             .iter()
-            .map(|type_| self.js_val_type(type_, direction))
+            .map(|type_| self.js_val_type(type_, Direction::ToJs))
             .collect();
-        match direction {
-            Direction::ToJs => {
-                let new = self.class_function(
-                    &module,
-                    &format!("{name}${constructor}"),
-                    &js_vts,
-                    EXTERNREF,
-                );
-                let builtin =
-                    BuiltinFunction::ToJs(value_vt, TypeKey::variant(type_, &constructor));
-                let has_fields = !types.is_empty();
-                let code = move |s: &mut Self| {
-                    let conversions: Vec<_> = types
-                        .iter()
-                        .map(|type_| s.conversion_call(type_, direction))
-                        .collect();
-                    // params
-                    let value = s.wasm_local(value_vt);
-                    let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
-                    let mut instructions = function.extend_instructions(s);
-                    if let Some(Record { type_index, fields }) = record {
-                        for (field, conversion) in fields.iter().zip(conversions) {
-                            let _ = instructions
-                                .local_get(value)
-                                .field_get(type_index, field.index)
-                                .call_optional(conversion);
-                        }
-                    }
-                    let _ = instructions.call(new);
-                    function.finish(s)
-                };
-                // The fields are read only from the values that the program
-                // constructs, see `get_function_constructor`.
-                let function = if has_fields {
-                    self.get_function_constructor(builtin, type_, index, code)
-                } else {
-                    self.get_function_builtin(builtin, code)
-                };
-                (variant_type, function)
-            }
-            Direction::FromJs => {
-                let getters: Vec<_> = js_vts
-                    .iter()
-                    .enumerate()
-                    .map(|(i, js_vt)| {
-                        self.class_function(
-                            &module,
-                            &format!("{name}${constructor}${i}"),
-                            &[EXTERNREF],
-                            *js_vt,
-                        )
-                    })
-                    .collect();
-                let conversions: Vec<_> = types
-                    .iter()
-                    .map(|type_| self.conversion_call(type_, direction))
-                    .collect();
-                let new = match custom_type {
-                    CustomType::Enum { .. } => None,
-                    CustomType::Struct { .. }
-                    | CustomType::Union { .. }
-                    | CustomType::External(_)
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array => {
-                        Some(self.variant_constructor(types.clone(), type_.clone(), index))
-                    }
-                };
-                // params
-                let value = self.wasm_local(EXTERNREF);
-                let result_vt = self.val_type(type_);
-                let mut function = Function::new(self, "_from_js", &[value], &[result_vt]);
-                let mut instructions = function.extend_instructions(self);
-                for (getter, conversion) in getters.into_iter().zip(conversions) {
+        let new = self.class_function(
+            &module,
+            &format!("{name}${constructor}"),
+            &js_vts,
+            EXTERNREF,
+        );
+        let builtin = BuiltinFunction::ToJs(val_type, TypeKey::variant(type_, &constructor));
+        let has_fields = !types.is_empty();
+        let code = move |s: &mut Self| {
+            let conversions = s.conversion_calls(&types, Direction::ToJs);
+            // params
+            let value = s.wasm_local(val_type);
+            let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
+            let mut instructions = function.extend_instructions(s);
+            if let Some(Record { type_index, fields }) = record {
+                for (field, conversion) in fields.iter().zip_eq(conversions) {
                     let _ = instructions
                         .local_get(value)
-                        .call(getter)
+                        .field_get(type_index, field.index)
                         .call_optional(conversion);
                 }
-                let _ = match new {
-                    Some(new) => instructions.call(new),
-                    None => instructions.i32_const(index as i32),
-                };
-                (variant_type, function.finish(self))
             }
+            let _ = instructions.call(new);
+            function.finish(s)
+        };
+        // The fields are read only from the values that the program
+        // constructs, see `get_function_constructor`.
+        if has_fields {
+            self.get_function_constructor(builtin, type_, index, code)
+        } else {
+            self.get_function_builtin(builtin, code)
         }
+    }
+
+    /// The function that converts an instance of the class of `variant`, the one
+    /// at `index` of the custom type `type_`, back: reads its fields with
+    /// `Type$Variant$i` and creates the value with them converted.
+    fn function_variant_from_js(
+        &mut self,
+        type_: &Arc<Type>,
+        index: usize,
+        variant: HostVariant,
+    ) -> FunctionId {
+        let (module, name, _) = type_.named_type_information().expect("a named type");
+        let types = self.host_field_types(&variant);
+        let constructor = variant.constructor;
+        let getters: Vec<_> = types
+            .iter()
+            .enumerate()
+            .map(|(i, type_)| {
+                let js_vt = self.js_val_type(type_, Direction::FromJs);
+                self.class_function(
+                    &module,
+                    &format!("{name}${constructor}${i}"),
+                    &[EXTERNREF],
+                    js_vt,
+                )
+            })
+            .collect();
+        let conversions = self.conversion_calls(&types, Direction::FromJs);
+        let new = variant
+            .record
+            .map(|_| self.variant_constructor(types, type_.clone(), index));
+        // params
+        let value = self.wasm_local(EXTERNREF);
+        let result_vt = self.val_type(type_);
+        let mut function = Function::new(self, "_from_js", &[value], &[result_vt]);
+        let mut instructions = function.extend_instructions(self);
+        for (getter, conversion) in getters.into_iter().zip_eq(conversions) {
+            let _ = instructions
+                .local_get(value)
+                .call(getter)
+                .call_optional(conversion);
+        }
+        let _ = match new {
+            Some(new) => instructions.call(new),
+            None => instructions.i32_const(index as i32),
+        };
+        function.finish(self)
     }
 
     /// The function `name` of the `.mjs` module of the custom types of the
