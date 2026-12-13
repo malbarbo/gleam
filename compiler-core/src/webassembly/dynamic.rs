@@ -570,14 +570,11 @@ impl<'a> Generator<'a> {
                         s.function_constructor_view(type_, index, constructor, record)
                     },
                 );
-                let tag = self.wasm_local(ValType::I32);
-                let _ = instructions
-                    .union_tag(&functions, value, tag)
-                    .union_tail_call(functions, tag, |variant, type_index| {
-                        let _ = variant
-                            .local_get(value)
-                            .ref_cast_non_null(HeapType::Concrete(type_index));
-                    });
+                let _ = instructions.union_tag(&functions, value).union_tail_call(
+                    functions,
+                    &[value],
+                    &[],
+                );
             }
             CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with constructors")

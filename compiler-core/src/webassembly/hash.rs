@@ -306,8 +306,6 @@ impl<'a> Generator<'a> {
         // params
         let value = self.wasm_local(union_vt);
         let h = self.wasm_local(ValType::I32);
-        // locals
-        let tag = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_hash_into_union", &[value, h], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         if let Some(null_tag) = self.union_layout(type_).null() {
@@ -330,14 +328,10 @@ impl<'a> Generator<'a> {
                 let _ = body.local_get(h).return_();
             });
         }
-        let _ = instructions
-            .union_tag(&functions, value, tag)
-            .union_tail_call(functions, tag, |variant, type_index| {
-                let _ = variant
-                    .local_get(value)
-                    .ref_cast_non_null(HeapType::Concrete(type_index))
-                    .local_get(h);
-            });
+        let _ =
+            instructions
+                .union_tag(&functions, value)
+                .union_tail_call(functions, &[value], &[h]);
         function.finish(self)
     }
 

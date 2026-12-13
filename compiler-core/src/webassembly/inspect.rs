@@ -641,8 +641,6 @@ impl<'a> Generator<'a> {
                     s.code_record_repr(&constructor.name, &labels(&constructor), record)
                 })
             });
-
-        let tag = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         if let Some(string_index) = null_text {
@@ -654,14 +652,10 @@ impl<'a> Generator<'a> {
                     .return_();
             });
         }
-        let _ = instructions
-            .union_tag(&functions, value, tag)
-            .union_tail_call(functions, tag, |variant, type_index| {
-                let _ = variant
-                    .local_get(value)
-                    .ref_cast_non_null(HeapType::Concrete(type_index))
-                    .local_get(ptr);
-            });
+        let _ =
+            instructions
+                .union_tag(&functions, value)
+                .union_tail_call(functions, &[value], &[ptr]);
         function.finish(self)
     }
 }

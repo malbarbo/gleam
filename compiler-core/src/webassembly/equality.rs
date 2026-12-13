@@ -160,8 +160,6 @@ impl<'a> Generator<'a> {
         // params
         let a = self.wasm_local(union_vt);
         let b = self.wasm_local(union_vt);
-        // locals
-        let tag = self.wasm_local(ValType::I32);
         let has_null = self.union_layout(type_).null().is_some();
         let mut function = Function::new(self, "_equal_union", &[a, b], &[BOOL_VALTYPE]);
         let mut instructions = function.extend_instructions(self);
@@ -182,7 +180,7 @@ impl<'a> Generator<'a> {
                 .return_if(false);
         }
 
-        if let UnionFunctions::Tagged { union, .. } = functions {
+        if let UnionFunctions::Tagged { union, tag, .. } = functions {
             let _ = instructions
                 .local_get(a)
                 .ref_as_non_null()
@@ -194,13 +192,7 @@ impl<'a> Generator<'a> {
                 .i32_ne()
                 .return_if(false);
         }
-        let _ = instructions.union_tail_call(functions, tag, |variant, type_index| {
-            let _ = variant
-                .local_get(a)
-                .ref_cast_non_null(HeapType::Concrete(type_index))
-                .local_get(b)
-                .ref_cast_non_null(HeapType::Concrete(type_index));
-        });
+        let _ = instructions.union_tail_call(functions, &[a, b], &[]);
         function.finish(self)
     }
 }

@@ -39,9 +39,10 @@ pub(super) enum UnionFunctions {
     /// The values that are not null are of one variant.
     Only(VariantFunction),
     /// The structs start with the tag of the variant, its index, which is also
-    /// in `union`, the struct of the union.
+    /// in `union`, the struct of the union. `tag` is a local for it.
     Tagged {
         union: TypeId,
+        tag: LocalId,
         variants: Vec<(usize, VariantFunction)>,
     },
 }
@@ -54,35 +55,37 @@ pub(super) struct VariantFunction {
 }
 
 impl Instructions<'_, '_> {
-    /// Stores the tag of the union value `value` in the local `tag`, when the
-    /// union has tags. The value is not null.
-    pub(super) fn union_tag(
-        &mut self,
-        functions: &UnionFunctions,
-        value: LocalId,
-        tag: LocalId,
-    ) -> &mut Self {
+    /// Stores the tag of the union value `value`, which is not null, in the local
+    /// of `functions`, if they have one.
+    pub(super) fn union_tag(&mut self, functions: &UnionFunctions, value: LocalId) -> &mut Self {
         match functions {
             UnionFunctions::Only(_) => self,
-            UnionFunctions::Tagged { union, .. } => self
+            UnionFunctions::Tagged { union, tag, .. } => self
                 .local_get(value)
                 .ref_as_non_null()
                 .struct_get(*union, 0)
-                .local_set(tag),
+                .local_set(*tag),
         }
     }
 
     /// Returns the result of the function of the variant whose tag is in the
-    /// local `tag`, with the arguments that `arguments` pushes. It receives the
-    /// struct of the variant, to which the value has to be cast.
+    /// local of `functions`, called with `values`, the union values cast to the
+    /// variant, and with the other arguments, `rest`.
     pub(super) fn union_tail_call(
         &mut self,
         functions: UnionFunctions,
-        tag: LocalId,
-        arguments: impl Fn(&mut Instructions<'_, '_>, TypeId),
+        values: &[LocalId],
+        rest: &[LocalId],
     ) -> &mut Self {
         let call = |instructions: &mut Instructions<'_, '_>, variant: VariantFunction| {
-            arguments(instructions, variant.type_index);
+            for value in values {
+                let _ = instructions
+                    .local_get(*value)
+                    .ref_cast_non_null(HeapType::Concrete(variant.type_index));
+            }
+            for argument in rest {
+                let _ = instructions.local_get(*argument);
+            }
             let _ = instructions.return_call(variant.function);
         };
         match functions {
@@ -90,7 +93,7 @@ impl Instructions<'_, '_> {
                 call(self, variant);
                 self
             }
-            UnionFunctions::Tagged { variants, .. } => {
+            UnionFunctions::Tagged { tag, variants, .. } => {
                 for (index, variant) in variants {
                     let _ = self
                         .local_get(tag)
@@ -322,6 +325,7 @@ impl<'a> Generator<'a> {
             UnionTag::NullOrOther { other, .. } => UnionFunctions::Only(variant(self, other)),
             UnionTag::Tagged { null } => UnionFunctions::Tagged {
                 union,
+                tag: self.wasm_local(ValType::I32),
                 variants: (0..custom_type.constructors.len())
                     .filter(|index| Some(*index) != null)
                     .map(|index| (index, variant(self, index)))
