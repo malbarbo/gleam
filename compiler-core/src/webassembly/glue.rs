@@ -10,8 +10,8 @@
 use super::*;
 
 pub(super) const CABI_REALLOC: &str = "cabi_realloc";
-pub(super) const ARENA_MARK: &str = "_arena_mark";
-pub(super) const ARENA_RELEASE: &str = "_arena_release";
+pub(super) const ARENA_MARK: &str = "arena_mark";
+pub(super) const ARENA_RELEASE: &str = "arena_release";
 pub(super) const CONFIG: &str = "_config";
 
 /// How a Gleam type crosses the boundary.

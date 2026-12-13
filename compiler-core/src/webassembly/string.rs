@@ -65,7 +65,7 @@ impl StringType {
 /// view retains at most 4 times its size, while consuming a string from the
 /// start stays linear (the copies form a geometric series).
 ///
-/// A string made by `_string_concat` also has the `Cell` of its bytes, with
+/// A string made by `string_concat` also has the `Cell` of its bytes, with
 /// the end of the bytes written so far, as a bit array (see
 /// `runtime/bit_array.gleam`): a string that ends there is extended by
 /// writing after it, in the same bytes, which makes `acc <> s` in a loop
@@ -495,7 +495,7 @@ impl Instructions<'_, '_> {
     }
 }
 
-/// The cons of `List(String)`, which `_string_join` walks.
+/// The cons of `List(String)`, which `string_join` walks.
 #[derive(Clone, Copy)]
 pub(super) struct StringListCons {
     pub(super) list_vt: ValType,
@@ -842,7 +842,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_codeunit_slice(s, start, length)`: the caller guarantees that
+    /// `string_codeunit_slice(s, start, length)`: the caller guarantees that
     /// the slice is in `s` and starts and ends at boundaries of code points;
     /// otherwise the result is not specified. A view over `s` unless the slice
     /// is small.
@@ -1025,9 +1025,9 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_find(haystack, needle, from)`: the index of the first match
+    /// `string_find(haystack, needle, from)`: the index of the first match
     /// of `needle` in `haystack` from `from`, or -1, in the code units of
-    /// `_string_codeunit_slice`. A match of valid UTF-8 or UTF-16 starts at
+    /// `string_codeunit_slice`. A match of valid UTF-8 or UTF-16 starts at
     /// the start of a code point, so comparing code units is enough. The
     /// caller guarantees that `from` is in the bounds.
     pub(super) fn code_string_find(&mut self) -> FunctionId {
@@ -1285,7 +1285,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_join(strings, separator)`: one pass to size the result and
+    /// `string_join(strings, separator)`: one pass to size the result and
     /// another to copy, so the cost is linear in the total size instead of quadratic as with repeated `<>`.
     pub(super) fn code_string_join(&mut self) -> FunctionId {
         if let StringType::Js(js) = self.string {

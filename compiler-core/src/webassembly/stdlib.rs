@@ -86,7 +86,7 @@ impl Instructions<'_, '_> {
             | B::StringCodepointStart
             | B::StringCodepointSize
             | B::StringFind
-            | B::StringBits
+            | B::StringToBits
             | B::BytesGet
             | B::BytesSet
             | B::BitsCopy

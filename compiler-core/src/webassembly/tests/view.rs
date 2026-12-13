@@ -83,7 +83,7 @@ fn view_of_the_values_with_variants() {
 import dynamic.{cast}
 import view.{show}
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn codepoint(n: Int) -> UtfCodepoint
 
 pub fn main() {
@@ -266,7 +266,7 @@ import view.{show}
 
 type I32
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn i32(n: Int) -> I32
 
 pub fn main() {

@@ -627,8 +627,8 @@ impl Generator<'_> {
         id
     }
 
-    /// `_string_bits(s)`: the bit array of the UTF-8 bytes of `s`.
-    pub(super) fn code_string_bits(&mut self) -> FunctionId {
+    /// `string_to_bits(s)`: the bit array of the UTF-8 bytes of `s`.
+    pub(super) fn code_string_to_bits(&mut self) -> FunctionId {
         let s = self.wasm_local(self.string.val_type());
         let bytes = self.wasm_local(self.bytes.val_type());
         let off = self.wasm_local(ValType::I32);
@@ -637,7 +637,7 @@ impl Generator<'_> {
         let at = self.wasm_local(ValType::I32);
         let from_bytes = self.bit_array_from_bytes_id();
         let result = self.val_type(&type_::bit_array());
-        let mut function = Function::new(self, "_string_bits", &[s], &[result]);
+        let mut function = Function::new(self, "_string_to_bits", &[s], &[result]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions
             .string_utf8_view(s, bytes, off, len)
@@ -665,7 +665,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bytes_write_string(words, at, s)`: writes the UTF-8 bytes of `s` to
+    /// `bytes_write_string(words, at, s)`: writes the UTF-8 bytes of `s` to
     /// `words` from the byte `at`.
     pub(super) fn code_bytes_write_string(&mut self) -> FunctionId {
         // params
@@ -697,7 +697,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bytes_to_string(words, start, size)`: the string of the `size`
+    /// `bytes_to_string(words, start, size)`: the string of the `size`
     /// bytes of `words` from `start`, which are UTF-8.
     pub(super) fn code_bytes_to_string(&mut self) -> FunctionId {
         // params
@@ -747,7 +747,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bytes_is_utf8(words, start, size)`: whether the `size` bytes of
+    /// `bytes_is_utf8(words, start, size)`: whether the `size` bytes of
     /// `words` from `start` are UTF-8, without overlong encodings,
     /// surrogates or code points after U+10FFFF. The bytes are taken from a
     /// word read once, and the 8 bytes of a word at once when they are ASCII
@@ -892,7 +892,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bytes_get(words, i)`: the byte `i` of `words`, to call it as a
+    /// `bytes_get(words, i)`: the byte `i` of `words`, to call it as a
     /// value: a call is emitted in place (see `expression_call`).
     pub(super) fn code_bytes_get(&mut self) -> FunctionId {
         let words = self.wasm_local(self.words.val_type());
@@ -911,7 +911,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bytes_set(words, i, byte)`: sets the byte `i` of `words`.
+    /// `bytes_set(words, i, byte)`: sets the byte `i` of `words`.
     pub(super) fn code_bytes_set(&mut self) -> FunctionId {
         // params
         let words = self.wasm_local(self.words.val_type());
@@ -945,7 +945,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_bits_copy(dst, at, src, from, count)`: writes the `count` bits of
+    /// `bits_copy(dst, at, src, from, count)`: writes the `count` bits of
     /// `src` from the bit `from` to `dst` at the bit `at`, whose bits are
     /// zero. The first and the last words of `dst` get the bits of the words
     /// of `src` they overlap, which are zero out of `src`, and the words

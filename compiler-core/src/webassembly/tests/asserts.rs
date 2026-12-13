@@ -26,9 +26,9 @@ const CHECK: &str = r#"
 import dynamic.{type Dynamic}
 import failure.{Failure}
 
-@external(webassembly, "builtins", "_global_get")
+@external(webassembly, "builtins", "global_get")
 fn global_get() -> Dynamic
-@external(webassembly, "builtins", "_global_set")
+@external(webassembly, "builtins", "global_set")
 fn global_set(value: Dynamic) -> Nil
 @external(webassembly, "builtins", "dynamic_array")
 fn array(values: List(Dynamic)) -> Dynamic

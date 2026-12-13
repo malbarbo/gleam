@@ -10,6 +10,12 @@ the Rust runtime in this crate and the `@external(webassembly, ...)` annotations
 the standard library. The design rationale lives in the stdlib proposal
 (`WASM_PRIMITIVES_RUST.md`); this file only fixes names, types and memory layout.
 
+A function that the standard library can declare has no `_` at the start of its
+name; one that only the generated code calls has it. The name is the type that
+the function works on and the operation (`string_find`), or `origin_to_destination`
+for a conversion. A test of the compiler compares the first column of the
+tables of functions below with the table of `externals.rs`.
+
 Every external function and type lives in the `"builtins"` module. The table in
 `compiler-core/src/webassembly/externals.rs` says who implements each function:
 
@@ -48,16 +54,16 @@ Rust owns a bump arena in linear memory, which is also its global allocator.
 | Export | Signature | Meaning |
 |---|---|---|
 | `cabi_realloc` | `(old_ptr: i32, old_size: i32, align: i32, new_size: i32) -> i32` | allocate in the arena (grows memory as needed, traps when it cannot) |
-| `_arena_mark` | `() -> i32` | current top of the arena |
-| `_arena_release` | `(mark: i32)` | reset the top to `mark` |
+| `arena_mark` | `() -> i32` | current top of the arena |
+| `arena_release` | `(mark: i32)` | reset the top to `mark` |
 
-Every glue call does: `mark = _arena_mark()`, lower the arguments (allocating
+Every glue call does: `mark = arena_mark()`, lower the arguments (allocating
 with `cabi_realloc`), allocate the return area, call, lift the result, then
-`_arena_release(mark)`. Calls may nest (a repr calls Gleam code that calls Rust),
+`arena_release(mark)`. Calls may nest (a repr calls Gleam code that calls Rust),
 so the arena is never reset to zero.
 
-A text whose size is not known before it is written, as the one of `_inspect`
-and of `echo`, is written from `_arena_mark()` on, and so are the bytes that
+A text whose size is not known before it is written, as the one of `inspect`
+and of `echo`, is written from `arena_mark()` on, and so are the bytes that
 cross to a JavaScript host. They are not allocated: the code that writes grows
 the memory, and reserves what it wrote before it calls anything that allocates
 in the arena.
@@ -124,6 +130,8 @@ formatting would bring `core::fmt` into the module.
 | `float_power` | `fn(Float, Float) -> Float` | `libm::pow` |
 | `float_logarithm` | `fn(Float) -> Float` | `libm::log` |
 | `float_exponential` | `fn(Float) -> Float` | `libm::exp` |
+| `float_sin` / `float_cos` | `fn(Float) -> Float` | `libm::sin`, `libm::cos` |
+| `float_atan2` / `float_hypot` | `fn(Float, Float) -> Float` | `libm::atan2`, `libm::hypot` |
 | `float_random` | `fn() -> Float` | xoshiro256++ seeded once from WASI `random_get`; `[0, 1)` with 53 random bits |
 
 **string** (all indices and lengths in graphemes unless said otherwise)
@@ -147,7 +155,7 @@ Not callable from Gleam; the compiler calls them from generated code.
 
 | Export | Signature | Meaning |
 |---|---|---|
-| `_utf_codepoint_repr` | `(codepoint: i32, ptr: i32) -> i32` | writes `//utfcodepoint(c)` at `ptr`, as on JavaScript, returns the length (used by `_inspect`) |
+| `_utf_codepoint_repr` | `(codepoint: i32, ptr: i32) -> i32` | writes `//utfcodepoint(c)` at `ptr`, as on JavaScript, returns the length (used by `inspect`) |
 
 ### Memory of `gleam/wasm/memory`
 
@@ -156,10 +164,10 @@ before it calls these.
 
 | Export | Signature | Meaning |
 |---|---|---|
-| `_arena_base` | `() -> u32` | the start of the arena, `__heap_base` aligned to 8 |
-| `_arena_alloc` | `(size: u32) -> u32` | `size` bytes aligned to 8 in the arena, or `0` when the memory does not grow |
+| `arena_base` | `() -> u32` | the start of the arena, `__heap_base` aligned to 8 |
+| `arena_alloc` | `(size: u32) -> u32` | `size` bytes aligned to 8 in the arena, or `0` when the memory does not grow |
 
-`_arena_mark` and `_arena_release` are for it too. A function without a result
+`arena_mark` and `arena_release` are for it too. A function without a result
 is `Nil` in Gleam. The loads and the stores are instructions, see "Compiler
 builtins".
 
@@ -191,40 +199,50 @@ Generated wasm. `Int` and `Float` follow the configured width.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_int_bitwise_and` / `_or` / `_exclusive_or` | `fn(Int, Int) -> Int` | one instruction |
-| `_int_bitwise_shift_left` | `fn(Int, Int) -> Int` | shift ≥ width gives 0; negative shift is a right shift |
-| `_int_bitwise_shift_right` | `fn(Int, Int) -> Int` | arithmetic; shift ≥ width gives 0 or -1; negative shift is a left shift |
-| `_int_to_float` | `fn(Int) -> Float` | `convert_s` |
+| `int_bitwise_and` / `int_bitwise_or` / `int_bitwise_exclusive_or` | `fn(Int, Int) -> Int` | one instruction |
+| `int_bitwise_shift_left` | `fn(Int, Int) -> Int` | shift ≥ width gives 0; negative shift is a right shift |
+| `int_bitwise_shift_right` | `fn(Int, Int) -> Int` | arithmetic; shift ≥ width gives 0 or -1; negative shift is a left shift |
+| `int_to_float` | `fn(Int) -> Float` | `convert_s` |
 
 **I32 and I64**
 
 The operations of the wasm numbers, which wrap at their width with any
-`Int` and with `int_overflow = "fail"`. `iN` is `i32` or `i64`, and `IN` its
-type.
+`Int` and with `int_overflow = "fail"`. In the types, `N` is `I32` or `I64`.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_iN_add` / `_sub` / `_mul` | `fn(IN, IN) -> IN` | one instruction, modulo 2^N |
-| `_iN_and` / `_or` / `_xor` | `fn(IN, IN) -> IN` | one instruction |
-| `_iN_shift_left` | `fn(IN, Int) -> IN` | `shl`; the amount is modulo N |
-| `_iN_shift_right` | `fn(IN, Int) -> IN` | `shr_s`; the amount is modulo N |
-| `_iN_shift_right_unsigned` | `fn(IN, Int) -> IN` | `shr_u`; the amount is modulo N |
+| `i32_add` / `i32_sub` / `i32_mul` / `i64_add` / `i64_sub` / `i64_mul` | `fn(N, N) -> N` | one instruction, modulo 2^32 or 2^64 |
+| `i32_and` / `i32_or` / `i32_xor` / `i64_and` / `i64_or` / `i64_xor` | `fn(N, N) -> N` | one instruction |
+| `i32_shift_left` / `i64_shift_left` | `fn(N, Int) -> N` | `shl`; the amount is modulo the width |
+| `i32_shift_right` / `i64_shift_right` | `fn(N, Int) -> N` | `shr_s`; the amount is modulo the width |
+| `i32_shift_right_unsigned` / `i64_shift_right_unsigned` | `fn(N, Int) -> N` | `shr_u`; the amount is modulo the width |
+
+**Conversions of numbers**
+
+| Name | Gleam type | Semantics |
+|---|---|---|
+| `i32_to_int` / `i64_to_int` | `fn(I32) -> Int` / `fn(I64) -> Int` | sign-extended or wrapped to the width of `Int` |
+| `int_to_i32` / `int_to_i64` | `fn(Int) -> I32` / `fn(Int) -> I64` | wrapped or sign-extended |
+| `f32_to_float` / `f64_to_float` | `fn(F32) -> Float` / `fn(F64) -> Float` | to the nearest `Float` |
+| `float_to_f32` / `float_to_f64` | `fn(Float) -> F32` / `fn(Float) -> F64` | to the nearest number |
 
 **Memory** (the caller checks that the bytes are in the arena)
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_memory_load_u32` / `_memory_load_i64` | `fn(I32) -> I32` / `-> I64` | one instruction, at any address |
-| `_memory_store_u32` / `_memory_store_i64` | `fn(I32, I32) -> Nil` / `fn(I32, I64) -> Nil` | one instruction, at any address |
+| `memory_load_u32` / `memory_load_i64` | `fn(I32) -> I32` / `-> I64` | one instruction, at any address |
+| `memory_store_u32` / `memory_store_i64` | `fn(I32, I32) -> Nil` / `fn(I32, I64) -> Nil` | one instruction, at any address |
+| `string_to_memory` | `fn(String, I32) -> I32` | `(string, address)`: writes the UTF-8 bytes at any address, growing the memory, and returns their number |
+| `memory_to_string` | `fn(I32, I32) -> String` | `(address, size)`: the string of the bytes, which are UTF-8 |
 
 **Float**
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_float_floor` / `_float_ceiling` | `fn(Float) -> Float` | native |
-| `_float_truncate` | `fn(Float) -> Int` | `trunc_sat_s` |
-| `_float_round` | `fn(Float) -> Int` | half away from zero: `t = trunc(|x|); r = t + (|x| - t >= 0.5)`, sign restored, then `trunc_sat_s` |
-| `_float_square_root` | `fn(Float) -> Float` | native |
+| `float_floor` / `float_ceiling` | `fn(Float) -> Float` | native |
+| `float_truncate` | `fn(Float) -> Int` | `trunc_sat_s` |
+| `float_round` | `fn(Float) -> Int` | half away from zero: `t = trunc(|x|); r = t + (|x| - t >= 0.5)`, sign restored, then `trunc_sat_s` |
+| `float_square_root` | `fn(Float) -> Float` | native |
 
 **String** (bytes; `String` is a view `{ bytes, off, len }`, so slices are `O(1)`)
 
@@ -233,22 +251,23 @@ comes from, is copied; a bigger one shares the array.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_string_byte_size` | `fn(String) -> Int` | |
-| `_string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds at boundaries of code points |
-| `_string_codeunit_size` | `fn(String) -> Int` | in code units |
+| `string_byte_size` | `fn(String) -> Int` | |
+| `string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds at boundaries of code points |
+| `string_codeunit_size` | `fn(String) -> Int` | in code units |
 | `string_codeunit_at` | `fn(String, Int) -> Int` | the code unit at an index, or -1 out of range |
 | `string_codepoint_at` | `fn(String, Int) -> Int` | the code point that starts at an index in code units, or -1 out of range; U+FFFD for a lone surrogate and for a byte in the middle of a code point |
 | `string_codepoint_start` | `fn(String, Int) -> Int` | the index of the code point that ends at an index, both in code units, or -1 when there is none |
 | `string_codepoint_size` | `fn(Int) -> Int` | the number of code units of a code point, 0 for a negative number |
-| `_string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
-| `_string_starts_with` / `_string_ends_with` | `fn(String, String) -> Bool` | |
-| `_string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "JSString"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
-| `_string_join` | `fn(List(String), String) -> String` | one allocation; with `""` it concatenates |
-| `_utf_codepoint_to_int` | `fn(UtfCodepoint) -> Int` | identity |
-| `_unsafe_int_to_utf_codepoint` | `fn(Int) -> UtfCodepoint` | identity |
-| `_inspect` | `fn(a) -> String` | existing |
-| `_hash` | `fn(a) -> Int` | structural hash generated for each type, consistent with `==`: string views hash like copies, `-0.0` like `0.0`, functions all hash the same |
-| `_dynamic_cast` | `fn(a) -> Dynamic` | generated for each type: ints, floats, strings, booleans, `Nil`, codepoints, lists, tuples and arrays (as arrays) and dicts go to their variant of `Dynamic`, with their items cast too; a `StringTree` is a string, as on JavaScript; a codepoint is an int for `decode`, `==` and `hash`, as on Erlang; any other value is boxed in `DOther` with a table of functions generated for its type |
+| `string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
+| `string_starts_with` / `string_ends_with` | `fn(String, String) -> Bool` | |
+| `string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "JSString"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
+| `string_concat` | `fn(String, String) -> String` | `<>` |
+| `string_join` | `fn(List(String), String) -> String` | one allocation; with `""` it concatenates |
+| `utf_codepoint_to_int` | `fn(UtfCodepoint) -> Int` | identity |
+| `unsafe_int_to_utf_codepoint` | `fn(Int) -> UtfCodepoint` | identity |
+| `inspect` | `fn(a) -> String` | existing |
+| `hash` | `fn(a) -> Int` | structural hash generated for each type, consistent with `==`: string views hash like copies, `-0.0` like `0.0`, functions all hash the same |
+| `dynamic_cast` | `fn(a) -> Dynamic` | generated for each type: ints, floats, strings, booleans, `Nil`, codepoints, lists, tuples and arrays (as arrays) and dicts go to their variant of `Dynamic`, with their items cast too; a `StringTree` is a string, as on JavaScript; a codepoint is an int for `decode`, `==` and `hash`, as on Erlang; any other value is boxed in `DOther` with a table of functions generated for its type |
 
 **Array** (`@external(webassembly, "builtins", "Array") type Array(a)`, a wasm
 GC array of the representation of `a`)
@@ -261,12 +280,12 @@ arrays of `Dynamic`.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_array_size` | `fn(Array(a)) -> Int` | `array.len` |
-| `_array_get` | `fn(Array(a), Int) -> Result(a, Nil)` | `array.get`; an error when the index is out of range |
-| `_array_set` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element replaced |
-| `_array_insert` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element inserted at the index, which may be the size |
-| `_array_remove` | `fn(Array(a), Int) -> Array(a)` | a copy without the element |
-| `_array_from_list` | `fn(List(a)) -> Array(a)` | |
+| `array_size` | `fn(Array(a)) -> Int` | `array.len` |
+| `array_get` | `fn(Array(a), Int) -> Result(a, Nil)` | `array.get`; an error when the index is out of range |
+| `array_set` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element replaced |
+| `array_insert` | `fn(Array(a), Int, a) -> Array(a)` | a copy with the element inserted at the index, which may be the size |
+| `array_remove` | `fn(Array(a), Int) -> Array(a)` | a copy without the element |
+| `array_from_list` | `fn(List(a)) -> Array(a)` | |
 
 **Words** (`@external(webassembly, "builtins", "Words") type Words`, the bytes
 of bit arrays, 8 in each `i64` of an `(array (mut i64))` from the most
@@ -279,38 +298,38 @@ emitted in place of their calls or generated by the compiler.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_bytes_new` | `fn(Int) -> Words` | `size` zero bytes, rounded up to a word |
-| `_bytes_size` | `fn(Words) -> Int` | the number of bytes, 8 per word |
-| `_bytes_get` | `fn(Words, Int) -> Int` | the byte at the index, traps out of range |
-| `_bytes_set` | `fn(Words, Int, Int) -> Nil` | sets the byte at the index to the low 8 bits |
-| `_bytes_is_utf8` | `fn(Words, Int, Int) -> Bool` | `(start, size)`: whether the bytes are UTF-8, without overlong encodings, surrogates or code points after U+10FFFF |
-| `_bits_copy` | `fn(Words, Int, Words, Int, Int) -> Nil` | `(dst, at, src, from, count)`: `count` bits of `src` from the bit `from` to `dst` from the bit `at`, whose bits from `at` on are zero |
-| `_bytes_write_string` | `fn(Words, Int, String) -> Nil` | writes the UTF-8 bytes of the string from the byte `at` |
-| `_string_bits` | `fn(String) -> Bits` | the bit array of the UTF-8 bytes of the string |
-| `_bytes_to_string` | `fn(Words, Int, Int) -> String` | `(start, size)`: the string of the bytes, which are UTF-8 |
-| `_bytes_to_memory` | `fn(Words, Int, Int, I32) -> Nil` | `(start, size, address)`: writes the bytes at `address` of the linear memory |
-| `_bytes_from_memory` | `fn(I32, Int) -> Words` | `(address, size)`: the `size` bytes at `address` of the linear memory |
-| `_float64_byte` | `fn(Float, Int) -> Int` | the byte of the bits of the float as `f64` from the bit `shift` |
-| `_float32_byte` | `fn(Float, Int) -> Int` | the byte of the bits of the float as `f32` from the bit `shift` |
-| `_float64_from_bits` | `fn(Int, Int) -> Float` | the `f64` of the high and the low 32 bits |
-| `_float32_from_bits` | `fn(Int) -> Float` | the `f32` of the 32 bits |
+| `bytes_new` | `fn(Int) -> Words` | `size` zero bytes, rounded up to a word |
+| `bytes_size` | `fn(Words) -> Int` | the number of bytes, 8 per word |
+| `bytes_get` | `fn(Words, Int) -> Int` | the byte at the index, traps out of range |
+| `bytes_set` | `fn(Words, Int, Int) -> Nil` | sets the byte at the index to the low 8 bits |
+| `bytes_is_utf8` | `fn(Words, Int, Int) -> Bool` | `(start, size)`: whether the bytes are UTF-8, without overlong encodings, surrogates or code points after U+10FFFF |
+| `bits_copy` | `fn(Words, Int, Words, Int, Int) -> Nil` | `(dst, at, src, from, count)`: `count` bits of `src` from the bit `from` to `dst` from the bit `at`, whose bits from `at` on are zero |
+| `bytes_write_string` | `fn(Words, Int, String) -> Nil` | writes the UTF-8 bytes of the string from the byte `at` |
+| `string_to_bits` | `fn(String) -> Bits` | the bit array of the UTF-8 bytes of the string |
+| `bytes_to_string` | `fn(Words, Int, Int) -> String` | `(start, size)`: the string of the bytes, which are UTF-8 |
+| `bytes_to_memory` | `fn(Words, Int, Int, I32) -> Nil` | `(start, size, address)`: writes the bytes at `address` of the linear memory |
+| `bytes_from_memory` | `fn(I32, Int) -> Words` | `(address, size)`: the `size` bytes at `address` of the linear memory |
+| `float64_byte` | `fn(Float, Int) -> Int` | the byte of the bits of the float as `f64` from the bit `shift` |
+| `float32_byte` | `fn(Float, Int) -> Int` | the byte of the bits of the float as `f32` from the bit `shift` |
+| `float64_from_bits` | `fn(Int, Int) -> Float` | the `f64` of the high and the low 32 bits |
+| `float32_from_bits` | `fn(Int) -> Float` | the `f32` of the 32 bits |
 
 **Cell** (`@external(webassembly, "builtins", "Cell") type Cell`, an `Int`
 that can be changed, `(struct (field (mut i64)))`, only for the runtime)
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_cell_new` | `fn(Int) -> Cell` | `struct.new` |
-| `_cell_get` | `fn(Cell) -> Int` | `struct.get` |
-| `_cell_set` | `fn(Cell, Int) -> Nil` | `struct.set` |
+| `cell_new` | `fn(Int) -> Cell` | `struct.new` |
+| `cell_get` | `fn(Cell) -> Int` | `struct.get` |
+| `cell_set` | `fn(Cell, Int) -> Nil` | `struct.set` |
 
 **Global** (one mutable global of the program, a nullable `Dynamic`, where
 `gleam/wasm/global` keeps its state)
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `_global_get` | `fn() -> Dynamic` | the value of the global, or `Nil` before the first `_global_set` |
-| `_global_set` | `fn(Dynamic) -> Nil` | sets the global |
+| `global_get` | `fn() -> Dynamic` | the value of the global, or `Nil` before the first `global_set` |
+| `global_set` | `fn(Dynamic) -> Nil` | sets the global |
 
 ## Runtime in Gleam
 
@@ -324,22 +343,43 @@ function once the external types are replaced by their representation.
 
 | Type | Module | Representation |
 |---|---|---|
-| `Dict(k, v)` | `builtins/dict` | a CHAMP (hash trie) with `Array` nodes, with the hash of `_hash` |
+| `Dict(k, v)` | `builtins/dict` | a CHAMP (hash trie) with `Array` nodes, with the hash of `hash` |
 | `StringTree` | `builtins/string_tree` | a rope that stores the size of each node |
 | `BitArray` (of the prelude) | `builtins/bit_array` | `Bits(bytes, start, end, written)`: the bits of a `Words` from `start` to `end` (not included), shared by slices and with the strings they come from, and a `Cell` with the end of the bits written to the bytes, shared by the bit arrays of the same bytes; `<<bits:bits, ...>>` writes after `bits` in the same bytes when `bits` ends there and they have room; literals are computed when compiling and created by the start function |
+| `Failure`, `Asserted` | `builtins/failure` | a record and a union, opaque to the standard library |
 | `Dynamic` | `builtins/dynamic` | a closed sum: `DInt`, `DFloat`, `DString`, `DBool`, `DNil`, `DBitArray`, `DUtfCodepoint`, `DList`, `DArray` (an `Array(Dynamic)`), `DDict` and `DOther(AnyRef, VTable)` |
 
 Their functions are named after the type: `dict_*`, `string_tree_*`,
-`bit_array_*` and `dynamic_*` (see the modules). The equality, the hash and
+`bit_array_*`, `dynamic_*` and `failure_*`. The equality, the hash and
 the text of `string.inspect` of these types are not structural: they call
 hooks of the runtime (`dict_equal`, `dict_hash`, `dict_inspect`, and the same
 for `string_tree`, `bit_array` and `dynamic`), also when they are nested in
 other values.
 
-**Dynamic**
+The functions that the standard library can declare are the ones below, whose
+types are in the modules.
+
+| Name | Semantics |
+|---|---|
+| `dict_new` / `dict_size` / `dict_get` / `dict_insert` / `dict_delete` | |
+| `dict_fold` / `dict_map_values` / `dict_filter` | in the order of the trie; the last two keep the stored hashes |
+| `dict_combine` | the union, which joins the values of a key that is in both |
+| `dict_identity` | its argument, for the transient dicts of the standard library, which are the same type |
+| `string_tree_from_string` / `string_tree_to_string` / `string_tree_concat` / `string_tree_byte_size` | |
+| `bit_array_bit_size` / `bit_array_concat` / `bit_array_slice` / `bit_array_compare` / `bit_array_to_string` / `bit_array_is_utf8` | |
+| `bit_array_byte_at` | the byte at an index, or -1 when the bit array does not have its 8 bits |
+| `memory_read_bits` / `memory_write_bits` | see "Memory of `gleam/wasm/memory`" |
+| `dynamic_array` | a `Dynamic` tuple of a list |
+| `dynamic_index` | `index` of Erlang, with `Result(_, Nil)` for `Option`; constant time for arrays and dicts |
+| `dynamic_decode_dict` | the dict, also of a plain object of the JavaScript host |
+| `dynamic_inspect` | the text of the value, without the function `inspect` of the configuration |
+| `dynamic_view` | opens one level of the value and calls the function for its kind: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list is given whole; a dict gives its first entry in the order of the hashes and the dict of the others |
+| `failure_view` | opens a `Failure`: calls the function for its cause, and then the last one with the result, the file, the module, the function, the line and the message |
+| `asserted_view` | opens an operand of an `assert`: its value and whether it is a literal, or that it was not evaluated |
+
+**Failures** (`panic.rs` and `runtime/failure.gleam`)
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `dynamic_decode_dict` | `fn(Dynamic) -> Result(Dict(Dynamic, Dynamic), Nil)` | |
-| `dynamic_index` | `fn(Dynamic, Dynamic) -> Result(Result(Dynamic, Nil), String)` | Erlang `index` semantics, with `Result(_, Nil)` for `Option`; constant time for arrays |
-| `dynamic_view` | `fn(Dynamic, fn(Int) -> v, ..., fn(String, String) -> v) -> v` | opens one level of the value and calls the function for its kind, see `runtime/dynamic.gleam`: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list is given whole; a dict gives its first entry in the order of the hashes and the dict of the others |
+| `failure_catch` | `fn(fn() -> a) -> Result(a, Failure)` | calls the function, whose failures are exceptions only with `failure = "exception"`; without it the program does not compile |
+| `stack_overflow_try` | `fn(fn() -> a) -> Result(a, Nil)` | calls the function through the import `env.wasm_try` of the host, which catches the trap of a stack overflow |

@@ -578,10 +578,10 @@ fn external_type_i64() {
         r#"
 type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn from_i64(value: I64) -> Int
 
 pub fn main() {
@@ -617,10 +617,10 @@ pub fn main() {
             r#"
 pub type I64
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 pub fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 pub fn from_i64(value: I64) -> Int
 "#,
         )],
@@ -638,10 +638,10 @@ fn external_type_f32() {
         r#"
 type F32 {}
 
-@external(webassembly, "builtins", "_float_to_f32")
+@external(webassembly, "builtins", "float_to_f32")
 fn to_f32(value: Float) -> F32
 
-@external(webassembly, "builtins", "_f32_to_float")
+@external(webassembly, "builtins", "f32_to_float")
 fn from_f32(value: F32) -> Float
 
 pub fn main() {
@@ -661,10 +661,10 @@ fn external_type_f64() {
         r#"
 type F64 {}
 
-@external(webassembly, "builtins", "_float_to_f64")
+@external(webassembly, "builtins", "float_to_f64")
 fn to_f64(value: Float) -> F64
 
-@external(webassembly, "builtins", "_f64_to_float")
+@external(webassembly, "builtins", "f64_to_float")
 fn from_f64(value: F64) -> Float
 
 pub fn main() {

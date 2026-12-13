@@ -182,13 +182,13 @@ import thepackage/helpers
 
 type I32 {}
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn i32(value: Int) -> I32
 
-@external(webassembly, "builtins", "_i32_to_int")
+@external(webassembly, "builtins", "i32_to_int")
 fn int(value: I32) -> Int
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 type Box {

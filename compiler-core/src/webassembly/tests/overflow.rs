@@ -172,10 +172,10 @@ pub fn main() {
 }
 
 const FLOAT_TO_INT: &str = r#"
-@external(webassembly, "builtins", "_float_truncate")
+@external(webassembly, "builtins", "float_truncate")
 fn truncate(x: Float) -> Int
 
-@external(webassembly, "builtins", "_float_round")
+@external(webassembly, "builtins", "float_round")
 fn round(x: Float) -> Int
 
 fn apply(f: fn(Float) -> Int, x: Float) -> Int {

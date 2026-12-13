@@ -10,54 +10,54 @@ use crate::config::{WasmFloat, WasmInt, WasmIntOverflow, WebAssemblyConfig};
 const I32: &str = r#"
 type I32
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn i32(n: Int) -> I32
-@external(webassembly, "builtins", "_i32_to_int")
+@external(webassembly, "builtins", "i32_to_int")
 fn int(n: I32) -> Int
-@external(webassembly, "builtins", "_i32_add")
+@external(webassembly, "builtins", "i32_add")
 fn add(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_sub")
+@external(webassembly, "builtins", "i32_sub")
 fn sub(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_mul")
+@external(webassembly, "builtins", "i32_mul")
 fn mul(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_and")
+@external(webassembly, "builtins", "i32_and")
 fn and(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_or")
+@external(webassembly, "builtins", "i32_or")
 fn or(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_xor")
+@external(webassembly, "builtins", "i32_xor")
 fn xor(a: I32, b: I32) -> I32
-@external(webassembly, "builtins", "_i32_shift_left")
+@external(webassembly, "builtins", "i32_shift_left")
 fn shift_left(a: I32, bits: Int) -> I32
-@external(webassembly, "builtins", "_i32_shift_right")
+@external(webassembly, "builtins", "i32_shift_right")
 fn shift_right(a: I32, bits: Int) -> I32
-@external(webassembly, "builtins", "_i32_shift_right_unsigned")
+@external(webassembly, "builtins", "i32_shift_right_unsigned")
 fn shift_right_unsigned(a: I32, bits: Int) -> I32
 "#;
 
 const I64: &str = r#"
 type I64
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn i64(n: Int) -> I64
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn int(n: I64) -> Int
-@external(webassembly, "builtins", "_i64_add")
+@external(webassembly, "builtins", "i64_add")
 fn add(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_sub")
+@external(webassembly, "builtins", "i64_sub")
 fn sub(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_mul")
+@external(webassembly, "builtins", "i64_mul")
 fn mul(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_and")
+@external(webassembly, "builtins", "i64_and")
 fn and(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_or")
+@external(webassembly, "builtins", "i64_or")
 fn or(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_xor")
+@external(webassembly, "builtins", "i64_xor")
 fn xor(a: I64, b: I64) -> I64
-@external(webassembly, "builtins", "_i64_shift_left")
+@external(webassembly, "builtins", "i64_shift_left")
 fn shift_left(a: I64, bits: Int) -> I64
-@external(webassembly, "builtins", "_i64_shift_right")
+@external(webassembly, "builtins", "i64_shift_right")
 fn shift_right(a: I64, bits: Int) -> I64
-@external(webassembly, "builtins", "_i64_shift_right_unsigned")
+@external(webassembly, "builtins", "i64_shift_right_unsigned")
 fn shift_right_unsigned(a: I64, bits: Int) -> I64
 "#;
 

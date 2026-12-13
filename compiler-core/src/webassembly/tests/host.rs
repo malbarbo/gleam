@@ -365,7 +365,7 @@ pub fn main() {
     let assert 0 = undefined_int()
 }
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn utf_codepoint(a: Int) -> UtfCodepoint
 "#,
         r#"
@@ -578,13 +578,13 @@ pub fn main() {
                 super::TEST_PACKAGE,
                 "builtins",
                 r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 pub fn inspect(a: a) -> String
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 pub fn hash(a: a) -> Int
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 pub fn cast(a: a) -> Dynamic
 "#,
             ),
@@ -781,7 +781,7 @@ fn host_dynamic_values() {
         super::TEST_PACKAGE,
         r#"
 import dynamic.{type Dynamic}
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
 @external(webassembly, "./ffi.mjs", "object")
 fn object(a: Int) -> Dynamic
@@ -818,7 +818,7 @@ fn host_values_inspected_as_on_javascript() {
         r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
 @external(webassembly, "./ffi.mjs", "object")
 fn object() -> Dynamic
@@ -858,7 +858,7 @@ pub type Dict(k, v)
 fn dict_new() -> Dict(k, v)
 @external(webassembly, "builtins", "dict_insert")
 fn dict_insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 fn cast(a: a) -> Dynamic
 @external(webassembly, "builtins", "dynamic_index")
 fn index(data: Dynamic, key: Dynamic) -> Result(Result(Dynamic, Nil), String)
@@ -1038,9 +1038,9 @@ fn dynamic_codepoint_to_host() {
         r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 fn cast(a: a) -> Dynamic
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn codepoint(n: Int) -> UtfCodepoint
 @external(webassembly, "./ffi.mjs", "is_a")
 fn is_a(a: Dynamic) -> Bool
@@ -1095,7 +1095,7 @@ fn host_values_as_dynamic() {
         r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 fn cast(a: a) -> Dynamic
 @external(webassembly, "./ffi.mjs", "identity")
 fn from(a: a) -> Dynamic
@@ -1167,7 +1167,7 @@ pub fn main() {
                 r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 pub fn cast(a: a) -> Dynamic
 "#,
             ),
@@ -1497,7 +1497,7 @@ fn cast_values_back() {
         r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 fn cast(a: a) -> Dynamic
 @external(webassembly, "./ffi.mjs", "identity")
 fn to_box(a: Dynamic) -> Box

@@ -147,12 +147,7 @@ const RUST: &[&str] = &[
     "string_uppercase",
 ];
 
-const RUST_NUMBERS: &[&str] = &[
-    "_arena_alloc",
-    "_arena_base",
-    "_arena_mark",
-    "_arena_release",
-];
+const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "arena_release"];
 
 #[cfg(test)]
 mod tests {
@@ -191,5 +186,31 @@ mod tests {
         let is_exported = |name: &str| linker.exports().any(|(export, _, _, _)| export == name);
         let is_kind = |kind| matches!(kind, Implementation::Rust | Implementation::RustNumbers);
         assert_eq!(missing(is_kind, is_exported), Vec::<&str>::new());
+    }
+
+    /// `ABI.md` lists the functions in the first column of its tables. Only the
+    /// generated code calls the ones whose name starts with `_`, and
+    /// `cabi_realloc`, a name of the component model.
+    #[test]
+    fn the_abi_lists_the_functions() {
+        let abi = include_str!("../../../builtins-wasm/ABI.md");
+        let is_function = |name: &str| {
+            name != "cabi_realloc"
+                && name.starts_with(|c: char| c.is_ascii_lowercase())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        let listed: Vec<&str> = abi
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `")?.split(" | ").next())
+            .flat_map(|cell| cell.split('`'))
+            .filter(|name| is_function(name))
+            .sorted()
+            .collect();
+        let names: Vec<&str> = implementations_list()
+            .map(|(name, _)| name)
+            .filter(|name| !RUNTIME_TESTED.contains(name))
+            .sorted()
+            .collect();
+        assert_eq!(listed, names);
     }
 }

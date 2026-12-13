@@ -8,7 +8,7 @@
 //! The function is imported with `externref` params and result, and called
 //! through a function that converts each argument to JavaScript and the
 //! result back, with functions generated for each type, like
-//! `_dynamic_cast`, that call the functions of `runtime/js.gleam`. A value of
+//! `dynamic_cast`, that call the functions of `runtime/js.gleam`. A value of
 //! a custom type is an instance of the class of its variant, created and
 //! read with the functions of the JavaScript target for its type, from the
 //! module of the custom types of its module (see `javascript::types_module`).
@@ -1340,7 +1340,7 @@ pub(super) const FUNCREF: ValType = ValType::Ref(RefType {
 });
 
 impl<'a> Generator<'a> {
-    /// `_bytes_to_memory(words, start, size, address)`: writes `size` bytes
+    /// `bytes_to_memory(words, start, size, address)`: writes `size` bytes
     /// of `words` from `start` at `address` of the linear memory.
     pub(super) fn code_bytes_to_memory(&mut self) -> FunctionId {
         // params
@@ -1389,7 +1389,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_bytes_from_memory(address, size)`: words with the `size` bytes at
+    /// `bytes_from_memory(address, size)`: words with the `size` bytes at
     /// `address` of the linear memory.
     pub(super) fn code_bytes_from_memory(&mut self) -> FunctionId {
         // params

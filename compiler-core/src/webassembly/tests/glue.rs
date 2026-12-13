@@ -7,7 +7,7 @@
 use super::{run_ok, run_ok_i64};
 
 const RUST: &str = r#"
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, size: Int) -> String
 @external(webassembly, "builtins", "int_to_string")
 fn int_to_string(a: Int) -> String
@@ -86,9 +86,9 @@ pub fn main() {{
 fn utf8_of_views() {
     run_ok(&format!(
         r#"{RUST}
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 
 pub fn main() {{
@@ -113,19 +113,19 @@ fn rust_with_wasm_values() {
 @external(webassembly, "builtins", "I32")
 pub type I32
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn to_i32(a: Int) -> I32
 
-@external(webassembly, "builtins", "_i32_to_int")
+@external(webassembly, "builtins", "i32_to_int")
 fn to_int(a: I32) -> Int
 
-@external(webassembly, "builtins", "_arena_alloc")
+@external(webassembly, "builtins", "arena_alloc")
 fn alloc(size: I32) -> I32
 
-@external(webassembly, "builtins", "_memory_store_u32")
+@external(webassembly, "builtins", "memory_store_u32")
 fn store(address: I32, value: I32) -> Nil
 
-@external(webassembly, "builtins", "_memory_load_u32")
+@external(webassembly, "builtins", "memory_load_u32")
 fn load(address: I32) -> I32
 
 pub fn main() {
@@ -159,7 +159,7 @@ pub fn main() {
             "other_package",
             "other",
             r#"
-@external(webassembly, "builtins", "_float_floor")
+@external(webassembly, "builtins", "float_floor")
 pub fn floor(a: Float) -> Float
 
 @external(webassembly, "builtins", "string_lowercase")

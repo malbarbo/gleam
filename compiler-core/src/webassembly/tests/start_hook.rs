@@ -21,7 +21,7 @@ fn config() -> WebAssemblyConfig {
 /// `start` fails with the text of the result of `main`, so the test sees
 /// it in stderr.
 const SHOW_RESULT: &str = r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn start(main: fn() -> a) -> Nil {

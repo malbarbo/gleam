@@ -7,7 +7,7 @@ use super::{run_ok, run_wasm, run_wasm_js};
 fn inspect_int() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -23,7 +23,7 @@ pub fn main() {
 fn inspect_function_of_many_parameters() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -38,7 +38,7 @@ pub fn main() {
 fn inspect_string() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -52,7 +52,7 @@ pub fn main() {
 fn inspect_string_control_characters() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -70,7 +70,7 @@ pub fn main() {
 fn inspect_list() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -84,7 +84,7 @@ pub fn main() {
 fn inspect_bool() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -152,10 +152,10 @@ pub fn main() {
 fn inspect_grows_the_memory() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
-@external(webassembly, "builtins", "_string_byte_size")
+@external(webassembly, "builtins", "string_byte_size")
 fn byte_size(string: String) -> Int
 
 type Nested {
@@ -222,7 +222,7 @@ pub fn main() {
 #[test]
 fn echo_message_that_uses_the_memory() {
     let src = r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {

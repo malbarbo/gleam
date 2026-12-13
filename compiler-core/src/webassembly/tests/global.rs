@@ -9,11 +9,11 @@ const GLOBAL: &str = r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
 
-@external(webassembly, "builtins", "_global_get")
+@external(webassembly, "builtins", "global_get")
 fn global_get() -> Dynamic
-@external(webassembly, "builtins", "_global_set")
+@external(webassembly, "builtins", "global_set")
 fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 fn cast(value: a) -> Dynamic
 "#;
 

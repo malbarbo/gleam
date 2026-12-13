@@ -6,17 +6,17 @@
 use super::{compile_wasm, for_each_operator, run_ok, run_ok_i64, run_wasm_with_config};
 
 const INT: &str = r#"
-@external(webassembly, "builtins", "_int_bitwise_and")
+@external(webassembly, "builtins", "int_bitwise_and")
 fn and(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_bitwise_or")
+@external(webassembly, "builtins", "int_bitwise_or")
 fn or(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_bitwise_exclusive_or")
+@external(webassembly, "builtins", "int_bitwise_exclusive_or")
 fn xor(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_bitwise_shift_left")
+@external(webassembly, "builtins", "int_bitwise_shift_left")
 fn shl(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_bitwise_shift_right")
+@external(webassembly, "builtins", "int_bitwise_shift_right")
 fn shr(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_to_float")
+@external(webassembly, "builtins", "int_to_float")
 fn to_float(a: Int) -> Float
 "#;
 
@@ -195,15 +195,15 @@ pub fn main() {
 }
 
 const FLOAT: &str = r#"
-@external(webassembly, "builtins", "_float_floor")
+@external(webassembly, "builtins", "float_floor")
 fn floor(a: Float) -> Float
-@external(webassembly, "builtins", "_float_ceiling")
+@external(webassembly, "builtins", "float_ceiling")
 fn ceiling(a: Float) -> Float
-@external(webassembly, "builtins", "_float_truncate")
+@external(webassembly, "builtins", "float_truncate")
 fn truncate(a: Float) -> Int
-@external(webassembly, "builtins", "_float_round")
+@external(webassembly, "builtins", "float_round")
 fn round(a: Float) -> Int
-@external(webassembly, "builtins", "_float_square_root")
+@external(webassembly, "builtins", "float_square_root")
 fn sqrt(a: Float) -> Float
 "#;
 
@@ -245,21 +245,21 @@ pub fn main() {{
 }
 
 const STRING: &str = r#"
-@external(webassembly, "builtins", "_string_byte_size")
+@external(webassembly, "builtins", "string_byte_size")
 fn byte_size(a: String) -> Int
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, length: Int) -> String
-@external(webassembly, "builtins", "_string_starts_with")
+@external(webassembly, "builtins", "string_starts_with")
 fn starts_with(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_ends_with")
+@external(webassembly, "builtins", "string_ends_with")
 fn ends_with(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_less_than")
+@external(webassembly, "builtins", "string_less_than")
 fn less_than(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_join")
+@external(webassembly, "builtins", "string_join")
 fn join(a: List(String), b: String) -> String
-@external(webassembly, "builtins", "_utf_codepoint_to_int")
+@external(webassembly, "builtins", "utf_codepoint_to_int")
 fn codepoint_to_int(a: UtfCodepoint) -> Int
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn int_to_codepoint(a: Int) -> UtfCodepoint
 "#;
 
@@ -345,7 +345,7 @@ fn string_views_echo() {
     let output = super::run_wasm(
         &format!(
             r#"{STRING}
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
 
 pub fn main() {{
@@ -377,7 +377,7 @@ pub fn main() {{
 fn hash() {
     run_ok(&format!(
         r#"{STRING}
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 
 type Shape {{
@@ -419,7 +419,7 @@ pub fn main() {{
 fn hash_i64() {
     run_ok_i64(
         r#"
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 
 pub fn main() {
@@ -445,13 +445,13 @@ type F32
 @external(webassembly, "builtins", "F64")
 type F64
 
-@external(webassembly, "builtins", "_float_to_f32")
+@external(webassembly, "builtins", "float_to_f32")
 fn to_f32(value: Float) -> F32
 
-@external(webassembly, "builtins", "_float_to_f64")
+@external(webassembly, "builtins", "float_to_f64")
 fn to_f64(value: Float) -> F64
 
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 
 pub fn main() {

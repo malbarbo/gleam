@@ -248,7 +248,7 @@ fn dynamic_cast_of_a_codepoint() {
 import dict
 import dynamic
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn codepoint(n: Int) -> UtfCodepoint
 
 pub fn main() {
@@ -302,7 +302,7 @@ import dynamic_dict
 @external(webassembly, "builtins", "Array")
 type Array(a)
 
-@external(webassembly, "builtins", "_array_from_list")
+@external(webassembly, "builtins", "array_from_list")
 fn from_list(list: List(a)) -> Array(a)
 
 pub fn main() {
@@ -355,7 +355,7 @@ fn cast_range(i: Int, acc: List(dynamic.Dynamic)) -> List(dynamic.Dynamic) {
   }
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 fn range(i: Int, acc: List(Int)) -> List(Int) {
@@ -670,7 +670,7 @@ pub fn main() {
 fn hash_of_nested_dicts_i64() {
     run_dict_i64(
         r#"
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 
 pub fn main() {
@@ -801,10 +801,10 @@ pub type I32
 @external(webassembly, "builtins", "F64")
 pub type F64
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn to_i32(a: Int) -> I32
 
-@external(webassembly, "builtins", "_float_to_f64")
+@external(webassembly, "builtins", "float_to_f64")
 fn to_f64(a: Float) -> F64
 
 pub fn main() {
@@ -842,7 +842,7 @@ pub type D(a) {
   D(a, dict.Dict(D(#(a, a)), Int))
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 fn t(x: Int) -> T(Int) {
@@ -913,7 +913,7 @@ const s = [S(1)]
 
 const t = [S(1)]
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 fn is_r(p: P) -> Bool {
@@ -969,15 +969,15 @@ pub fn main() {
     );
 }
 
-/// `_string_find` against a search letter by letter, in both representations.
+/// `string_find` against a search letter by letter, in both representations.
 const STRING_FIND: &str = r#"
-@external(webassembly, "builtins", "_string_find")
+@external(webassembly, "builtins", "string_find")
 fn find(a: String, b: String, from: Int) -> Int
-@external(webassembly, "builtins", "_string_codeunit_size")
+@external(webassembly, "builtins", "string_codeunit_size")
 fn size(a: String) -> Int
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn slice(a: String, start: Int, length: Int) -> String
-@external(webassembly, "builtins", "_string_starts_with")
+@external(webassembly, "builtins", "string_starts_with")
 fn starts_with(a: String, b: String) -> Bool
 
 pub fn main() {

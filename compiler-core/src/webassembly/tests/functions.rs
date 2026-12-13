@@ -1731,16 +1731,16 @@ pub const list = [magic, 2]
 fn builtins_as_values() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_string_concat")
+@external(webassembly, "builtins", "string_concat")
 fn concat(a: String, b: String) -> String
 
-@external(webassembly, "builtins", "_string_byte_size")
+@external(webassembly, "builtins", "string_byte_size")
 fn num_bytes(a: String) -> Int
 
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, len: Int) -> String
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn to_codepoint(i: Int) -> UtfCodepoint
 
 @external(webassembly, "builtins", "float_parse")

@@ -4,7 +4,7 @@
 use super::{compile_wasm, run_fail, run_ok, wasm_struct_fields};
 
 const TYPES: &str = r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub type Unit {
@@ -170,7 +170,7 @@ fn fail() -> Nil {
 fn null_variant_with_unit_fields() {
     run_ok(&format!(
         r##"{TYPES}
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(value: a) -> Int
 
 pub type Three(a) {{

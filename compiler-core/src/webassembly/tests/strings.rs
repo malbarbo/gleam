@@ -41,10 +41,10 @@ pub fn main() {
 fn inspect_utf_codepoint() {
     run_ok(
         r##"
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn utf_codepoint(a: Int) -> UtfCodepoint
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {
@@ -223,9 +223,9 @@ pub fn main() {
 
 /// The primitives that take an index in code units.
 pub const INDEX_BUILTINS: &str = r#"
-@external(webassembly, "builtins", "_string_codeunit_size")
+@external(webassembly, "builtins", "string_codeunit_size")
 fn codeunit_size(a: String) -> Int
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, size: Int) -> String
 @external(webassembly, "builtins", "string_codeunit_at")
 fn codeunit_at(a: String, index: Int) -> Int

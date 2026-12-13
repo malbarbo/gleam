@@ -9,11 +9,11 @@
 //! @external(webassembly, "builtins", "Array")
 //! pub type Array(a)
 //!
-//! @external(webassembly, "builtins", "_array_get")
+//! @external(webassembly, "builtins", "array_get")
 //! fn get(array: Array(a), index: Int) -> a
 //! ```
 //!
-//! `_array_get` traps when the index is out of range, as the runtime only
+//! `array_get` traps when the index is out of range, as the runtime only
 //! reads the positions it knows. The functions that change an array return a
 //! copy, or the same array when the index is out of range. Arrays are
 //! compared, hashed and inspected like tuples, as they are on Erlang (tuples)
@@ -65,12 +65,12 @@ impl ArrayFunction {
 
     pub(super) fn name(self) -> &'static str {
         match self {
-            ArrayFunction::Size => "_array_size",
-            ArrayFunction::Get => "_array_get",
-            ArrayFunction::Set => "_array_set",
-            ArrayFunction::Insert => "_array_insert",
-            ArrayFunction::Remove => "_array_remove",
-            ArrayFunction::FromList => "_array_from_list",
+            ArrayFunction::Size => "array_size",
+            ArrayFunction::Get => "array_get",
+            ArrayFunction::Set => "array_set",
+            ArrayFunction::Insert => "array_insert",
+            ArrayFunction::Remove => "array_remove",
+            ArrayFunction::FromList => "array_from_list",
         }
     }
 
@@ -549,7 +549,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_hash(Array(a))`: combines the hashes of the elements in order, as
+    /// `hash(Array(a))`: combines the hashes of the elements in order, as
     /// for a tuple.
     pub(super) fn code_array_hash(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);

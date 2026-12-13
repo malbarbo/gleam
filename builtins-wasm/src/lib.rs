@@ -92,12 +92,12 @@ mod exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn _arena_mark() -> i32 {
+    pub extern "C" fn arena_mark() -> i32 {
         crate::arena::top() as i32
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn _arena_release(mark: i32) {
+    pub extern "C" fn arena_release(mark: i32) {
         crate::arena::release(mark as usize)
     }
 
@@ -106,14 +106,14 @@ mod exports {
 
     /// The start of the arena.
     #[unsafe(no_mangle)]
-    pub extern "C" fn _arena_base() -> u32 {
+    pub extern "C" fn arena_base() -> u32 {
         crate::arena::base() as u32
     }
 
     /// Allocates `size` bytes aligned to 8 in the arena, or returns 0 when
     /// the memory does not grow.
     #[unsafe(no_mangle)]
-    pub extern "C" fn _arena_alloc(size: u32) -> u32 {
+    pub extern "C" fn arena_alloc(size: u32) -> u32 {
         crate::arena::alloc(size as usize, 8) as u32
     }
 

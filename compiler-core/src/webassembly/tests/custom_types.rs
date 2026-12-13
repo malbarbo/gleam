@@ -889,10 +889,10 @@ fn union_variant_with_external_field() {
         r#"
 pub type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn from_i64(value: I64) -> Int
 
 pub type Holder {
@@ -941,10 +941,10 @@ fn function_field_with_external_param() {
         r#"
 pub type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn from_i64(value: I64) -> Int
 
 pub type Handler {
@@ -970,10 +970,10 @@ fn tuple_with_external_element() {
         r#"
 pub type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn from_i64(value: I64) -> Int
 
 pub fn main() {
@@ -991,10 +991,10 @@ fn struct_with_external_field() {
         r#"
 pub type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn to_i64(value: Int) -> I64
 
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn from_i64(value: I64) -> Int
 
 pub type Wrapper {
@@ -1162,7 +1162,7 @@ const some = Some(1)
 
 const full_constant = Full(2, "b")
 
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(value: a) -> Int
 
 fn get(option: Option(a), default: a) -> a {
@@ -1190,7 +1190,7 @@ pub fn main() {
     let assert [Some(1), None] = [some, None]
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn string_inspect(value: a) -> String
 "#,
     );
@@ -1220,7 +1220,7 @@ pub fn main() {
     let assert "A(1, name: \"x\")" = string_inspect(a)
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn string_inspect(value: a) -> String
 "#,
     );
@@ -1248,7 +1248,7 @@ pub fn main() {
     let assert "Tagged(3)" = string_inspect(meters(3))
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn string_inspect(value: a) -> String
 "#,
     );
@@ -1491,7 +1491,7 @@ pub fn main() {
     let assert "Square(2.0)" = string_inspect(make.square(2.0))
 }
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn string_inspect(value: a) -> String
 "#,
         vec![

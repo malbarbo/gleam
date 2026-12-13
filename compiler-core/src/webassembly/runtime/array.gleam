@@ -10,15 +10,15 @@
 pub type Array(a)
 
 @external(erlang, "erlang", "tuple_size")
-@external(webassembly, "builtins", "_array_size")
+@external(webassembly, "builtins", "array_size")
 pub fn array_size(array: Array(a)) -> Int
 
-@external(webassembly, "builtins", "_array_get")
+@external(webassembly, "builtins", "array_get")
 pub fn array_get(array: Array(a), index: Int) -> a {
   element(index + 1, array)
 }
 
-@external(webassembly, "builtins", "_array_set")
+@external(webassembly, "builtins", "array_set")
 pub fn array_set(array: Array(a), index: Int, value: a) -> Array(a) {
   case is_index(array, index) {
     True -> set_element(index + 1, array, value)
@@ -26,7 +26,7 @@ pub fn array_set(array: Array(a), index: Int, value: a) -> Array(a) {
   }
 }
 
-@external(webassembly, "builtins", "_array_insert")
+@external(webassembly, "builtins", "array_insert")
 pub fn array_insert(array: Array(a), index: Int, value: a) -> Array(a) {
   case index == array_size(array) || is_index(array, index) {
     True -> insert_element(index + 1, array, value)
@@ -34,7 +34,7 @@ pub fn array_insert(array: Array(a), index: Int, value: a) -> Array(a) {
   }
 }
 
-@external(webassembly, "builtins", "_array_remove")
+@external(webassembly, "builtins", "array_remove")
 pub fn array_remove(array: Array(a), index: Int) -> Array(a) {
   case is_index(array, index) {
     True -> delete_element(index + 1, array)
@@ -47,7 +47,7 @@ fn is_index(array: Array(a), index: Int) -> Bool {
 }
 
 @external(erlang, "erlang", "list_to_tuple")
-@external(webassembly, "builtins", "_array_from_list")
+@external(webassembly, "builtins", "array_from_list")
 pub fn array_from_list(list: List(a)) -> Array(a)
 
 @external(erlang, "erlang", "element")

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! `_dynamic_cast(T)`: turns a value of type `T` into the `Dynamic` of the
+//! `dynamic_cast(T)`: turns a value of type `T` into the `Dynamic` of the
 //! runtime (`runtime/dynamic.gleam`), which the standard library declares as
-//! `@external(webassembly, "builtins", "_dynamic_cast") fn cast(a: t) -> Dynamic`.
+//! `@external(webassembly, "builtins", "dynamic_cast") fn cast(a: t) -> Dynamic`.
 //!
 //! Ints, floats, strings, booleans, `Nil`, codepoints, lists, tuples, arrays
 //! and dicts become their variant of `Dynamic`, with their items cast too. A
@@ -13,7 +13,7 @@
 
 use super::*;
 
-pub(super) const DYNAMIC_CAST: &str = "_dynamic_cast";
+pub(super) const DYNAMIC_CAST: &str = "dynamic_cast";
 
 pub(super) const DYNAMIC_MODULE: &str = "builtins/dynamic";
 pub(super) const DICT_MODULE: &str = "builtins/dict";
@@ -26,7 +26,7 @@ pub(super) const ANYREF: ValType = ValType::Ref(RefType {
     heap_type: HeapType::Abstract(walrus::AbstractHeapType::Any),
 });
 
-/// How `_dynamic_cast(T)` turns a value into a `Dynamic`.
+/// How `dynamic_cast(T)` turns a value into a `Dynamic`.
 enum Cast {
     /// `T` is `Dynamic`.
     Same,
@@ -69,7 +69,7 @@ enum Cast {
 }
 
 impl<'a> Generator<'a> {
-    /// The `_dynamic_cast` external with the type `fn(T) -> Dynamic`.
+    /// The `dynamic_cast` external with the type `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> Id {
         let (params, _) = fn_type.fn_types().expect("cast must be a function type");
         let arg_type = params.into_iter().next().expect("cast takes one argument");
@@ -77,7 +77,7 @@ impl<'a> Generator<'a> {
         Id::func(DYNAMIC_CAST.into(), index)
     }
 
-    /// `_dynamic_cast(T)`, `fn(T) -> Dynamic`.
+    /// `dynamic_cast(T)`, `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast(&mut self, type_: &Arc<Type>) -> FunctionId {
         let type_ = self.represent(type_);
         let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
@@ -410,7 +410,7 @@ impl<'a> Generator<'a> {
         type_::result(dict, type_::nil())
     }
 
-    /// The closure of `_dynamic_cast(T)`.
+    /// The closure of `dynamic_cast(T)`.
     fn dynamic_cast_closure(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> GlobalId {
         let cast = self.function_dynamic_cast(type_);
         self.closure_of(cast, &type_::fn_(vec![type_.clone()], dynamic.clone()))

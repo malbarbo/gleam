@@ -58,7 +58,7 @@ fn run_ok(src: &str, show: &str) {
 fn inspect_calls_the_function() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 type Point {

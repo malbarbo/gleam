@@ -110,7 +110,7 @@ fn repeat(n: Int) -> Nil {
     );
 }
 
-/// A failure is an exception, which goes through the host to the `_catch`
+/// A failure is an exception, which goes through the host to the `failure_catch`
 /// outside.
 #[test]
 fn a_failure_goes_through_try() {
@@ -209,7 +209,7 @@ fn try_resets_the_stack_pointer() {
     assert_eq!(
         global_sets(
             r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
 
 pub fn main() { try_(fn() { inspect(1.5) }) }

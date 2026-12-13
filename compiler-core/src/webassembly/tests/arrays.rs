@@ -12,28 +12,28 @@ const ARRAY: &str = r#"
 @external(webassembly, "builtins", "Array")
 pub type Array(a)
 
-@external(webassembly, "builtins", "_array_size")
+@external(webassembly, "builtins", "array_size")
 pub fn size(array: Array(a)) -> Int
 
-@external(webassembly, "builtins", "_array_get")
+@external(webassembly, "builtins", "array_get")
 pub fn get(array: Array(a), index: Int) -> a
 
-@external(webassembly, "builtins", "_array_set")
+@external(webassembly, "builtins", "array_set")
 pub fn set(array: Array(a), index: Int, value: a) -> Array(a)
 
-@external(webassembly, "builtins", "_array_insert")
+@external(webassembly, "builtins", "array_insert")
 pub fn insert(array: Array(a), index: Int, value: a) -> Array(a)
 
-@external(webassembly, "builtins", "_array_remove")
+@external(webassembly, "builtins", "array_remove")
 pub fn remove(array: Array(a), index: Int) -> Array(a)
 
-@external(webassembly, "builtins", "_array_from_list")
+@external(webassembly, "builtins", "array_from_list")
 pub fn from_list(list: List(a)) -> Array(a)
 
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 pub fn hash(value: a) -> Int
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 pub fn inspect(value: a) -> String
 
 pub fn to_list(array: Array(a)) -> List(a) {
@@ -301,7 +301,7 @@ pub fn main() { Nil }
 fn array_function_outside_the_runtime() {
     let error = super::compile_wasm_error(
         r#"
-@external(webassembly, "builtins", "_array_size")
+@external(webassembly, "builtins", "array_size")
 fn size(array: a) -> Int
 
 pub fn main() { Nil }
@@ -311,7 +311,7 @@ pub fn main() { Nil }
         matches!(
             error,
             crate::webassembly::Error::UnknownBuiltinFunction { ref name, .. }
-                if name == "_array_size"
+                if name == "array_size"
         ),
         "{error:?}"
     );
@@ -346,7 +346,7 @@ fn array_function_with_a_wrong_signature() {
 @external(webassembly, "builtins", "Array")
 type Array(a)
 
-@external(webassembly, "builtins", "_array_get")
+@external(webassembly, "builtins", "array_get")
 fn get(array: Array(a), index: Int) -> b
 
 pub fn main() { Nil }
@@ -356,7 +356,7 @@ pub fn main() { Nil }
         matches!(
             error,
             crate::webassembly::Error::WrongBuiltinFunctionSignature { ref name, ref expected, .. }
-                if name == "_array_get" && expected == "fn(Array(a), Int) -> a"
+                if name == "array_get" && expected == "fn(Array(a), Int) -> a"
         ),
         "{error:?}"
     );
@@ -369,10 +369,10 @@ fn array_function_with_a_specific_signature() {
 @external(webassembly, "builtins", "Array")
 type Ints(a)
 
-@external(webassembly, "builtins", "_array_from_list")
+@external(webassembly, "builtins", "array_from_list")
 fn from_list(list: List(Int)) -> Ints(Int)
 
-@external(webassembly, "builtins", "_array_size")
+@external(webassembly, "builtins", "array_size")
 fn size(array: Ints(Int)) -> Int
 
 pub fn main() {
@@ -395,7 +395,7 @@ type Array(a)
 @external(webassembly, "builtins", "Array")
 type Other(a)
 
-@external(webassembly, "builtins", "_array_set")
+@external(webassembly, "builtins", "array_set")
 fn set(array: Array(a), index: Int, value: a) -> Other(a)
 
 pub fn main() { Nil }
@@ -405,7 +405,7 @@ pub fn main() { Nil }
         matches!(
             error,
             crate::webassembly::Error::WrongBuiltinFunctionSignature { ref name, ref expected, .. }
-                if name == "_array_set" && expected == "fn(Array(a), Int, a) -> Array(a)"
+                if name == "array_set" && expected == "fn(Array(a), Int, a) -> Array(a)"
         ),
         "{error:?}"
     );

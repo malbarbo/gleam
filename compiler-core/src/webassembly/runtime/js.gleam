@@ -511,44 +511,44 @@ fn inspect(value: JsValue) -> JsValue
 
 // -- Builtins -----------------------------------------------------------------
 
-@external(webassembly, "builtins", "_arena_mark")
+@external(webassembly, "builtins", "arena_mark")
 fn arena_mark() -> I32
 
-@external(webassembly, "builtins", "_string_to_memory")
+@external(webassembly, "builtins", "string_to_memory")
 fn string_to_memory(string: String, address: I32) -> I32
 
-@external(webassembly, "builtins", "_memory_to_string")
+@external(webassembly, "builtins", "memory_to_string")
 fn memory_to_string(address: I32, size: I32) -> String
 
-@external(webassembly, "builtins", "_bytes_to_memory")
+@external(webassembly, "builtins", "bytes_to_memory")
 fn bytes_to_memory(bytes: Words, start: Int, size: Int, address: I32) -> Nil
 
-@external(webassembly, "builtins", "_bytes_from_memory")
+@external(webassembly, "builtins", "bytes_from_memory")
 fn bytes_from_memory(address: I32, size: Int) -> Words
 
-@external(webassembly, "builtins", "_cell_new")
+@external(webassembly, "builtins", "cell_new")
 fn cell_new(value: Int) -> Cell
 
-@external(webassembly, "builtins", "_i32_to_int")
+@external(webassembly, "builtins", "i32_to_int")
 fn i32_to_int(value: I32) -> Int
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn int_to_i32(value: Int) -> I32
 
-@external(webassembly, "builtins", "_f64_to_float")
+@external(webassembly, "builtins", "f64_to_float")
 fn f64_to_float(value: F64) -> Float
 
-@external(webassembly, "builtins", "_float_to_f64")
+@external(webassembly, "builtins", "float_to_f64")
 fn float_to_f64(value: Float) -> F64
 
-@external(webassembly, "builtins", "_int_to_float")
+@external(webassembly, "builtins", "int_to_float")
 fn int_to_float(value: Int) -> Float
 
-@external(webassembly, "builtins", "_float_truncate")
+@external(webassembly, "builtins", "float_truncate")
 fn truncate(value: Float) -> Int
 
-@external(webassembly, "builtins", "_utf_codepoint_to_int")
+@external(webassembly, "builtins", "utf_codepoint_to_int")
 fn utf_codepoint_to_int(value: UtfCodepoint) -> Int
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn unsafe_int_to_utf_codepoint(value: Int) -> UtfCodepoint

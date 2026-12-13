@@ -36,7 +36,7 @@ const DYNAMIC: &str = r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
 
-@external(webassembly, "builtins", "_dynamic_cast")
+@external(webassembly, "builtins", "dynamic_cast")
 pub fn cast(a: anything) -> Dynamic
 
 @external(webassembly, "builtins", "dynamic_view")

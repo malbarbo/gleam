@@ -7,7 +7,7 @@ use super::run_ok;
 fn large_inspect() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 fn repeat(s: String, n: Int) -> String {
@@ -32,7 +32,7 @@ pub fn main() {
 fn very_large_inspect() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 fn repeat(s: String, n: Int) -> String {
@@ -64,33 +64,33 @@ fn memory_of_the_arena() {
 type I32
 type I64
 
-@external(webassembly, "builtins", "_arena_base")
+@external(webassembly, "builtins", "arena_base")
 fn arena_base() -> I32
-@external(webassembly, "builtins", "_arena_mark")
+@external(webassembly, "builtins", "arena_mark")
 fn arena_mark() -> I32
-@external(webassembly, "builtins", "_arena_release")
+@external(webassembly, "builtins", "arena_release")
 fn release(mark: I32) -> Nil
-@external(webassembly, "builtins", "_arena_alloc")
+@external(webassembly, "builtins", "arena_alloc")
 fn alloc(size: I32) -> I32
-@external(webassembly, "builtins", "_memory_load_u32")
+@external(webassembly, "builtins", "memory_load_u32")
 fn load_u32(address: I32) -> I32
-@external(webassembly, "builtins", "_memory_load_i64")
+@external(webassembly, "builtins", "memory_load_i64")
 fn load_i64(address: I32) -> I64
-@external(webassembly, "builtins", "_memory_store_u32")
+@external(webassembly, "builtins", "memory_store_u32")
 fn store_u32(address: I32, value: I32) -> Nil
-@external(webassembly, "builtins", "_memory_store_i64")
+@external(webassembly, "builtins", "memory_store_i64")
 fn store_i64(address: I32, value: I64) -> Nil
 @external(webassembly, "builtins", "memory_write_bits")
 fn write_bits(bits: BitArray, address: Int) -> Nil
 @external(webassembly, "builtins", "memory_read_bits")
 fn read_bits(address: Int, size: Int) -> BitArray
-@external(webassembly, "builtins", "_i32_to_int")
+@external(webassembly, "builtins", "i32_to_int")
 fn to_int(n: I32) -> Int
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn to_i32(n: Int) -> I32
-@external(webassembly, "builtins", "_i64_to_int")
+@external(webassembly, "builtins", "i64_to_int")
 fn i64_to_int(n: I64) -> Int
-@external(webassembly, "builtins", "_int_to_i64")
+@external(webassembly, "builtins", "int_to_i64")
 fn int_to_i64(n: Int) -> I64
 
 pub fn main() {

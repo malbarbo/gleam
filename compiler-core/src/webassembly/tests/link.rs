@@ -6,7 +6,7 @@
 use super::{compile_wasm, for_each_operator, run_ok};
 
 const BUILTINS: &str = r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 @external(webassembly, "builtins", "string_lowercase")

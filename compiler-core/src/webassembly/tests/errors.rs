@@ -39,7 +39,7 @@ pub fn main() {
 
 /// The former builtins that the standard library does not use are not
 /// builtins: the parses of numbers, with another grammar than `int.parse` and
-/// `float_parse`, `_string_num_bytes`, the same as `_string_byte_size`,
+/// `float_parse`, `_string_num_bytes`, the same as `string_byte_size`,
 /// `_string_get_byte` and `_int_to_utf_codepoint`.
 #[test]
 fn former_builtins() {
@@ -84,12 +84,12 @@ pub fn main() {{
 fn names_of_the_builtin_functions() {
     let names = crate::webassembly::builtin_function_names();
     for name in [
-        "_string_concat",
-        "_int_to_i32",
-        "_inspect",
-        "_hash",
-        "_dynamic_cast",
-        "_array_get",
+        "string_concat",
+        "int_to_i32",
+        "inspect",
+        "hash",
+        "dynamic_cast",
+        "array_get",
     ] {
         assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
     }
@@ -113,7 +113,7 @@ pub fn main() {
 fn wrong_inspect_signature() {
     assert_wasm_error!(
         r#"
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: Int, b: Int) -> String
 
 pub fn main() {
@@ -129,7 +129,7 @@ fn wrong_external_function_type() {
         r#"
 type I32 {}
 
-@external(webassembly, "builtins", "_arena_alloc")
+@external(webassembly, "builtins", "arena_alloc")
 fn alloc(size: Int) -> I32
 "#,
     );
@@ -139,7 +139,7 @@ fn alloc(size: Int) -> I32
 fn wrong_builtin_function_type() {
     assert_wasm_error!(
         r#"
-@external(webassembly, "builtins", "_string_concat")
+@external(webassembly, "builtins", "string_concat")
 fn concat(a: String, b: Int) -> String
 "#,
     );
@@ -151,7 +151,7 @@ fn wrong_builtin_function_external_type() {
         r#"
 type I64 {}
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn to_i32(value: Int) -> I64
 "#,
     );
@@ -223,14 +223,14 @@ pub fn main() {
 #[test]
 fn wrong_signatures_of_generic_builtins() {
     for (name, signature) in [
-        ("_hash", "(a: Int) -> Int"),
-        ("_hash", "(a: a, b: b) -> Int"),
-        ("_hash", "(a: a) -> String"),
-        ("_dynamic_cast", "(a: Int) -> Dynamic"),
-        ("_dynamic_cast", "(a: a, b: b) -> Dynamic"),
-        ("_dynamic_cast", "(a: a) -> Int"),
-        ("_inspect", "(a: Int) -> String"),
-        ("_inspect", "(a: a) -> Int"),
+        ("hash", "(a: Int) -> Int"),
+        ("hash", "(a: a, b: b) -> Int"),
+        ("hash", "(a: a) -> String"),
+        ("dynamic_cast", "(a: Int) -> Dynamic"),
+        ("dynamic_cast", "(a: a, b: b) -> Dynamic"),
+        ("dynamic_cast", "(a: a) -> Int"),
+        ("inspect", "(a: Int) -> String"),
+        ("inspect", "(a: a) -> Int"),
     ] {
         let error = super::compile_wasm_error(&format!(
             r#"
@@ -286,7 +286,7 @@ fn wrong_external_function_arity() {
         r#"
 type I32 {}
 
-@external(webassembly, "builtins", "_arena_release")
+@external(webassembly, "builtins", "arena_release")
 fn release() -> Nil
 "#,
     );
@@ -671,7 +671,7 @@ fn external_function_outside_the_stdlib() {
     let error = super::compile_wasm_error_in(
         "thepackage",
         r#"
-@external(webassembly, "builtins", "_int_bitwise_and")
+@external(webassembly, "builtins", "int_bitwise_and")
 fn and(a: Int, b: Int) -> Int
 
 pub fn main() { and(1, 2) }

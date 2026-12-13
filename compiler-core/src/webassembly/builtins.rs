@@ -48,7 +48,7 @@ pub(super) enum BuiltinFunction {
     HashExternal(ValType, TypeKey),
     HashMix,
     FoldI64,
-    /// `_dynamic_cast(T)`, with the representations of `T` and `Dynamic`.
+    /// `dynamic_cast(T)`, with the representations of `T` and `Dynamic`.
     DynamicCast(ValType, ValType, TypeKey),
     /// The functions of the table of a boxed `Dynamic` of type `T`: equal,
     /// hash (with the representation of `Int`) and inspect (with the
@@ -132,99 +132,99 @@ impl BuiltinFunction {
 /// external function.
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug, EnumIter, IntoStaticStr)]
 pub(super) enum BuiltinFunctionExternal {
-    #[strum(serialize = "_string_concat")]
+    #[strum(serialize = "string_concat")]
     StringConcat,
-    #[strum(serialize = "_i32_to_int")]
+    #[strum(serialize = "i32_to_int")]
     I32ToInt,
-    #[strum(serialize = "_int_to_i32")]
+    #[strum(serialize = "int_to_i32")]
     IntToI32,
-    #[strum(serialize = "_i64_to_int")]
+    #[strum(serialize = "i64_to_int")]
     I64ToInt,
-    #[strum(serialize = "_int_to_i64")]
+    #[strum(serialize = "int_to_i64")]
     IntToI64,
-    #[strum(serialize = "_f32_to_float")]
+    #[strum(serialize = "f32_to_float")]
     F32ToFloat,
-    #[strum(serialize = "_float_to_f32")]
+    #[strum(serialize = "float_to_f32")]
     FloatToF32,
-    #[strum(serialize = "_f64_to_float")]
+    #[strum(serialize = "f64_to_float")]
     F64ToFloat,
-    #[strum(serialize = "_float_to_f64")]
+    #[strum(serialize = "float_to_f64")]
     FloatToF64,
-    #[strum(serialize = "_i32_add")]
+    #[strum(serialize = "i32_add")]
     I32Add,
-    #[strum(serialize = "_i32_sub")]
+    #[strum(serialize = "i32_sub")]
     I32Sub,
-    #[strum(serialize = "_i32_mul")]
+    #[strum(serialize = "i32_mul")]
     I32Mul,
-    #[strum(serialize = "_i32_and")]
+    #[strum(serialize = "i32_and")]
     I32And,
-    #[strum(serialize = "_i32_or")]
+    #[strum(serialize = "i32_or")]
     I32Or,
-    #[strum(serialize = "_i32_xor")]
+    #[strum(serialize = "i32_xor")]
     I32Xor,
-    #[strum(serialize = "_i32_shift_left")]
+    #[strum(serialize = "i32_shift_left")]
     I32ShiftLeft,
-    #[strum(serialize = "_i32_shift_right")]
+    #[strum(serialize = "i32_shift_right")]
     I32ShiftRight,
-    #[strum(serialize = "_i32_shift_right_unsigned")]
+    #[strum(serialize = "i32_shift_right_unsigned")]
     I32ShiftRightUnsigned,
-    #[strum(serialize = "_i64_add")]
+    #[strum(serialize = "i64_add")]
     I64Add,
-    #[strum(serialize = "_i64_sub")]
+    #[strum(serialize = "i64_sub")]
     I64Sub,
-    #[strum(serialize = "_i64_mul")]
+    #[strum(serialize = "i64_mul")]
     I64Mul,
-    #[strum(serialize = "_i64_and")]
+    #[strum(serialize = "i64_and")]
     I64And,
-    #[strum(serialize = "_i64_or")]
+    #[strum(serialize = "i64_or")]
     I64Or,
-    #[strum(serialize = "_i64_xor")]
+    #[strum(serialize = "i64_xor")]
     I64Xor,
-    #[strum(serialize = "_i64_shift_left")]
+    #[strum(serialize = "i64_shift_left")]
     I64ShiftLeft,
-    #[strum(serialize = "_i64_shift_right")]
+    #[strum(serialize = "i64_shift_right")]
     I64ShiftRight,
-    #[strum(serialize = "_i64_shift_right_unsigned")]
+    #[strum(serialize = "i64_shift_right_unsigned")]
     I64ShiftRightUnsigned,
-    #[strum(serialize = "_string_to_memory")]
+    #[strum(serialize = "string_to_memory")]
     StringToMemory,
-    #[strum(serialize = "_memory_to_string")]
+    #[strum(serialize = "memory_to_string")]
     MemoryToString,
-    #[strum(serialize = "_memory_load_u32")]
+    #[strum(serialize = "memory_load_u32")]
     MemoryLoadU32,
-    #[strum(serialize = "_memory_load_i64")]
+    #[strum(serialize = "memory_load_i64")]
     MemoryLoadI64,
-    #[strum(serialize = "_memory_store_u32")]
+    #[strum(serialize = "memory_store_u32")]
     MemoryStoreU32,
-    #[strum(serialize = "_memory_store_i64")]
+    #[strum(serialize = "memory_store_i64")]
     MemoryStoreI64,
-    #[strum(serialize = "_int_bitwise_and")]
+    #[strum(serialize = "int_bitwise_and")]
     IntBitwiseAnd,
-    #[strum(serialize = "_int_bitwise_or")]
+    #[strum(serialize = "int_bitwise_or")]
     IntBitwiseOr,
-    #[strum(serialize = "_int_bitwise_exclusive_or")]
+    #[strum(serialize = "int_bitwise_exclusive_or")]
     IntBitwiseExclusiveOr,
-    #[strum(serialize = "_int_bitwise_shift_left")]
+    #[strum(serialize = "int_bitwise_shift_left")]
     IntBitwiseShiftLeft,
-    #[strum(serialize = "_int_bitwise_shift_right")]
+    #[strum(serialize = "int_bitwise_shift_right")]
     IntBitwiseShiftRight,
-    #[strum(serialize = "_int_to_float")]
+    #[strum(serialize = "int_to_float")]
     IntToFloat,
-    #[strum(serialize = "_float_floor")]
+    #[strum(serialize = "float_floor")]
     FloatFloor,
-    #[strum(serialize = "_float_ceiling")]
+    #[strum(serialize = "float_ceiling")]
     FloatCeiling,
-    #[strum(serialize = "_float_truncate")]
+    #[strum(serialize = "float_truncate")]
     FloatTruncate,
-    #[strum(serialize = "_float_round")]
+    #[strum(serialize = "float_round")]
     FloatRound,
-    #[strum(serialize = "_float_square_root")]
+    #[strum(serialize = "float_square_root")]
     FloatSquareRoot,
-    #[strum(serialize = "_string_byte_size")]
+    #[strum(serialize = "string_byte_size")]
     StringByteSize,
-    #[strum(serialize = "_string_codeunit_slice")]
+    #[strum(serialize = "string_codeunit_slice")]
     StringCodeunitSlice,
-    #[strum(serialize = "_string_codeunit_size")]
+    #[strum(serialize = "string_codeunit_size")]
     StringCodeunitSize,
     #[strum(serialize = "string_codeunit_at")]
     StringCodeunitAt,
@@ -234,59 +234,59 @@ pub(super) enum BuiltinFunctionExternal {
     StringCodepointStart,
     #[strum(serialize = "string_codepoint_size")]
     StringCodepointSize,
-    #[strum(serialize = "_string_find")]
+    #[strum(serialize = "string_find")]
     StringFind,
-    #[strum(serialize = "_string_starts_with")]
+    #[strum(serialize = "string_starts_with")]
     StringStartsWith,
-    #[strum(serialize = "_string_ends_with")]
+    #[strum(serialize = "string_ends_with")]
     StringEndsWith,
-    #[strum(serialize = "_string_less_than")]
+    #[strum(serialize = "string_less_than")]
     StringLessThan,
-    #[strum(serialize = "_string_join")]
+    #[strum(serialize = "string_join")]
     StringJoin,
-    #[strum(serialize = "_utf_codepoint_to_int")]
+    #[strum(serialize = "utf_codepoint_to_int")]
     UtfCodepointToInt,
-    #[strum(serialize = "_unsafe_int_to_utf_codepoint")]
+    #[strum(serialize = "unsafe_int_to_utf_codepoint")]
     UnsafeIntToUtfCodepoint,
-    #[strum(serialize = "_bytes_new")]
+    #[strum(serialize = "bytes_new")]
     BytesNew,
-    #[strum(serialize = "_bytes_size")]
+    #[strum(serialize = "bytes_size")]
     BytesSize,
-    #[strum(serialize = "_bytes_get")]
+    #[strum(serialize = "bytes_get")]
     BytesGet,
-    #[strum(serialize = "_bytes_set")]
+    #[strum(serialize = "bytes_set")]
     BytesSet,
-    #[strum(serialize = "_bytes_is_utf8")]
+    #[strum(serialize = "bytes_is_utf8")]
     BytesIsUtf8,
-    #[strum(serialize = "_bits_copy")]
+    #[strum(serialize = "bits_copy")]
     BitsCopy,
-    #[strum(serialize = "_bytes_write_string")]
+    #[strum(serialize = "bytes_write_string")]
     BytesWriteString,
-    #[strum(serialize = "_bytes_to_memory")]
+    #[strum(serialize = "bytes_to_memory")]
     BytesToMemory,
-    #[strum(serialize = "_bytes_from_memory")]
+    #[strum(serialize = "bytes_from_memory")]
     BytesFromMemory,
-    #[strum(serialize = "_string_bits")]
-    StringBits,
-    #[strum(serialize = "_bytes_to_string")]
+    #[strum(serialize = "string_to_bits")]
+    StringToBits,
+    #[strum(serialize = "bytes_to_string")]
     BytesToString,
-    #[strum(serialize = "_float64_byte")]
+    #[strum(serialize = "float64_byte")]
     Float64Byte,
-    #[strum(serialize = "_float32_byte")]
+    #[strum(serialize = "float32_byte")]
     Float32Byte,
-    #[strum(serialize = "_float64_from_bits")]
+    #[strum(serialize = "float64_from_bits")]
     Float64FromBits,
-    #[strum(serialize = "_float32_from_bits")]
+    #[strum(serialize = "float32_from_bits")]
     Float32FromBits,
-    #[strum(serialize = "_cell_new")]
+    #[strum(serialize = "cell_new")]
     CellNew,
-    #[strum(serialize = "_cell_get")]
+    #[strum(serialize = "cell_get")]
     CellGet,
-    #[strum(serialize = "_cell_set")]
+    #[strum(serialize = "cell_set")]
     CellSet,
-    #[strum(serialize = "_global_get")]
+    #[strum(serialize = "global_get")]
     GlobalGet,
-    #[strum(serialize = "_global_set")]
+    #[strum(serialize = "global_set")]
     GlobalSet,
 }
 
@@ -395,7 +395,7 @@ impl BuiltinFunctionExternal {
                 return (params, nil().into());
             }
             B::BytesFromMemory => return (vec![ext("I32"), int().into()], ext("Words")),
-            B::StringBits => (vec![string()], bit_array()),
+            B::StringToBits => (vec![string()], bit_array()),
             B::BytesToString => {
                 return (
                     vec![ext("Words"), int().into(), int().into()],

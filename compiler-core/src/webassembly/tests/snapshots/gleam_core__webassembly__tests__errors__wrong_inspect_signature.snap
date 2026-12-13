@@ -1,10 +1,10 @@
 ---
 source: compiler-core/src/webassembly/tests/errors.rs
-expression: "\n@external(webassembly, \"builtins\", \"_inspect\")\nfn inspect(a: Int, b: Int) -> String\n\npub fn main() {\n    inspect(1, 2)\n}\n"
+expression: "\n@external(webassembly, \"builtins\", \"inspect\")\nfn inspect(a: Int, b: Int) -> String\n\npub fn main() {\n    inspect(1, 2)\n}\n"
 ---
 ----- SOURCE CODE
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: Int, b: Int) -> String
 
 pub fn main() {
@@ -13,4 +13,4 @@ pub fn main() {
 
 
 ----- ERROR
-WrongBuiltinFunctionSignature { location: SrcSpan { start: 48, end: 74 }, name: "_inspect", expected: "fn(a) -> String", got: "fn(Int, Int) -> String" }
+WrongBuiltinFunctionSignature { location: SrcSpan { start: 47, end: 73 }, name: "inspect", expected: "fn(a) -> String", got: "fn(Int, Int) -> String" }

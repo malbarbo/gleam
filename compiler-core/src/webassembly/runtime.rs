@@ -60,7 +60,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("builtins/js", include_str!("runtime/js.gleam")),
 ];
 
-/// The functions of the runtime that give `==`, `_hash` and the text of
+/// The functions of the runtime that give `==`, `hash` and the text of
 /// `string.inspect` of one of its types, when they are not structural.
 pub(super) struct Hooks {
     /// `fn(T, T) -> Bool`.

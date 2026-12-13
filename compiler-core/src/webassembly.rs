@@ -213,7 +213,7 @@ const MAIN: &str = "main";
 /// The module of the imports of WASI.
 const WASI_MODULE: &str = "wasi_snapshot_preview1";
 const BUILTINS_MODULE: &str = "builtins";
-const INSPECT: &str = "_inspect";
+const INSPECT: &str = "inspect";
 
 const EXIT: &str = "_exit";
 const PRINT: &str = "_print";
@@ -1143,7 +1143,7 @@ struct Generator<'a> {
     /// it and exits, with `failure = "exception"`, see `panic`.
     failure_tag: Option<walrus::TagId>,
     panic_exit: Option<FunctionId>,
-    /// The global of `_global_get` and `_global_set`, see `global`.
+    /// The global of `global_get` and `global_set`, see `global`.
     state_global: Option<GlobalId>,
     /// What an `Int` operation does when it overflows, and the functions
     /// that check the operations, see `overflow`.
@@ -6826,7 +6826,7 @@ impl<'a> Generator<'a> {
             BuiltinFunctionExternal::StringEndsWith => self.code_string_ends_with(),
             BuiltinFunctionExternal::StringLessThan => self.code_string_less_than(),
             BuiltinFunctionExternal::StringJoin => self.code_string_join(),
-            BuiltinFunctionExternal::StringBits => self.code_string_bits(),
+            BuiltinFunctionExternal::StringToBits => self.code_string_to_bits(),
             BuiltinFunctionExternal::BytesGet => self.code_bytes_get(),
             BuiltinFunctionExternal::BytesSet => self.code_bytes_set(),
             BuiltinFunctionExternal::BitsCopy => self.code_bits_copy(),

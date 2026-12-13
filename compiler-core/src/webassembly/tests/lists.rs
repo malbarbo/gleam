@@ -104,7 +104,7 @@ type Stream {
   End
 }
 
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(value: a) -> Int
 
 fn range(i: Int, acc: List(Int)) -> List(Int) {

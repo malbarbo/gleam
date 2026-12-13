@@ -279,5 +279,5 @@ fn line_to_string(line: Int) -> String {
 }
 
 @external(erlang, "binary", "part")
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn string_slice(string: String, index: Int, length: Int) -> String

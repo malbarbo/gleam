@@ -139,11 +139,11 @@ fn catch_releases_the_arena() {
         r#"
 type I32
 
-@external(webassembly, "builtins", "_arena_mark")
+@external(webassembly, "builtins", "arena_mark")
 fn arena_mark() -> I32
-@external(webassembly, "builtins", "_arena_alloc")
+@external(webassembly, "builtins", "arena_alloc")
 fn alloc(size: I32) -> I32
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn to_i32(n: Int) -> I32
 
 pub fn main() {
@@ -190,9 +190,9 @@ pub fn main() {
 fn catch_keeps_the_global() {
     run_exception_ok(
         r#"
-@external(webassembly, "builtins", "_global_get")
+@external(webassembly, "builtins", "global_get")
 fn global_get() -> dynamic.Dynamic
-@external(webassembly, "builtins", "_global_set")
+@external(webassembly, "builtins", "global_set")
 fn global_set(value: dynamic.Dynamic) -> Nil
 
 pub fn main() {

@@ -50,12 +50,12 @@ const readResult = (at, read) =>
 
 // Calls `f` the way the glue does: mark, lower, call with a return area, lift, release.
 function call(f, args, retSize, lift) {
-  const mark = x._arena_mark();
+  const mark = x.arena_mark();
   const lowered = args.flatMap((a) => (typeof a === "function" ? a() : [a]));
   const ret = retSize ? alloc(retSize) : undefined;
   const r = retSize ? (f(...lowered, ret), lift(ret)) : f(...lowered);
-  x._arena_release(mark);
-  assert.equal(x._arena_mark(), mark);
+  x.arena_release(mark);
+  assert.equal(x.arena_mark(), mark);
   return r;
 }
 
@@ -79,7 +79,7 @@ for (let i = 0; i < 1000; i++) {
 }
 
 // raw exports
-const scratch = x._arena_mark();
+const scratch = x.arena_mark();
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(1e-7, scratch))), "1.0e-7");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(-0.0, scratch))), "0.0");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._i64_to_str(-12n, scratch))), "-12");
@@ -99,14 +99,14 @@ written = null;
 
 // growing the memory
 const before = x.memory.buffer.byteLength;
-const mark = x._arena_mark();
+const mark = x.arena_mark();
 const big = alloc(before * 2);
 assert.ok(x.memory.buffer.byteLength >= big + before * 2);
-x._arena_release(mark);
+x.arena_release(mark);
 
 // the whole 4 GiB of memory, whose size in bytes does not fit in 32 bits
 x.memory.grow(65536 - x.memory.buffer.byteLength / 65536);
 assert.ok(alloc(16) > 0);
-x._arena_release(mark);
+x.arena_release(mark);
 
 console.log("smoke ok");

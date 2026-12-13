@@ -51,7 +51,7 @@ pub fn bit_array_from_bytes(bytes: Words, size: Int) -> Bits {
 
 /// The bytes of `string`.
 pub fn bit_array_from_string(string: String) -> Bits {
-  string_bits(string)
+  string_to_bits(string)
 }
 
 /// `bits` followed by `size` bits, which are zero, to be written after
@@ -177,7 +177,7 @@ pub fn bit_array_utf32_size(string: String) -> Int {
 /// The size of the UTF-16 or UTF-32 (`unit` 16 or 32) code units of
 /// `string`.
 fn unicode_size(string: String, unit: Int) -> Int {
-  let bits = string_bits(string)
+  let bits = string_to_bits(string)
   unicode_size_loop(bits.bytes, bits.start / 8, bits.end / 8, unit, 0)
 }
 
@@ -432,7 +432,7 @@ pub fn bit_array_write_utf8(bytes: Words, at: Int, string: String) -> Int {
       at + string_byte_size(string) * 8
     }
     _ -> {
-      let bits = string_bits(string)
+      let bits = string_to_bits(string)
       let size = bits.end - bits.start
       let _ = copy_bits(bytes, at, bits.bytes, bits.start, size)
       at + size
@@ -467,7 +467,7 @@ fn write_unicode(
   unit: Int,
   little: Bool,
 ) -> Int {
-  let bits = string_bits(string)
+  let bits = string_to_bits(string)
   let start = bits.start / 8
   write_unicode_loop(bytes, at, bits.bytes, start, bits.end / 8, unit, little)
 }
@@ -1437,78 +1437,78 @@ pub fn memory_read_bits(address: Int, size: Int) -> Bits {
 // -- Builtins -----------------------------------------------------------------
 
 /// A new array of `size` zero bytes.
-@external(webassembly, "builtins", "_bytes_new")
+@external(webassembly, "builtins", "bytes_new")
 fn bytes_new(size: Int) -> Words
 
 /// Whether the `size` bytes of `bytes` from `start` are UTF-8, without
 /// overlong encodings, surrogates or code points after U+10FFFF.
-@external(webassembly, "builtins", "_bytes_is_utf8")
+@external(webassembly, "builtins", "bytes_is_utf8")
 fn bytes_is_utf8(bytes: Words, start: Int, size: Int) -> Bool
 
-@external(webassembly, "builtins", "_bytes_size")
+@external(webassembly, "builtins", "bytes_size")
 fn bytes_size(bytes: Words) -> Int
 
-@external(webassembly, "builtins", "_bytes_get")
+@external(webassembly, "builtins", "bytes_get")
 fn bytes_get(bytes: Words, index: Int) -> Int
 
 /// Only on the bytes the caller has just created, or after the bits written
 /// to them.
-@external(webassembly, "builtins", "_bytes_set")
+@external(webassembly, "builtins", "bytes_set")
 fn bytes_set(bytes: Words, index: Int, byte: Int) -> Nil
 
 /// Writes `count` bits of `src` at `from` to `dst` at `at`. The bits of
 /// `dst` from `at` on are zero.
-@external(webassembly, "builtins", "_bits_copy")
+@external(webassembly, "builtins", "bits_copy")
 fn copy_bits(dst: Words, at: Int, src: Words, from: Int, count: Int) -> Nil
 
 /// Writes the UTF-8 bytes of `string` to `bytes` from the byte `at`. Only
 /// after the bits written to them.
-@external(webassembly, "builtins", "_bytes_write_string")
+@external(webassembly, "builtins", "bytes_write_string")
 fn bytes_write_string(bytes: Words, at: Int, string: String) -> Nil
 
-@external(webassembly, "builtins", "_cell_new")
+@external(webassembly, "builtins", "cell_new")
 fn cell_new(value: Int) -> Cell
 
-@external(webassembly, "builtins", "_cell_get")
+@external(webassembly, "builtins", "cell_get")
 fn cell_get(cell: Cell) -> Int
 
-@external(webassembly, "builtins", "_cell_set")
+@external(webassembly, "builtins", "cell_set")
 fn cell_set(cell: Cell, value: Int) -> Nil
 
 /// The bit array of the UTF-8 bytes of `string`.
-@external(webassembly, "builtins", "_string_bits")
-fn string_bits(string: String) -> Bits
+@external(webassembly, "builtins", "string_to_bits")
+fn string_to_bits(string: String) -> Bits
 
 /// The string of the `size` bytes of `bytes` from `start`, which are UTF-8.
-@external(webassembly, "builtins", "_bytes_to_string")
+@external(webassembly, "builtins", "bytes_to_string")
 fn bytes_to_string(bytes: Words, start: Int, size: Int) -> String
 
-@external(webassembly, "builtins", "_utf_codepoint_to_int")
+@external(webassembly, "builtins", "utf_codepoint_to_int")
 fn codepoint_to_int(codepoint: UtfCodepoint) -> Int
 
 /// The byte of the bits of `value` as a 64 bits float from bit `shift`.
-@external(webassembly, "builtins", "_float64_byte")
+@external(webassembly, "builtins", "float64_byte")
 fn float64_byte(value: Float, shift: Int) -> Int
 
 /// The byte of the bits of `value` as a 32 bits float from bit `shift`.
-@external(webassembly, "builtins", "_float32_byte")
+@external(webassembly, "builtins", "float32_byte")
 fn float32_byte(value: Float, shift: Int) -> Int
 
 /// The float of the high and the low 32 bits of a 64 bits float.
-@external(webassembly, "builtins", "_float64_from_bits")
+@external(webassembly, "builtins", "float64_from_bits")
 fn float64_from_bits(high: Int, low: Int) -> Float
 
 /// The float of the bits of a 32 bits float.
-@external(webassembly, "builtins", "_float32_from_bits")
+@external(webassembly, "builtins", "float32_from_bits")
 fn float32_from_bits(bits: Int) -> Float
 
 type I32
 
-@external(webassembly, "builtins", "_int_to_i32")
+@external(webassembly, "builtins", "int_to_i32")
 fn int_to_i32(value: Int) -> I32
 
-@external(webassembly, "builtins", "_bytes_to_memory")
+@external(webassembly, "builtins", "bytes_to_memory")
 fn bytes_to_memory(bytes: Words, start: Int, size: Int, address: I32) -> Nil
 
-@external(webassembly, "builtins", "_bytes_from_memory")
+@external(webassembly, "builtins", "bytes_from_memory")
 fn bytes_from_memory(address: I32, size: Int) -> Words

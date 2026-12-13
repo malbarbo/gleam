@@ -19,21 +19,21 @@ fn run_ok(src: &str, files: &[(&str, &str)]) -> WasmOutput {
 }
 
 const BUILTINS: &str = r#"
-@external(webassembly, "builtins", "_string_byte_size")
+@external(webassembly, "builtins", "string_byte_size")
 fn byte_size(a: String) -> Int
-@external(webassembly, "builtins", "_string_codeunit_slice")
+@external(webassembly, "builtins", "string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, len: Int) -> String
-@external(webassembly, "builtins", "_string_starts_with")
+@external(webassembly, "builtins", "string_starts_with")
 fn starts_with(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_ends_with")
+@external(webassembly, "builtins", "string_ends_with")
 fn ends_with(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_less_than")
+@external(webassembly, "builtins", "string_less_than")
 fn less_than(a: String, b: String) -> Bool
-@external(webassembly, "builtins", "_string_join")
+@external(webassembly, "builtins", "string_join")
 fn join(a: List(String), separator: String) -> String
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(a: a) -> String
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 fn hash(a: a) -> Int
 @external(webassembly, "builtins", "float_parse")
 fn parse_float(a: String) -> Result(Float, Nil)

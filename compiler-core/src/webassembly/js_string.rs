@@ -721,7 +721,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `_string_join(strings, separator)`:
+    /// `string_join(strings, separator)`:
     /// a JavaScript string is a rope, so the strings are concatenated one
     /// after the other.
     pub(super) fn code_js_string_join(&mut self, js: JsString) -> FunctionId {

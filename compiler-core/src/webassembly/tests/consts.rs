@@ -458,7 +458,7 @@ type T {
 const x = B(1.0)
 const w = [x]
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn main() {

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! The global `Dynamic` of a program, which `_global_get` reads and
-//! `_global_set` writes. The standard library keeps its global state in it.
+//! The global `Dynamic` of a program, which `global_get` reads and
+//! `global_set` writes. The standard library keeps its global state in it.
 
 use super::*;
 use dynamic::DYNAMIC_MODULE;
 
 impl Generator<'_> {
-    /// `_global_get()`, the value of the global, or `Nil` before the first
-    /// `_global_set`.
+    /// `global_get()`, the value of the global, or `Nil` before the first
+    /// `global_set`.
     pub(super) fn code_global_get(&mut self) -> FunctionId {
         let global = self.state_global();
         let dynamic_nil = self.dynamic_nil();
@@ -33,7 +33,7 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// `_global_set(value)`.
+    /// `global_set(value)`.
     pub(super) fn code_global_set(&mut self) -> FunctionId {
         let global = self.state_global();
         let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);

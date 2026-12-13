@@ -30,13 +30,13 @@ const DEBUG: &str = r#"
 import gleam/dynamic.{type Dynamic}
 import gleam/option.{type Option, None, Some}
 
-@external(webassembly, "builtins", "_global_get")
+@external(webassembly, "builtins", "global_get")
 fn global_get() -> Dynamic
-@external(webassembly, "builtins", "_global_set")
+@external(webassembly, "builtins", "global_set")
 fn global_set(value: Dynamic) -> Nil
 @external(webassembly, "builtins", "dynamic_inspect")
 fn inspect(data: Dynamic) -> String
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect_int(value: Int) -> String
 
 pub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -> Nil {
@@ -234,7 +234,7 @@ import gleam/option.{type Option}
 fn object() -> a
 @external(webassembly, "./ffi.mjs", "log")
 fn log(text: String) -> Nil
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 fn inspect(value: a) -> String
 
 pub fn print(_file: String, _line: Int, _message: Option(String), _value: Dynamic) -> Nil {

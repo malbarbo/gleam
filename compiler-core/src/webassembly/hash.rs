@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! `_hash(T)`: a structural hash generated for each type, consistent with
+//! `hash(T)`: a structural hash generated for each type, consistent with
 //! `_equal(T)` (equal values have equal hashes). It mirrors the code of the
 //! equality, with the same dispatch on tags and the same field mapping. The
 //! standard library declares it as
-//! `@external(webassembly, "builtins", "_hash") fn hash(x: a) -> Int` and uses
+//! `@external(webassembly, "builtins", "hash") fn hash(x: a) -> Int` and uses
 //! it for its hash tries.
 
 use super::*;
 
-pub(super) const HASH: &str = "_hash";
+pub(super) const HASH: &str = "hash";
 
 /// How to hash a value of a type: inline for the types that are numbers in
 /// wasm, by calling a generated function otherwise.
@@ -34,7 +34,7 @@ pub(super) const SEED: i32 = 0x2545_F491;
 pub(super) const MULTIPLIER: i32 = 0x0100_0193;
 
 impl<'a> Generator<'a> {
-    /// The `_hash` external with the type `fn(T) -> Int`.
+    /// The `hash` external with the type `fn(T) -> Int`.
     pub(super) fn function_hash_external(&mut self, fn_type: &Arc<Type>) -> Id {
         let (params, _) = fn_type.fn_types().expect("hash must be a function type");
         let arg_type = params.into_iter().next().expect("hash takes one argument");

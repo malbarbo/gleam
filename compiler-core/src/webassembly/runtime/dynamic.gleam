@@ -8,7 +8,7 @@
 //// dicts have their own variants; any other value is boxed in `DOther`,
 //// together with a table of functions generated for its type.
 ////
-//// `_dynamic_cast`, which turns a value of any type into a `Dynamic`, needs
+//// `dynamic_cast`, which turns a value of any type into a `Dynamic`, needs
 //// the static type of the value, so the compiler generates it for each type,
 //// with the constructors of this module. The other functions don't need it.
 ////
@@ -122,12 +122,12 @@ pub fn dynamic_dict(value: Dict(Dynamic, Dynamic)) -> Dynamic {
   DDict(value)
 }
 
-/// Used by `_dynamic_cast` for the lists of other types than `Dynamic`.
+/// Used by `dynamic_cast` for the lists of other types than `Dynamic`.
 pub fn dynamic_list_with(list: List(a), cast: fn(a) -> Dynamic) -> Dynamic {
   DList(map(list, cast, []))
 }
 
-/// Used by `_dynamic_cast` for the dicts of other types than `Dynamic`.
+/// Used by `dynamic_cast` for the dicts of other types than `Dynamic`.
 pub fn dynamic_dict_with(
   dict: Dict(k, v),
   cast_key: fn(k) -> Dynamic,
@@ -140,13 +140,13 @@ pub fn dynamic_dict_with(
   )
 }
 
-/// Used by `_dynamic_cast` for tuples and arrays, whose cast elements it puts
+/// Used by `dynamic_cast` for tuples and arrays, whose cast elements it puts
 /// in an array.
 pub fn dynamic_from_array(value: Array(Dynamic)) -> Dynamic {
   DArray(value)
 }
 
-/// Used by `_dynamic_cast` for the other types.
+/// Used by `dynamic_cast` for the other types.
 pub fn dynamic_other(
   value: AnyRef,
   name: String,
@@ -361,7 +361,7 @@ pub fn dynamic_inspect(value: Dynamic) -> String {
 }
 
 @external(erlang, "gleam_stdlib", "identity")
-@external(webassembly, "builtins", "_utf_codepoint_to_int")
+@external(webassembly, "builtins", "utf_codepoint_to_int")
 fn utf_codepoint_to_int(value: UtfCodepoint) -> Int
 
 // -- Lists --------------------------------------------------------------------

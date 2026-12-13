@@ -37,10 +37,10 @@ pub fn to_string(x: BitArray) -> Result(String, Nil)
 @external(webassembly, "builtins", "bit_array_compare")
 pub fn compare(a: BitArray, b: BitArray) -> Int
 
-@external(webassembly, "builtins", "_inspect")
+@external(webassembly, "builtins", "inspect")
 pub fn inspect(value: a) -> String
 
-@external(webassembly, "builtins", "_hash")
+@external(webassembly, "builtins", "hash")
 pub fn hash(value: a) -> Int
 "#;
 
@@ -541,7 +541,7 @@ fn id(x: a) -> a {
   x
 }
 
-@external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
 fn cp(value: Int) -> UtfCodepoint
 
 pub fn main() {
@@ -1258,7 +1258,7 @@ fn pattern_codepoints() {
     let _ = run(r##"
 import bit_array.{inspect}
 
-@external(webassembly, "builtins", "_utf_codepoint_to_int")
+@external(webassembly, "builtins", "utf_codepoint_to_int")
 fn int(codepoint: UtfCodepoint) -> Int
 
 fn codepoints(b: BitArray) -> String {

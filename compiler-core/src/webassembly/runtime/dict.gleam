@@ -845,7 +845,7 @@ fn merge(
 }
 
 @external(erlang, "gleam_stdlib", "less_than")
-@external(webassembly, "builtins", "_string_less_than")
+@external(webassembly, "builtins", "string_less_than")
 fn string_less_than(a: String, b: String) -> Bool
 
 // -- Invariants (for tests) ---------------------------------------------------
