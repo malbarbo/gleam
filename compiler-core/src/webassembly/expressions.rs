@@ -330,14 +330,13 @@ impl<'a> Generator<'a> {
         for assignment in assignments {
             // The references to a pipe variable are defined at its value
             self.bind(assignment.value.location(), &assignment.value);
-            let local = self.named_local(
-                &assignment.type_(),
+            let local = self.expression_local(
+                instructions,
+                &scope,
+                &assignment.value,
                 "pipeline_assignment",
                 assignment.location,
             );
-            let _ = instructions
-                .expression(self, scope.clone(), &assignment.value)
-                .local_set(local);
             scope = scope.insert_local(assignment.name.clone(), local);
         }
         scope
@@ -352,10 +351,8 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         record: &TypedExpr,
     ) -> Scope {
-        let local = self.named_local(&record.type_(), "record", record.location());
-        let _ = instructions
-            .expression(self, scope.clone(), record)
-            .local_set(local);
+        let local =
+            self.expression_local(instructions, &scope, record, "record", record.location());
         scope.insert_local(name.clone(), local)
     }
 

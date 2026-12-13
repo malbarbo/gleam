@@ -22,12 +22,13 @@ impl<'a> Generator<'a> {
                 // Subject is a local variable — reuse its existing local
                 subjects_locals.push(scope.local(name));
             } else {
-                let index = self.named_local(&subject.type_(), "subject", subject.location());
-                // evaluate and save subject into a new local
-                let _ = instructions
-                    .expression(self, scope.clone(), subject)
-                    .local_set(index);
-                subjects_locals.push(index);
+                subjects_locals.push(self.expression_local(
+                    instructions,
+                    scope,
+                    subject,
+                    "subject",
+                    subject.location(),
+                ));
             }
         }
         subjects_locals

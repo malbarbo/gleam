@@ -86,4 +86,20 @@ impl Generator<'_> {
         self.wasm_module.locals.get_mut(local).name = Some(format!("{name}{primes}"));
         local
     }
+
+    /// A new local with the value of `expression`, named as `named_local` does.
+    pub(super) fn expression_local(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
+        expression: &TypedExpr,
+        prefix: &str,
+        location: SrcSpan,
+    ) -> LocalId {
+        let local = self.named_local(&expression.type_(), prefix, location);
+        let _ = instructions
+            .expression(self, scope.clone(), expression)
+            .local_set(local);
+        local
+    }
 }

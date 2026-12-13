@@ -526,10 +526,8 @@ impl<'a> Generator<'a> {
         if operand.is_var() {
             return (operand.clone(), AssertedValue::Var);
         }
-        let local = self.named_local(&operand.type_(), "asserted", operand.location());
-        let _ = instructions
-            .expression(self, scope.clone(), operand)
-            .local_set(local);
+        let local =
+            self.expression_local(instructions, scope, operand, "asserted", operand.location());
         let name: EcoString = ecow::eco_format!("asserted@{}", operand.location().start);
         *scope = scope.insert_local(name.clone(), local);
         let location = operand.location();

@@ -90,10 +90,13 @@ impl<'a> Generator<'a> {
         remaining: &[TypedStatement],
         tail: bool,
     ) {
-        let right = self.named_local(&assignment.type_(), "assignment", assignment.location);
-        let _ = instructions
-            .expression(self, scope.clone(), &assignment.value)
-            .local_set(right);
+        let right = self.expression_local(
+            instructions,
+            &scope,
+            &assignment.value,
+            "assignment",
+            assignment.location,
+        );
 
         let last_type = remaining
             .last()
