@@ -20,10 +20,7 @@ impl WasmInt {
 
     /// The name of the type in the configuration.
     pub(super) fn name(&self) -> &'static str {
-        match self {
-            WasmInt::I32 => "I32",
-            WasmInt::I64 => "I64",
-        }
+        self.number().into()
     }
 
     /// Whether `value` is an `Int`.
@@ -302,10 +299,7 @@ impl WasmFloat {
 
     /// The name of the type in the configuration.
     pub(super) fn name(&self) -> &'static str {
-        match self {
-            WasmFloat::F32 => "F32",
-            WasmFloat::F64 => "F64",
-        }
+        self.number().into()
     }
 
     /// The value of the float literal `value` in this type, if it is finite, as
