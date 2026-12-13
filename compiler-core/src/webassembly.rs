@@ -92,7 +92,8 @@ use memory::*;
 use monomorphize::*;
 use overflow::{IntOperation, divisor_is_safe};
 use panic::{
-    AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
+    AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, Failures, STACK_OVERFLOW_TRY,
+    run_error_type,
 };
 use patterns::*;
 use program::*;
@@ -384,26 +385,9 @@ struct Generator<'a> {
     wasm_types: WasmTypes,
     types: CustomTypes,
     specializations: Specializations,
-    /// The closure singleton of each code function.
-    closure_globals: HashMap<FunctionId, GlobalId>,
-    /// The closure singleton of each function used as a value, by the
-    /// qualified name of its type: an external with a generic signature has
-    /// one function for all its types.
-    function_closures: HashMap<(FunctionId, EcoString), GlobalId>,
-    /// The closure code of each function used as a value, by the qualified
-    /// name of its type and the number of its first params that are captures.
-    adapters: HashMap<(FunctionId, EcoString, usize), FunctionId>,
-    builtins: HashMap<BuiltinFunction, FunctionId>,
-    /// The indexes of the constructors with values of each custom type, by
-    /// the qualified name of its representation, see `constructed`.
-    constructed: HashMap<EcoString, HashSet<usize>>,
-    /// The functions of constructors without values yet, by the qualified
-    /// name of the representation of their type and the index of the
-    /// constructor, see `get_function_constructor`.
-    pending: HashMap<(EcoString, usize), Vec<PendingFunction<'a>>>,
-    builtins_external: HashMap<BuiltinFunctionExternal, FunctionId>,
-    /// The builtin of each function of `builtins_external`.
-    builtins_external_ids: HashMap<FunctionId, BuiltinFunctionExternal>,
+    closures: Closures,
+    builtins: Builtins,
+    constructors: Constructors<'a>,
     /// The functions of builtins-wasm, by name.
     rust_functions: HashMap<EcoString, FunctionId>,
     main: Option<FunctionId>,
@@ -414,10 +398,7 @@ struct Generator<'a> {
     /// a `HashMap` here would make the emitted module differ between runs of
     /// the compiler over the same source.
     strings: IndexMap<EcoString, GlobalId>,
-    /// The bit arrays of literals, see `bit_array_global`.
-    bit_arrays: IndexMap<Bits, GlobalId>,
-    /// `bit_array_from_bytes` of the runtime, once a bit array is used.
-    bit_array_from_bytes: Option<FunctionId>,
+    bit_arrays: BitArrays,
     consts: Vec<WasmConst>,
     /// The global of each constant of the main module. A function constant has
     /// the global of the closure of the function.
@@ -430,22 +411,15 @@ struct Generator<'a> {
     host_globals: HashMap<EcoString, GlobalId>,
     /// The module function that is being generated.
     context: FunctionContext,
-    /// `_panic`, when it is called, see `panic`.
-    panic: Option<FunctionId>,
-    /// The tag of the exception of a failure, and the function that prints
-    /// it and exits, with `failure = "exception"`, see `panic`.
-    failure_tag: Option<walrus::TagId>,
-    panic_exit: Option<FunctionId>,
+    failures: Failures,
     /// The global of `global_get` and `global_set`, see `global`.
     state_global: Option<GlobalId>,
     /// The functions that check the `Int` operations, see `overflow`.
     checked_int: HashMap<IntOperation, FunctionId>,
     /// The globals of the depth of the calls and of its limit, see `stack`.
     stack_depth: Option<(GlobalId, GlobalId)>,
-    /// The lines of the calls, and the name and the file of each function
-    /// that has them, with `call_lines`, see `lines`.
-    call_lines: Option<Rc<lines::CallLines>>,
-    call_lines_functions: HashMap<FunctionId, (EcoString, EcoString)>,
+    /// With `call_lines`, see `lines`.
+    lines: Option<lines::LineRecords>,
     /// The function of `start`, used with the type of `main`, and the closure
     /// of `main` that `_start` passes to it.
     main_start: Option<(FunctionId, GlobalId)>,
@@ -498,33 +472,24 @@ impl<'a> Generator<'a> {
             wasm_types,
             types: CustomTypes::default(),
             specializations: Specializations::default(),
-            closure_globals: HashMap::new(),
-            function_closures: HashMap::new(),
-            adapters: HashMap::new(),
-            builtins: HashMap::new(),
-            constructed: HashMap::new(),
-            pending: HashMap::new(),
-            builtins_external: HashMap::new(),
-            builtins_external_ids: HashMap::new(),
+            closures: Closures::default(),
+            builtins: Builtins::default(),
+            constructors: Constructors::default(),
             rust_functions: HashMap::new(),
             main: None,
             error: None,
             strings: IndexMap::new(),
-            bit_arrays: IndexMap::new(),
-            bit_array_from_bytes: None,
+            bit_arrays: BitArrays::default(),
             consts: vec![],
             constants: HashMap::new(),
             functions: HashMap::new(),
             host_globals: HashMap::new(),
             context: FunctionContext::outside(&program.module.name),
-            panic: None,
-            failure_tag: None,
-            panic_exit: None,
+            failures: Failures::default(),
             state_global: None,
             checked_int: HashMap::new(),
             stack_depth: None,
-            call_lines: call_lines.then(Rc::default),
-            call_lines_functions: HashMap::new(),
+            lines: call_lines.then(lines::LineRecords::default),
             main_start: None,
             javascript_host,
             calls_host: false,

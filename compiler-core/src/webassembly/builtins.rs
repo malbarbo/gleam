@@ -409,6 +409,27 @@ impl From<Arc<Type>> for BuiltinType {
     }
 }
 
+/// The functions of the builtins that the module has.
+#[derive(Default)]
+pub(super) struct Builtins {
+    functions: HashMap<BuiltinFunction, FunctionId>,
+    external: HashMap<BuiltinFunctionExternal, FunctionId>,
+    /// The builtin of each function of `external`.
+    external_of: HashMap<FunctionId, BuiltinFunctionExternal>,
+}
+
+impl Builtins {
+    pub(super) fn get(&self, builtin: &BuiltinFunction) -> Option<FunctionId> {
+        self.functions.get(builtin).copied()
+    }
+
+    /// The builtin whose function is `id`, when an external function of the
+    /// program is bound to it.
+    pub(super) fn external_of(&self, id: FunctionId) -> Option<BuiltinFunctionExternal> {
+        self.external_of.get(&id).copied()
+    }
+}
+
 impl<'a> Generator<'a> {
     /// A function on values of `never_type`, which do not exist.
     pub(super) fn code_never(&mut self, params: &[ValType], results: &[ValType]) -> FunctionId {
@@ -426,21 +447,26 @@ impl<'a> Generator<'a> {
         builtin: BuiltinFunction,
         code_fn: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        if let Some(index) = self.builtins.get(&builtin) {
-            return *index;
+        if let Some(id) = self.builtins.get(&builtin) {
+            return id;
         }
-        // Register a placeholder FunctionId so recursive references can resolve;
-        // later we swap its body with the real one.
-        let (params, results) = self.builtin_type(&builtin);
-        let placeholder_id = self.allocate_placeholder_function(&builtin.name(), &params, &results);
-        let _ = self.builtins.insert(builtin, placeholder_id);
+        let function = self.builtin_placeholder(builtin);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
-            return placeholder_id;
+            return function;
         }
-        let real_id = code_fn(self);
-        replace_function_body(&mut self.wasm_module, placeholder_id, real_id);
-        placeholder_id
+        let code = code_fn(self);
+        replace_function_body(&mut self.wasm_module, function, code);
+        function
+    }
+
+    /// Adds the function of `builtin`, still without its code, so recursive
+    /// references can find it. `replace_function_body` gives it the code.
+    pub(super) fn builtin_placeholder(&mut self, builtin: BuiltinFunction) -> FunctionId {
+        let (params, results) = self.builtin_type(&builtin);
+        let function = self.allocate_placeholder_function(&builtin.name(), &params, &results);
+        let _ = self.builtins.functions.insert(builtin, function);
+        function
     }
 
     /// The wasm type of a param or of the result of a builtin.
@@ -508,7 +534,7 @@ impl<'a> Generator<'a> {
         &mut self,
         builtin: BuiltinFunctionExternal,
     ) -> FunctionId {
-        if let Some(id) = self.builtins_external.get(&builtin) {
+        if let Some(id) = self.builtins.external.get(&builtin) {
             return *id;
         }
 
@@ -592,8 +618,8 @@ impl<'a> Generator<'a> {
             | BuiltinFunctionExternal::MemoryStoreI64 => self.code_builtin_inline(builtin),
         };
         self.wasm_module.funcs.get_mut(index).name = Some(builtin.name().to_string());
-        let _ = self.builtins_external.insert(builtin, index);
-        let _ = self.builtins_external_ids.insert(index, builtin);
+        let _ = self.builtins.external.insert(builtin, index);
+        let _ = self.builtins.external_of.insert(index, builtin);
         index
     }
 }

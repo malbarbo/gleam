@@ -420,6 +420,15 @@ impl Write {
     }
 }
 
+/// The bit arrays of the literals, which the start function creates.
+#[derive(Default)]
+pub(super) struct BitArrays {
+    /// The global of each one, see `bit_array_global`.
+    globals: IndexMap<Bits, GlobalId>,
+    /// `bit_array_from_bytes` of the runtime, once a bit array is used.
+    from_bytes: Option<FunctionId>,
+}
+
 impl Generator<'_> {
     /// Creates the bit array of `segments`. A literal one is a global, a
     /// single `bits` segment is its value, and any other one evaluates the
@@ -617,7 +626,7 @@ impl Generator<'_> {
 
     /// The `bit_array_from_bytes` of the runtime.
     pub(super) fn bit_array_from_bytes_id(&mut self) -> FunctionId {
-        if let Some(id) = self.bit_array_from_bytes {
+        if let Some(id) = self.bit_arrays.from_bytes {
             return id;
         }
         let bytes_type = self.runtime_named_type(BIT_ARRAY_MODULE, "Words", vec![]);
@@ -627,7 +636,7 @@ impl Generator<'_> {
             vec![bytes_type, type_::int()],
             type_::bit_array(),
         );
-        self.bit_array_from_bytes = Some(id);
+        self.bit_arrays.from_bytes = Some(id);
         id
     }
 
@@ -811,7 +820,7 @@ impl Generator<'_> {
     /// The global with the bit array of `bits`, which the start function
     /// creates (see `code_bit_arrays`).
     pub(super) fn bit_array_global(&mut self, bits: Bits) -> GlobalId {
-        if let Some(id) = self.bit_arrays.get(&bits) {
+        if let Some(id) = self.bit_arrays.globals.get(&bits) {
             return *id;
         }
         // Asked now, as the start function is generated after the
@@ -826,19 +835,19 @@ impl Generator<'_> {
         );
         self.wasm_module.globals.get_mut(id).name = Some(format!(
             "bit_array@{}<{} bits>",
-            self.bit_arrays.len(),
+            self.bit_arrays.globals.len(),
             bits.size
         ));
-        let _ = self.bit_arrays.insert(bits, id);
+        let _ = self.bit_arrays.globals.insert(bits, id);
         id
     }
 
     /// Creates the bit arrays of the literals, in the start function.
     pub(super) fn code_bit_arrays(&mut self, instructions: &mut Instructions<'_, '_>) {
-        let Some(from_bytes) = self.bit_array_from_bytes else {
+        let Some(from_bytes) = self.bit_arrays.from_bytes else {
             return;
         };
-        for (bits, index) in self.bit_arrays.clone() {
+        for (bits, index) in self.bit_arrays.globals.clone() {
             self.push_words(instructions, bits.bytes);
             let _ = instructions
                 .int_const(&bits.size.into())

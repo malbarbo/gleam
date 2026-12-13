@@ -142,6 +142,26 @@ impl RunFunction {
     }
 }
 
+/// The functions and the exception of the failures, once the program needs
+/// them.
+#[derive(Default)]
+pub(super) struct Failures {
+    /// `_panic`.
+    panic: Option<FunctionId>,
+    /// The tag of the exception of a failure, with `failure = "exception"`.
+    tag: Option<walrus::TagId>,
+    /// `_panic_exit`, with `failure = "exception"`.
+    panic_exit: Option<FunctionId>,
+}
+
+impl Failures {
+    /// What `_start` needs to end the program with a failure that nothing
+    /// caught: the tag of its exception, and `_panic_exit`.
+    pub(super) fn uncaught(&self) -> Option<(walrus::TagId, FunctionId)> {
+        self.tag.zip(self.panic_exit)
+    }
+}
+
 impl<'a> Generator<'a> {
     /// Calls `_panic` for `error` at `start`, with the message `message`, if
     /// the program gave one.
@@ -440,16 +460,16 @@ impl<'a> Generator<'a> {
     /// `_panic(what, location.., message)`, where `what` is the `Cause` of the
     /// failure, or only its `Kind`, see `keeps_failures`.
     fn function_panic(&mut self) -> FunctionId {
-        if let Some(panic) = self.panic {
+        if let Some(panic) = self.failures.panic {
             return panic;
         }
         let types = self.panic_params();
         let params = self.val_types(types.iter().cloned());
         let panic = self.allocate_placeholder_function(PANIC, &params, &[]);
         // The code that makes the error of the host may fail too.
-        self.panic = Some(panic);
+        self.failures.panic = Some(panic);
         if self.config.failure == WasmFailure::Exception {
-            self.panic_exit = Some(self.code_panic_exit());
+            self.failures.panic_exit = Some(self.code_panic_exit());
         }
         let code = self.code_panic(types, &params);
         replace_function_body(&mut self.wasm_module, panic, code);
@@ -476,13 +496,13 @@ impl<'a> Generator<'a> {
 
     /// The tag of the exception of a failure.
     pub(super) fn failure_tag(&mut self) -> walrus::TagId {
-        if let Some(tag) = self.failure_tag {
+        if let Some(tag) = self.failures.tag {
             return tag;
         }
         let failure = self.val_type(&self.failure_type());
         let type_ = self.wasm_module.types.add(&[failure], &[]);
         let tag = self.wasm_module.tags.add(type_);
-        self.failure_tag = Some(tag);
+        self.failures.tag = Some(tag);
         tag
     }
 

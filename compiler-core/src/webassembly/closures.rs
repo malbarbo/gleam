@@ -14,6 +14,21 @@ pub(super) struct ClosureType {
     pub(super) code_type_index: TypeId,
 }
 
+/// The closures of the functions without captures, and the codes that they
+/// call.
+#[derive(Default)]
+pub(super) struct Closures {
+    /// The closure singleton of each code function.
+    globals: HashMap<FunctionId, GlobalId>,
+    /// The closure singleton of each function used as a value, by the
+    /// qualified name of its type: an external with a generic signature has
+    /// one function for all its types.
+    functions: HashMap<(FunctionId, EcoString), GlobalId>,
+    /// The closure code of each function used as a value, by the qualified
+    /// name of its type and the number of its first params that are captures.
+    adapters: HashMap<(FunctionId, EcoString, usize), FunctionId>,
+}
+
 impl<'a> Generator<'a> {
     /// The closure types of functions with these arguments and return. They
     /// are created once for each signature, in their own rec group:
@@ -135,7 +150,7 @@ impl<'a> Generator<'a> {
 
     /// The closure of the code function `code`, a singleton global.
     pub(super) fn closure_global(&mut self, code: FunctionId, closure: &ClosureType) -> GlobalId {
-        if let Some(global) = self.closure_globals.get(&code) {
+        if let Some(global) = self.closures.globals.get(&code) {
             return *global;
         }
         let name = self.wasm_module.funcs.get(code).name.clone();
@@ -149,7 +164,7 @@ impl<'a> Generator<'a> {
             ]),
         );
         self.wasm_module.globals.get_mut(global).name = name;
-        let _ = self.closure_globals.insert(code, global);
+        let _ = self.closures.globals.insert(code, global);
         global
     }
 
@@ -159,12 +174,12 @@ impl<'a> Generator<'a> {
         let (arguments, return_) = type_.fn_types().expect("function type");
         let (name, closure) = self.named_closure_type(arguments, return_);
         let key = (function, name);
-        if let Some(global) = self.function_closures.get(&key) {
+        if let Some(global) = self.closures.functions.get(&key) {
             return *global;
         }
         let code = self.closure_adapter(function, type_, &[]);
         let global = self.closure_global(code, &closure);
-        let _ = self.function_closures.insert(key, global);
+        let _ = self.closures.functions.insert(key, global);
         global
     }
 
@@ -180,7 +195,7 @@ impl<'a> Generator<'a> {
         let (arguments, return_) = type_.fn_types().expect("function type");
         let (name, closure) = self.named_closure_type(arguments, return_);
         let key = (function, name, captures.len());
-        if let Some(adapter) = self.adapters.get(&key) {
+        if let Some(adapter) = self.closures.adapters.get(&key) {
             return *adapter;
         }
         let function_type = self.wasm_module.funcs.get(function).ty();
@@ -219,7 +234,7 @@ impl<'a> Generator<'a> {
         }
         let _ = instructions.return_call(function).end();
         let code = adapter.finish(self);
-        let _ = self.adapters.insert(key, code);
+        let _ = self.closures.adapters.insert(key, code);
         if let Some(known) = self.specializations.returns.get(&function).copied() {
             let _ = self.specializations.returns.insert(code, known);
         }

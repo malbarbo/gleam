@@ -59,13 +59,22 @@ impl CallLines {
     }
 }
 
+/// What the section has, while the module is generated.
+#[derive(Default)]
+pub(super) struct LineRecords {
+    calls: Rc<CallLines>,
+    /// The name and the file of each function that has lines.
+    functions: HashMap<FunctionId, (EcoString, EcoString)>,
+}
+
 impl Generator<'_> {
     /// The lines of the calls when the function that is being generated
     /// records them, see `lines`.
     pub(super) fn call_lines(&self) -> Option<Rc<CallLines>> {
-        self.call_lines
-            .clone()
+        self.lines
+            .as_ref()
             .filter(|_| !self.program.is_runtime(&self.context.module))
+            .map(|lines| lines.calls.clone())
     }
 
     /// Makes `start` the position of the calls that follow, and gives the
@@ -78,28 +87,31 @@ impl Generator<'_> {
     }
 
     pub(super) fn restore_call_line(&self, line: Option<u32>) {
-        if let (Some(lines), Some(line)) = (&self.call_lines, line) {
-            lines.line.set(line);
+        if let (Some(lines), Some(line)) = (&self.lines, line) {
+            lines.calls.line.set(line);
         }
     }
 
     /// Records `name` as the name of the function `id` of the module that
     /// is being compiled, when it records its lines.
     pub(super) fn record_call_lines_function(&mut self, id: FunctionId, name: EcoString) {
-        if self.call_lines().is_some() {
-            let file = self.program.source_file(&self.context.module);
-            let _ = self.call_lines_functions.insert(id, (name, file));
+        let module = &self.context.module;
+        if let Some(lines) = &mut self.lines
+            && !self.program.is_runtime(module)
+        {
+            let file = self.program.source_file(module);
+            let _ = lines.functions.insert(id, (name, file));
         }
     }
 
     /// Adds the section to the module, when it records the lines.
     pub(super) fn add_lines_section(&mut self) {
-        let Some(lines) = self.call_lines.take() else {
+        let Some(lines) = self.lines.take() else {
             return;
         };
         let _ = self.wasm_module.customs.add(LinesSection {
-            lines: lines.lines.take(),
-            functions: std::mem::take(&mut self.call_lines_functions),
+            lines: lines.calls.lines.take(),
+            functions: lines.functions,
             calls: vec![],
             ranges: vec![],
         });

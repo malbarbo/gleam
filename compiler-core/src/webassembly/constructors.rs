@@ -8,10 +8,22 @@
 use super::*;
 
 /// A function of `get_function_constructor` and the code of its body.
-pub(super) type PendingFunction<'a> = (
+type PendingFunction<'a> = (
     FunctionId,
     Box<dyn FnOnce(&mut Generator<'a>) -> FunctionId + 'a>,
 );
+
+/// Which constructors the program uses.
+#[derive(Default)]
+pub(super) struct Constructors<'a> {
+    /// The indexes of the constructors with values of each custom type, by
+    /// the qualified name of its representation, see `constructed`.
+    constructed: HashMap<EcoString, HashSet<usize>>,
+    /// The functions of constructors without values yet, by the qualified
+    /// name of the representation of their type and the index of the
+    /// constructor, see `get_function_constructor`.
+    pending: HashMap<(EcoString, usize), Vec<PendingFunction<'a>>>,
+}
 
 impl<'a> Generator<'a> {
     pub(super) fn variant_constructor(
@@ -177,13 +189,12 @@ impl<'a> Generator<'a> {
             return self.get_function_builtin(builtin, code_fn);
         }
         if let Some(function) = self.builtins.get(&builtin) {
-            return *function;
+            return function;
         }
-        let (params, results) = self.builtin_type(&builtin);
-        let function = self.allocate_placeholder_function(&builtin.name(), &params, &results);
-        let _ = self.builtins.insert(builtin, function);
+        let function = self.builtin_placeholder(builtin);
         let key = (qualified_type_name(&self.represent(type_)), index);
-        self.pending
+        self.constructors
+            .pending
             .entry(key)
             .or_default()
             .push((function, Box::new(code_fn)));
@@ -196,6 +207,7 @@ impl<'a> Generator<'a> {
     pub(super) fn constructed(&mut self, type_: &Arc<Type>, index: usize) {
         let name = qualified_type_name(&self.represent(type_));
         if !self
+            .constructors
             .constructed
             .entry(name.clone())
             .or_default()
@@ -203,7 +215,12 @@ impl<'a> Generator<'a> {
         {
             return;
         }
-        for (function, code_fn) in self.pending.remove(&(name, index)).unwrap_or_default() {
+        for (function, code_fn) in self
+            .constructors
+            .pending
+            .remove(&(name, index))
+            .unwrap_or_default()
+        {
             let id = code_fn(self);
             replace_function_body(&mut self.wasm_module, function, id);
         }
@@ -212,7 +229,8 @@ impl<'a> Generator<'a> {
     /// Whether the program constructs values of the constructor at `index`
     /// of `type_`.
     fn is_constructed(&self, type_: &Arc<Type>, index: usize) -> bool {
-        self.constructed
+        self.constructors
+            .constructed
             .get(&qualified_type_name(&self.represent(type_)))
             .is_some_and(|indexes| indexes.contains(&index))
     }

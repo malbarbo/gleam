@@ -537,7 +537,7 @@ impl<'a> Generator<'a> {
             CallTarget::Dynamic => None,
         };
         if let Some((id, tail)) = direct {
-            let builtin = self.builtins_external_ids.get(&id).copied();
+            let builtin = self.builtins.external_of(id);
             if let Some(
                 builtin @ (BuiltinFunctionExternal::IntBitwiseShiftLeft
                 | BuiltinFunctionExternal::IntBitwiseShiftRight),

@@ -21,13 +21,10 @@ impl<'a> Generator<'a> {
         let Some(main) = self.main else {
             return;
         };
-        let uncaught = match (self.panic_exit, self.failure_tag) {
-            (Some(panic_exit), Some(tag)) => {
-                let failure = self.val_type(&self.failure_type());
-                Some((panic_exit, tag, InstrSeqType::Simple(Some(failure))))
-            }
-            _ => None,
-        };
+        let uncaught = self.failures.uncaught().map(|(tag, panic_exit)| {
+            let failure = self.val_type(&self.failure_type());
+            (panic_exit, tag, InstrSeqType::Simple(Some(failure)))
+        });
         let main_start = self.main_start;
         let call_main = |instructions: &mut Instructions<'_, '_>| {
             let _ = match main_start {
