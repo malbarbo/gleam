@@ -26,6 +26,9 @@ pub fn unique_name(prefix: &str) -> String {
     format!("{prefix}_{}_{id}", std::process::id())
 }
 
+/// The name of the module of a test.
+const MAIN_MODULE: &str = "my/mod";
+
 /// The package of the module of a test: the standard library, which reaches
 /// the builtins, so the tests can declare them.
 pub const TEST_PACKAGE: &str = crate::STDLIB_PACKAGE_NAME;
@@ -293,7 +296,7 @@ pub fn compile_in(
         let dep = infer(package, name, src, TargetSupport::Enforced);
         let _ = dep_modules.insert(name.into(), dep);
     }
-    let module = infer(package, "my/mod", src, TargetSupport::NotEnforced);
+    let module = infer(package, MAIN_MODULE, src, TargetSupport::NotEnforced);
     for (package, name, src) in after {
         let dep = infer(package, name, src, TargetSupport::Enforced);
         let _ = dep_modules.insert(name.into(), dep);
@@ -330,23 +333,37 @@ fn codegen_in(
     deps: Vec<(&str, &str, &str)>,
     config: WebAssemblyConfig,
 ) -> Result<Vec<u8>, crate::webassembly::Error> {
-    let mut all_line_numbers: HashMap<EcoString, LineNumbers> = deps
-        .iter()
-        .map(|(_, name, dep_src)| (EcoString::from(*name), LineNumbers::new(dep_src)))
-        .collect();
-    let (main_module, dep_modules) = compile_in(package, src, deps);
-    let _ = all_line_numbers.insert(main_module.name.clone(), LineNumbers::new(src));
+    let lines = all_line_numbers(src, &deps);
+    let (module, dep_modules) = compile_in(package, src, deps);
+    codegen(&module, &dep_modules, &lines, &config)
+}
+
+/// The lines of the module `src` and of the modules `deps`.
+fn all_line_numbers(src: &str, deps: &[(&str, &str, &str)]) -> HashMap<EcoString, LineNumbers> {
+    deps.iter()
+        .map(|(_, name, src)| (*name, *src))
+        .chain([(MAIN_MODULE, src)])
+        .map(|(name, src)| (name.into(), LineNumbers::new(src)))
+        .collect()
+}
+
+fn codegen(
+    module: &TypedModule,
+    dep_modules: &HashMap<EcoString, TypedModule>,
+    lines: &HashMap<EcoString, LineNumbers>,
+    config: &WebAssemblyConfig,
+) -> Result<Vec<u8>, crate::webassembly::Error> {
     let mut all_modules: HashMap<_, _> = dep_modules
         .iter()
         .map(|(name, m)| (name.clone(), m))
         .collect();
-    let _ = all_modules.insert(main_module.name.clone(), &main_module);
+    let _ = all_modules.insert(module.name.clone(), module);
     crate::webassembly::module(
-        &main_module,
+        module,
         &all_modules,
-        &all_line_numbers,
+        lines,
         &crate::webassembly::runtime_modules(),
-        &config,
+        config,
     )
 }
 
@@ -531,6 +548,16 @@ pub struct WasmOutput {
     pub status: std::process::ExitStatus,
 }
 
+impl From<std::process::Output> for WasmOutput {
+    fn from(output: std::process::Output) -> Self {
+        WasmOutput {
+            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            status: output.status,
+        }
+    }
+}
+
 impl WasmOutput {
     /// The stderr without the grey of the locations of `echo`.
     pub fn stderr_without_colour(&self) -> String {
@@ -577,11 +604,7 @@ pub fn run_wasm_in(
     if output.status.success() {
         let _ = std::fs::remove_file(&tmp);
     }
-    WasmOutput {
-        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        status: output.status,
-    }
+    output.into()
 }
 
 /// Like `run_wasm`, with `string = "JSString"`, in Node.js with the host of
@@ -628,7 +651,8 @@ pub fn run_wasm_node_in(
     // in the directory of the target, and in the directory of each package
     // its `gleam.mjs` and the modules of the custom types of its modules,
     // and the program and `files` next to its module.
-    let (module, dep_modules) = compile_in(package, src, deps.clone());
+    let lines = all_line_numbers(src, &deps);
+    let (module, dep_modules) = compile_in(package, src, deps);
     let dir = std::env::temp_dir().join(unique_name("gleam_wasm_js_test"));
     let write = |path: &str, contents: &[u8]| {
         let path = dir.join(path);
@@ -637,12 +661,9 @@ pub fn run_wasm_node_in(
         std::fs::write(path, contents).expect("failed to write a test file");
     };
     for dep in dep_modules.values().chain([&module]) {
-        let dep_src = deps
-            .iter()
-            .find(|(_, name, _)| *name == dep.name)
-            .map_or(src, |(_, _, dep_src)| dep_src);
+        let lines = lines.get(&dep.name).expect("the lines of a module");
         let package = &dep.type_info.package;
-        let types = crate::javascript::types_module(dep, &LineNumbers::new(dep_src));
+        let types = crate::javascript::types_module(dep, lines);
         write(&format!("{package}/{}.mjs", dep.name), types.as_bytes());
         write(
             &format!("{package}/gleam.mjs"),
@@ -662,7 +683,7 @@ pub fn run_wasm_node_in(
     for (name, source) in files {
         write(&format!("{program}/{name}"), source.as_bytes());
     }
-    let wasm_bytes = compile_wasm_in(package, src, deps, config);
+    let wasm_bytes = codegen(&module, &dep_modules, &lines, &config).expect("wasm codegen failed");
     write(&format!("{program}/main.wasm"), &wasm_bytes);
     let output = std::process::Command::new("node")
         .arg(dir.join("run.mjs"))
@@ -671,11 +692,7 @@ pub fn run_wasm_node_in(
     if output.status.success() {
         let _ = std::fs::remove_dir_all(&dir);
     }
-    WasmOutput {
-        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        status: output.status,
-    }
+    output.into()
 }
 
 /// Compile and run WASM, assert it succeeds.
