@@ -29,6 +29,7 @@ mod specialization;
 mod stack;
 mod stdlib;
 mod string;
+mod words;
 
 pub use externals::builtin_function_names;
 pub use lines::{Lines, LinesFunction};
@@ -70,6 +71,7 @@ pub const PACKAGE_PRELUDE: &str =
 use scope::*;
 use specialization::*;
 use string::*;
+use words::*;
 
 use ecow::EcoString;
 use indexmap::IndexMap;

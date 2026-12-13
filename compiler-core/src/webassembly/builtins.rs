@@ -513,28 +513,6 @@ impl<'a> Generator<'a> {
             .array_new_data(self.bytes.index, data);
     }
 
-    /// Pushes new words with `bytes` (see `WordsType`), which are put in a
-    /// data segment: the bytes of each word in the reverse order, as an
-    /// array of `i64` is read from it in little endian.
-    pub(super) fn push_words(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
-        let data: Vec<u8> = bytes
-            .chunks(8)
-            .flat_map(|chunk| {
-                let word = chunk
-                    .iter()
-                    .enumerate()
-                    .fold(0, |word, (i, byte)| word | u64::from(*byte) << (56 - 8 * i));
-                word.to_le_bytes()
-            })
-            .collect();
-        let length = (data.len() / 8) as i32;
-        let data = self.wasm_module.data.add(walrus::DataKind::Passive, data);
-        let _ = instructions
-            .i32_const(0)
-            .i32_const(length)
-            .array_new_data(self.words.index, data);
-    }
-
     /// Creates the constants of the module. It is generated before the start
     /// function, which creates the strings and the literal bit arrays and then
     /// calls it, because the

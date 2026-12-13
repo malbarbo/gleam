@@ -428,45 +428,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self.array_get_u(self.repr.bytes.index)
     }
 
-    /// `[] -> [shift]`: the `i64` shift of the byte `i` in its word, from
-    /// the most significant one, `(7 - i % 8) * 8`.
-    pub(super) fn push_byte_shift(&mut self, i: LocalId) -> &mut Self {
-        self.local_get(i)
-            .i32_const(-1)
-            .i32_xor()
-            .i32_const(7)
-            .i32_and()
-            .i32_const(3)
-            .i32_shl()
-            .i64_extend_i32_u()
-    }
-
-    /// `[words, i] -> [byte]`: the byte `i` of `words`, with the local `i`
-    /// for `i`.
-    pub(super) fn words_get_byte(&mut self, i: LocalId) -> &mut Self {
-        let index = self.repr.words.index;
-        self.local_tee(i)
-            .i32_const(3)
-            .i32_shr_u()
-            .array_get(index)
-            .push_byte_shift(i)
-            .i64_shr_u()
-            .i32_wrap_i64()
-            .i32_const(0xFF)
-            .i32_and()
-    }
-
-    /// `[len] -> [words]`: zeroed words with room for `len` bytes, to build
-    /// a bit array.
-    pub(super) fn words_new(&mut self) -> &mut Self {
-        let index = self.repr.words.index;
-        self.i32_const(7)
-            .i32_add()
-            .i32_const(3)
-            .i32_shr_u()
-            .array_new_default(index)
-    }
-
     /// Ensure linear memory is large enough to access the given address.
     /// Takes the required end address on the stack, leaves nothing.
     pub(super) fn ensure_memory(&mut self, local: LocalId) -> &mut Self {
@@ -809,37 +770,6 @@ impl BytesType {
 
     pub(super) fn wasm_type() -> WasmType {
         WasmType::array(StorageType::I8)
-    }
-
-    pub(super) fn val_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(self.index),
-            nullable: false,
-        })
-    }
-}
-
-/// The bytes of bit arrays, 8 in each `i64` of an array from the most
-/// significant one, the `Words` of the runtime. A bit array is copied a
-/// word at a time, and an array of `i64` is created faster than one of `i8`
-/// with as many bytes.
-#[derive(Clone, Copy)]
-pub(super) struct WordsType {
-    pub(super) index: TypeId,
-}
-
-impl WordsType {
-    pub(super) fn new(module: &mut walrus::Module) -> WordsType {
-        let index = module.types.add_array(FieldType {
-            element_type: StorageType::Val(ValType::I64),
-            mutable: true,
-        });
-        module.types.get_mut(index).name = Some("Words".into());
-        WordsType { index }
-    }
-
-    pub(super) fn wasm_type() -> WasmType {
-        WasmType::array(StorageType::Val(ValType::I64))
     }
 
     pub(super) fn val_type(&self) -> ValType {
