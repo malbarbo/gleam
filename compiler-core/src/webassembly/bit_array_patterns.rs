@@ -389,10 +389,7 @@ impl Generator<'_> {
         }
         let local = self.wasm_local(self.repr.int.val_type());
         self.bit_array_size(&matching.match_.scope, instructions, size);
-        if unit != 1 {
-            let _ = instructions.int_const(&unit.into());
-            self.int_operation(instructions, IntOperation::Mul, size.location().start);
-        }
+        self.multiply_by_unit(instructions, unit, size.location().start);
         let _ = instructions
             .local_tee(local)
             .int_const(&0.into())

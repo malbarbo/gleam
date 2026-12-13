@@ -82,7 +82,7 @@ impl Bits {
         segment: &BitArraySegment<V, Arc<Type>>,
         float: WasmFloat,
     ) -> bool {
-        Bits::default().push_segment(segment, float).is_some()
+        Bits::default().push_literal(segment, float)
     }
 
     /// The unsigned integer of the bits.
@@ -708,7 +708,7 @@ impl Generator<'_> {
         // The size is computed in place when it is simple, and otherwise by a
         // function of the runtime, from the value and the size option, if
         // any.
-        let runtime = match (kind, &size) {
+        match (kind, &size) {
             (SegmentKind::Int(_), None) => return Some(Segment::constant(value, 8, kind)),
             (SegmentKind::Float(_), None) => return Some(Segment::constant(value, 64, kind)),
             (SegmentKind::Codepoint(Encoding::Utf32(_)), _) => {
@@ -738,11 +738,9 @@ impl Generator<'_> {
                     .int_const(&0.into())
                     .int_gt()
                     .select(None);
-                None
             }
             (SegmentKind::Bits, None) => {
                 self.push_bit_size(instructions, value);
-                None
             }
             (SegmentKind::String(Encoding::Utf8), _) => {
                 let _ = instructions
@@ -751,20 +749,25 @@ impl Generator<'_> {
                     .i32_to_int()
                     .int_const(&8.into())
                     .int_mul();
-                None
             }
             (SegmentKind::Codepoint(encoding), _) => {
                 push_codepoint_size(instructions, value, false, encoding);
-                None
             }
-            (SegmentKind::Float(_), Some(_)) => Some(("bit_array_float_size", false)),
-            (SegmentKind::Bits, Some(_)) => Some(("bit_array_bits_size", true)),
-            (SegmentKind::String(Encoding::Utf16(_)), _) => Some(("bit_array_utf16_size", true)),
-            (SegmentKind::String(Encoding::Utf32(_)), _) => Some(("bit_array_utf32_size", true)),
-        };
-        if let Some((name, with_value)) = runtime {
-            let value = with_value.then_some((value, kind));
-            self.runtime_segment_size(instructions, name, value, size);
+            (SegmentKind::Float(_), Some(_)) => {
+                self.runtime_segment_size(instructions, "bit_array_float_size", None, &size);
+            }
+            (SegmentKind::Bits, Some(_)) => {
+                let value = Some((value, kind));
+                self.runtime_segment_size(instructions, "bit_array_bits_size", value, &size);
+            }
+            (SegmentKind::String(Encoding::Utf16(_)), _) => {
+                let value = Some((value, kind));
+                self.runtime_segment_size(instructions, "bit_array_utf16_size", value, &size);
+            }
+            (SegmentKind::String(Encoding::Utf32(_)), _) => {
+                let value = Some((value, kind));
+                self.runtime_segment_size(instructions, "bit_array_utf32_size", value, &size);
+            }
         }
         let local = self.wasm_local(self.repr.int.val_type());
         let _ = instructions.local_set(local);
@@ -782,19 +785,28 @@ impl Generator<'_> {
         segment: &BitArraySegment<V, Arc<Type>>,
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) -> Option<SizeOption> {
-        let unit = BigInt::from(segment.unit());
         let size = segment.size()?;
         if let Some(LiteralValue::Int(size)) = size.literal(self.repr.float) {
-            return Some(SizeOption::Literal(size * &unit));
+            return Some(SizeOption::Literal(size * segment.unit()));
         }
         let local = self.wasm_local(self.repr.int.val_type());
         evaluate(self, instructions, size);
-        if unit != BigInt::from(1) {
-            let _ = instructions.int_const(&unit);
-            self.int_operation(instructions, IntOperation::Mul, segment.location.start);
-        }
+        self.multiply_by_unit(instructions, segment.unit(), segment.location.start);
         let _ = instructions.local_set(local);
         Some(SizeOption::Local(local))
+    }
+
+    /// Multiplies the size on the stack, of the segment at `start`, by `unit`.
+    pub(super) fn multiply_by_unit(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        unit: u8,
+        start: u32,
+    ) {
+        if unit != 1 {
+            let _ = instructions.int_const(&unit.into());
+            self.int_operation(instructions, IntOperation::Mul, start);
+        }
     }
 
     /// Pushes the size in bits of a segment, computed by the function `name` of
@@ -804,7 +816,7 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         name: &str,
         value: Option<(LocalId, SegmentKind)>,
-        size: Option<SizeOption>,
+        size: &Option<SizeOption>,
     ) {
         let mut arguments = vec![];
         if let Some((value, kind)) = value {
@@ -814,8 +826,8 @@ impl Generator<'_> {
         if let Some(size) = size {
             arguments.push(type_::int());
             let _ = match size {
-                SizeOption::Literal(size) => instructions.int_const(&size),
-                SizeOption::Local(local) => instructions.local_get(local),
+                SizeOption::Literal(size) => instructions.int_const(size),
+                SizeOption::Local(local) => instructions.local_get(*local),
             };
         }
         let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
