@@ -1360,23 +1360,12 @@ pub fn main() {
 "#,
         vec![],
     );
-    let mut names = std::collections::HashMap::new();
+    let names: std::collections::HashMap<_, _> =
+        super::indexed_type_names(&wasm).into_iter().collect();
     let mut groups = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::TypeSection(reader) = payload {
+        if let wasmparser::Payload::TypeSection(reader) = payload.expect("valid wasm") {
             groups.extend(reader.into_iter().map(|group| group.expect("rec group")));
-        } else if let wasmparser::Payload::CustomSection(section) = payload
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Type(type_names) = subsection.expect("valid wasm") {
-                    for naming in type_names {
-                        let naming = naming.expect("valid wasm");
-                        let _ = names.insert(naming.index, naming.name.to_string());
-                    }
-                }
-            }
         }
     }
     let mut index = 0;

@@ -3,7 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{compile_wasm, for_each_operator, run_ok};
+use super::{
+    compile_wasm, for_each_operator, indexed_function_names, indexed_names, name_subsections,
+    run_ok,
+};
 
 /// `build` allocates, `length` calls itself but does not allocate, and `wrap`
 /// allocates only through `build`.
@@ -35,67 +38,34 @@ fn cleared(src: &str) -> HashMap<String, Vec<String>> {
     let src = format!("{LISTS}{src}");
     run_ok(&src);
     let wasm = compile_wasm(&src, vec![]);
-    let mut function_names = HashMap::new();
+    let function_names: HashMap<_, _> = indexed_function_names(&wasm).into_iter().collect();
     let mut local_names = HashMap::new();
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                let subsection = subsection.expect("valid wasm");
-                if let wasmparser::Name::Function(names) = subsection {
-                    for naming in names {
-                        let naming = naming.expect("valid wasm");
-                        let _ = function_names.insert(naming.index, naming.name.to_string());
-                    }
-                } else if let wasmparser::Name::Local(names) = subsection {
-                    for function in names {
-                        let function = function.expect("valid wasm");
-                        for naming in function.names {
-                            let naming = naming.expect("valid wasm");
-                            let name = naming.name.split('@').next().unwrap_or_default();
-                            let _ = local_names
-                                .insert((function.index, naming.index), name.to_string());
-                        }
-                    }
-                }
+    for subsection in name_subsections(&wasm) {
+        let wasmparser::Name::Local(names) = subsection else {
+            continue;
+        };
+        for function in names {
+            let function = function.expect("valid wasm");
+            let function_name = function_names.get(&function.index);
+            let function_name = function_name.cloned().unwrap_or_default();
+            for (index, name) in indexed_names(function.names) {
+                let name = name.split('@').next().unwrap_or_default();
+                let _ = local_names.insert((function_name.clone(), index), name.to_string());
             }
         }
     }
     let mut cleared: HashMap<String, Vec<String>> = HashMap::new();
-    let mut index = 0;
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::ImportSection(imports) = payload {
-            index += imports
-                .into_imports()
-                .filter(|import| {
-                    matches!(
-                        import.as_ref().expect("valid wasm").ty,
-                        wasmparser::TypeRef::Func(_)
-                    )
-                })
-                .count() as u32;
-        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
-            let mut reader = body.get_operators_reader().expect("valid wasm");
-            let mut null = false;
-            while !reader.eof() {
-                let op = reader.read().expect("valid wasm");
-                if let wasmparser::Operator::LocalSet { local_index } = op
-                    && null
-                {
-                    let function = function_names.get(&index).cloned().unwrap_or_default();
-                    let local = local_names
-                        .get(&(index, local_index))
-                        .cloned()
-                        .unwrap_or_default();
-                    cleared.entry(function).or_default().push(local);
-                }
-                null = matches!(op, wasmparser::Operator::RefNull { .. });
-            }
-            index += 1;
+    let mut null = false;
+    for_each_operator(&wasm, |function, op| {
+        if let wasmparser::Operator::LocalSet { local_index } = op
+            && null
+        {
+            let local = local_names.get(&(function.to_string(), local_index));
+            let local = local.cloned().unwrap_or_default();
+            cleared.entry(function.to_string()).or_default().push(local);
         }
-    }
+        null = matches!(op, wasmparser::Operator::RefNull { .. });
+    });
     cleared
 }
 

@@ -5,8 +5,6 @@ use super::run_ok;
 
 /// Count the number of locals (not params) in a wasm function.
 fn wasm_func_local_count(wasm_bytes: &[u8], func_name: &str) -> u32 {
-    let mut func_index = None;
-    let mut func_indices_order = vec![];
     let mut local_counts: Vec<u32> = vec![];
     let mut import_count = 0u32;
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
@@ -21,25 +19,14 @@ fn wasm_func_local_count(wasm_bytes: &[u8], func_name: &str) -> u32 {
                 .map(|locals| locals.expect("valid wasm").0)
                 .sum();
             local_counts.push(count);
-        } else if let wasmparser::Payload::CustomSection(section) = payload
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Function(names) = subsection.expect("valid wasm") {
-                    for naming in names {
-                        let naming = naming.expect("valid wasm");
-                        func_indices_order.push((naming.index, naming.name.to_string()));
-                        if naming.name == func_name {
-                            func_index = Some(naming.index);
-                        }
-                    }
-                }
-            }
         }
     }
-    let index = func_index.expect("function not found") - import_count;
+    let (index, _) = super::indexed_function_names(wasm_bytes)
+        .into_iter()
+        .find(|(_, name)| name == func_name)
+        .expect("function not found");
     *local_counts
-        .get(index as usize)
+        .get((index - import_count) as usize)
         .expect("function with a body")
 }
 
