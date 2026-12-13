@@ -149,11 +149,7 @@ const RUST_NUMBERS: &[&str] = &[
     "_arena_alloc",
     "_arena_base",
     "_arena_mark",
-    "_memory_load_i64",
-    "_memory_load_u32",
-    "_memory_release",
-    "_memory_store_i64",
-    "_memory_store_u32",
+    "_arena_release",
 ];
 
 #[cfg(test)]

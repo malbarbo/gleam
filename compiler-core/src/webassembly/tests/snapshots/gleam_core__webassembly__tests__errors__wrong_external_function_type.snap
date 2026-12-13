@@ -1,14 +1,14 @@
 ---
 source: compiler-core/src/webassembly/tests/errors.rs
-expression: "\ntype I32 {}\n\n@external(webassembly, \"builtins\", \"_memory_store_u32\")\nfn to_str(value: Int, ptr: I32) -> I32\n"
+expression: "\ntype I32 {}\n\n@external(webassembly, \"builtins\", \"_arena_alloc\")\nfn alloc(size: Int) -> I32\n"
 ---
 ----- SOURCE CODE
 
 type I32 {}
 
-@external(webassembly, "builtins", "_memory_store_u32")
-fn to_str(value: Int, ptr: I32) -> I32
+@external(webassembly, "builtins", "_arena_alloc")
+fn alloc(size: Int) -> I32
 
 
 ----- ERROR
-WrongBuiltinFunctionSignature { location: SrcSpan { start: 70, end: 101 }, name: "_memory_store_u32", expected: "fn(I32, I32) -> I32", got: "fn(Int, I32) -> I32" }
+WrongBuiltinFunctionSignature { location: SrcSpan { start: 65, end: 84 }, name: "_arena_alloc", expected: "fn(I32) -> I32", got: "fn(Int) -> I32" }

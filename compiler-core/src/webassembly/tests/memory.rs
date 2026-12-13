@@ -68,8 +68,8 @@ type I64
 fn arena_base() -> I32
 @external(webassembly, "builtins", "_arena_mark")
 fn arena_mark() -> I32
-@external(webassembly, "builtins", "_memory_release")
-fn release(mark: I32) -> I32
+@external(webassembly, "builtins", "_arena_release")
+fn release(mark: I32) -> Nil
 @external(webassembly, "builtins", "_arena_alloc")
 fn alloc(size: I32) -> I32
 @external(webassembly, "builtins", "_memory_load_u32")
@@ -77,9 +77,9 @@ fn load_u32(address: I32) -> I32
 @external(webassembly, "builtins", "_memory_load_i64")
 fn load_i64(address: I32) -> I64
 @external(webassembly, "builtins", "_memory_store_u32")
-fn store_u32(address: I32, value: I32) -> I32
+fn store_u32(address: I32, value: I32) -> Nil
 @external(webassembly, "builtins", "_memory_store_i64")
-fn store_i64(address: I32, value: I64) -> I32
+fn store_i64(address: I32, value: I64) -> Nil
 @external(webassembly, "builtins", "memory_write_bits")
 fn write_bits(bits: BitArray, address: Int) -> Nil
 @external(webassembly, "builtins", "memory_read_bits")
@@ -98,15 +98,25 @@ pub fn main() {
     let address = to_int(alloc(to_i32(16)))
     let assert True = address >= to_int(arena_base())
     let assert True = address + 16 <= to_int(arena_mark())
-    let assert 0 = to_int(store_u32(to_i32(address), to_i32(-1)))
+    let assert Nil = store_u32(to_i32(address), to_i32(-1))
     let assert -1 = to_int(load_u32(to_i32(address)))
-    let assert 0 = to_int(store_i64(to_i32(address + 8), int_to_i64(-5)))
+    let assert Nil = store_i64(to_i32(address + 8), int_to_i64(-5))
     let assert -5 = i64_to_int(load_i64(to_i32(address + 8)))
     let assert <<255, 255, 255, 255>> = read_bits(address, 4)
     let assert <<_:4, sliced:bits-size(16), _:bits>> = <<1, 2, 3>>
     write_bits(sliced, address)
     let assert <<16, 32>> = read_bits(address, 2)
-    let assert 0 = to_int(release(mark))
+    // An address that is not aligned, and the functions as values.
+    let store = store_i64
+    let load = load_i64
+    let assert Nil = store(to_i32(address + 3), int_to_i64(258))
+    let assert 258 = i64_to_int(load(to_i32(address + 3)))
+    let assert <<2, 1, 0>> = read_bits(address + 3, 3)
+    let free = release
+    let assert Nil = free(mark)
+    let assert True = to_int(arena_mark()) == to_int(mark)
+    let _ = alloc(to_i32(16))
+    let assert Nil = release(mark)
     let assert True = to_int(arena_mark()) == to_int(mark)
 }
 "#,

@@ -1,14 +1,14 @@
 ---
 source: compiler-core/src/webassembly/tests/errors.rs
-expression: "\ntype I32 {}\n\n@external(webassembly, \"builtins\", \"_memory_store_u32\")\nfn to_str(value: I32) -> I32\n"
+expression: "\ntype I32 {}\n\n@external(webassembly, \"builtins\", \"_arena_release\")\nfn release() -> Nil\n"
 ---
 ----- SOURCE CODE
 
 type I32 {}
 
-@external(webassembly, "builtins", "_memory_store_u32")
-fn to_str(value: I32) -> I32
+@external(webassembly, "builtins", "_arena_release")
+fn release() -> Nil
 
 
 ----- ERROR
-WrongBuiltinFunctionSignature { location: SrcSpan { start: 70, end: 91 }, name: "_memory_store_u32", expected: "fn(I32, I32) -> I32", got: "fn(I32) -> I32" }
+WrongBuiltinFunctionSignature { location: SrcSpan { start: 67, end: 79 }, name: "_arena_release", expected: "fn(I32) -> Nil", got: "fn() -> Nil" }

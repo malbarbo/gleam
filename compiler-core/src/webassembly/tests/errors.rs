@@ -129,8 +129,8 @@ fn wrong_external_function_type() {
         r#"
 type I32 {}
 
-@external(webassembly, "builtins", "_memory_store_u32")
-fn to_str(value: Int, ptr: I32) -> I32
+@external(webassembly, "builtins", "_arena_alloc")
+fn alloc(size: Int) -> I32
 "#,
     );
 }
@@ -286,8 +286,8 @@ fn wrong_external_function_arity() {
         r#"
 type I32 {}
 
-@external(webassembly, "builtins", "_memory_store_u32")
-fn to_str(value: I32) -> I32
+@external(webassembly, "builtins", "_arena_release")
+fn release() -> Nil
 "#,
     );
 }

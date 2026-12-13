@@ -190,6 +190,14 @@ pub(super) enum BuiltinFunctionExternal {
     StringToMemory,
     #[strum(serialize = "_memory_to_string")]
     MemoryToString,
+    #[strum(serialize = "_memory_load_u32")]
+    MemoryLoadU32,
+    #[strum(serialize = "_memory_load_i64")]
+    MemoryLoadI64,
+    #[strum(serialize = "_memory_store_u32")]
+    MemoryStoreU32,
+    #[strum(serialize = "_memory_store_i64")]
+    MemoryStoreI64,
     #[strum(serialize = "_int_bitwise_and")]
     IntBitwiseAnd,
     #[strum(serialize = "_int_bitwise_or")]
@@ -328,6 +336,10 @@ impl BuiltinFunctionExternal {
                 return (vec![string().into(), ext("I32")], ext("I32"));
             }
             B::MemoryToString => return (vec![ext("I32"), ext("I32")], string().into()),
+            B::MemoryLoadU32 => return (vec![ext("I32")], ext("I32")),
+            B::MemoryLoadI64 => return (vec![ext("I32")], ext("I64")),
+            B::MemoryStoreU32 => return (vec![ext("I32"), ext("I32")], nil().into()),
+            B::MemoryStoreI64 => return (vec![ext("I32"), ext("I64")], nil().into()),
             B::IntBitwiseAnd
             | B::IntBitwiseOr
             | B::IntBitwiseExclusiveOr

@@ -113,6 +113,37 @@ impl<'a> Generator<'a> {
         self.add_function_to_globals(glue_name, index)
     }
 
+    /// The Rust function `name`, which takes wasm numbers and returns one, or
+    /// nothing when `return_` is `Nil`.
+    pub(super) fn function_rust_numbers(&mut self, name: &EcoString, return_: &Arc<Type>) -> Id {
+        let target = self.rust_function(name);
+        if !return_.is_nil() {
+            return Id::func(name.clone(), target);
+        }
+        let glue_name: EcoString = format!("{name}@glue").into();
+        if let Some(id) = self.find_global(&glue_name) {
+            return id;
+        }
+        let params = self
+            .wasm_module
+            .types
+            .params(self.wasm_module.funcs.get(target).ty())
+            .to_vec();
+        let params = params
+            .into_iter()
+            .map(|param| self.wasm_local(param))
+            .collect_vec();
+        let nil = self.val_type(return_);
+        let mut function = Function::new(self, &glue_name, &params, &[nil]);
+        let mut instructions = function.extend_instructions(self);
+        for param in params {
+            let _ = instructions.local_get(param);
+        }
+        let _ = instructions.call(target).nil_const().end();
+        let index = function.finish(self);
+        self.add_function_to_globals(glue_name, index)
+    }
+
     fn code_rust_glue(
         &mut self,
         name: &EcoString,

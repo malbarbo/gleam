@@ -198,6 +198,17 @@ fn is_environment_module(module: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The type of a wasm function as a message shows it, `fn(I32) -> Nil`.
+fn wasm_signature(params: &[ValType], results: &[ValType]) -> EcoString {
+    let names = |types: &[ValType]| types.iter().map(|type_| format!("{type_:?}")).join(", ");
+    let result = if results.is_empty() {
+        "Nil".into()
+    } else {
+        names(results)
+    };
+    ecow::eco_format!("fn({}) -> {result}", names(params))
+}
+
 const MAIN: &str = "main";
 /// The module of the imports of WASI.
 const WASI_MODULE: &str = "wasi_snapshot_preview1";
@@ -2177,7 +2188,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Checks that the external `function` takes and returns the wasm numbers
-    /// that the function of builtins-wasm does.
+    /// that the function of builtins-wasm does, or returns `Nil` when that
+    /// function has no result.
     fn validate_rust_numbers_external(
         &mut self,
         function: &TypedFunction,
@@ -2186,12 +2198,13 @@ impl<'a> Generator<'a> {
     ) -> Result<(), Error> {
         let (params, results) = available.get(name).expect("a function of builtins-wasm");
         let wasm_params = self.val_types(function.arguments.iter().map(|arg| arg.type_.clone()));
-        let wasm_results = self.val_types(iter::once(function.return_type.clone()));
+        let result = (!function.return_type.is_nil()).then_some(&function.return_type);
+        let wasm_results = self.val_types(result.cloned());
         let is_external = function
             .arguments
             .iter()
             .map(|argument| &argument.type_)
-            .chain([&function.return_type])
+            .chain(result)
             .all(|type_| self.is_external_type(type_));
         if is_external && (&wasm_params, &wasm_results) == (params, results) {
             return Ok(());
@@ -2199,12 +2212,7 @@ impl<'a> Generator<'a> {
         Err(Error::WrongBuiltinFunctionSignature {
             location: function.location,
             name: name.clone(),
-            expected: format!(
-                "fn({}) -> {}",
-                params.iter().map(|p| format!("{p:?}")).join(", "),
-                results.iter().map(|r| format!("{r:?}")).join(", "),
-            )
-            .into(),
+            expected: wasm_signature(params, results),
             got: self.type_pretty_name(&function_type(function)),
         })
     }
@@ -2237,18 +2245,11 @@ impl<'a> Generator<'a> {
             });
         };
         if &expected != got {
-            let show = |(params, results): &(Vec<ValType>, Vec<ValType>)| {
-                format!(
-                    "fn({}) -> {}",
-                    params.iter().map(|p| format!("{p:?}")).join(", "),
-                    results.iter().map(|r| format!("{r:?}")).join(", "),
-                )
-            };
             return Err(Error::WrongBuiltinFunctionSignature {
                 location: function.location,
                 name: name.clone(),
-                expected: show(got).into(),
-                got: show(&expected).into(),
+                expected: wasm_signature(&got.0, &got.1),
+                got: wasm_signature(&expected.0, &expected.1),
             });
         }
         Ok(())
@@ -4661,7 +4662,7 @@ impl<'a> Generator<'a> {
                 self.function_runtime(&runtime_module, fname, required_type)
             }
             Implementation::Rust => self.function_rust(fname, &function_type(function)),
-            Implementation::RustNumbers => Id::func(fname.clone(), self.rust_function(fname)),
+            Implementation::RustNumbers => self.function_rust_numbers(fname, &function.return_type),
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.
@@ -6881,7 +6882,11 @@ impl<'a> Generator<'a> {
             | BuiltinFunctionExternal::Float32FromBits
             | BuiltinFunctionExternal::CellNew
             | BuiltinFunctionExternal::CellGet
-            | BuiltinFunctionExternal::CellSet => self.code_builtin_inline(builtin),
+            | BuiltinFunctionExternal::CellSet
+            | BuiltinFunctionExternal::MemoryLoadU32
+            | BuiltinFunctionExternal::MemoryLoadI64
+            | BuiltinFunctionExternal::MemoryStoreU32
+            | BuiltinFunctionExternal::MemoryStoreI64 => self.code_builtin_inline(builtin),
         };
         self.wasm_module.funcs.get_mut(index).name = Some(builtin.name().to_string());
         let _ = self.builtins_external.insert(builtin, index);

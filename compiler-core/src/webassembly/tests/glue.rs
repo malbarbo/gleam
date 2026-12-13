@@ -123,14 +123,14 @@ fn to_int(a: I32) -> Int
 fn alloc(size: I32) -> I32
 
 @external(webassembly, "builtins", "_memory_store_u32")
-fn store(address: I32, value: I32) -> I32
+fn store(address: I32, value: I32) -> Nil
 
 @external(webassembly, "builtins", "_memory_load_u32")
 fn load(address: I32) -> I32
 
 pub fn main() {
   let address = alloc(to_i32(8))
-  let _ = store(address, to_i32(42))
+  store(address, to_i32(42))
   assert to_int(load(address)) == 42
 }
 "#,

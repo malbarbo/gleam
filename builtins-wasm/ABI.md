@@ -152,18 +152,16 @@ Not callable from Gleam; the compiler calls them from generated code.
 ### Memory of `gleam/wasm/memory`
 
 `gleam/wasm/memory` checks that an address and a size are inside the arena
-before it calls these, and declares a result of `0` as `I32` where Gleam
-returns `Nil`.
+before it calls these.
 
 | Export | Signature | Meaning |
 |---|---|---|
 | `_arena_base` | `() -> u32` | the start of the arena, `__heap_base` aligned to 8 |
 | `_arena_alloc` | `(size: u32) -> u32` | `size` bytes aligned to 8 in the arena, or `0` when the memory does not grow |
-| `_memory_release` | `(mark: u32) -> i32` | `_arena_release` that returns `0` |
-| `_memory_load_u32` | `(address: u32) -> u32` | unaligned, little endian |
-| `_memory_load_i64` | `(address: u32) -> i64` | unaligned, little endian |
-| `_memory_store_u32` | `(address: u32, value: u32) -> i32` | returns `0` |
-| `_memory_store_i64` | `(address: u32, value: i64) -> i32` | returns `0` |
+
+`_arena_mark` and `_arena_release` are for it too. A function without a result
+is `Nil` in Gleam. The loads and the stores are instructions, see "Compiler
+builtins".
 
 The runtime has `memory_write_bits(bits: Bits, address: Int) -> Nil`, which
 copies a bit array of whole bytes to the memory, and
@@ -187,7 +185,7 @@ The module imports `fd_write`, `proc_exit` and `random_get` from
 
 ## Compiler builtins
 
-Generated wasm, no linear memory. `Int` and `Float` follow the configured width.
+Generated wasm. `Int` and `Float` follow the configured width.
 
 **Int**
 
@@ -211,6 +209,13 @@ type.
 | `_iN_shift_left` | `fn(IN, Int) -> IN` | `shl`; the amount is modulo N |
 | `_iN_shift_right` | `fn(IN, Int) -> IN` | `shr_s`; the amount is modulo N |
 | `_iN_shift_right_unsigned` | `fn(IN, Int) -> IN` | `shr_u`; the amount is modulo N |
+
+**Memory** (the caller checks that the bytes are in the arena)
+
+| Name | Gleam type | Semantics |
+|---|---|---|
+| `_memory_load_u32` / `_memory_load_i64` | `fn(I32) -> I32` / `-> I64` | one instruction, at any address |
+| `_memory_store_u32` / `_memory_store_i64` | `fn(I32, I32) -> Nil` / `fn(I32, I64) -> Nil` | one instruction, at any address |
 
 **Float**
 
