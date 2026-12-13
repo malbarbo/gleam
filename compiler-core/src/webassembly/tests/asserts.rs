@@ -23,8 +23,7 @@ fn config() -> WebAssemblyConfig {
 /// `assert` somewhere else than the location that `run` takes counts by
 /// 10000.
 const CHECK: &str = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
+import dynamic.{type Dynamic}
 
 @external(webassembly, "builtins", "_catch")
 fn catch_with(
@@ -38,16 +37,6 @@ fn global_get() -> Dynamic
 fn global_set(value: Dynamic) -> Nil
 @external(webassembly, "builtins", "dynamic_array")
 fn array(values: List(Dynamic)) -> Dynamic
-@external(webassembly, "builtins", "dynamic_int")
-fn int(value: Int) -> Dynamic
-@external(webassembly, "builtins", "dynamic_string")
-fn string(value: String) -> Dynamic
-@external(webassembly, "builtins", "dynamic_decode_list_items")
-fn items(data: Dynamic) -> Result(List(Dynamic), Nil)
-@external(webassembly, "builtins", "dynamic_decode_int")
-fn decode_int(data: Dynamic) -> Result(Int, Int)
-@external(webassembly, "builtins", "dynamic_decode_string")
-fn decode_string(data: Dynamic) -> Result(String, String)
 @external(webassembly, "builtins", "int_to_string")
 fn int_to_string(n: Int) -> String
 
@@ -67,14 +56,14 @@ fn add(n: Int, failure: String) -> Nil {
     "" -> last
     _ -> failure
   }
-  global_set(array([int(count + n), string(last)]))
+  global_set(array([dynamic.cast(count + n), dynamic.cast(last)]))
 }
 
 pub fn state() -> #(Int, String) {
-  case items(global_get()) {
+  case dynamic.items(global_get()) {
     Ok([count, last]) -> {
-      let assert Ok(count) = decode_int(count)
-      let assert Ok(last) = decode_string(last)
+      let assert Ok(count) = dynamic.int(count)
+      let assert Ok(last) = dynamic.string(last)
       #(count, last)
     }
     _ -> #(0, "")
@@ -84,6 +73,7 @@ pub fn state() -> #(Int, String) {
 
 fn run(src: &str, deps: Vec<(&str, &str, &str)>) -> WasmOutput {
     let mut deps = deps;
+    deps.push((TEST_PACKAGE, "dynamic", super::DYNAMIC));
     deps.push((TEST_PACKAGE, "my/check", CHECK));
     run_wasm_in(TEST_PACKAGE, src, deps, config())
 }
@@ -200,7 +190,10 @@ fn codegen_error(config: WebAssemblyConfig, check: &str) -> Error {
     codegen_in(
         TEST_PACKAGE,
         "pub fn main() { assert True }",
-        vec![(TEST_PACKAGE, "my/check", check)],
+        vec![
+            (TEST_PACKAGE, "dynamic", super::DYNAMIC),
+            (TEST_PACKAGE, "my/check", check),
+        ],
         config,
     )
     .expect_err("expected codegen error")

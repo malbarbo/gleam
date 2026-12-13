@@ -334,10 +334,6 @@ other values.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `dynamic_classify` | `fn(Dynamic) -> String` | the names used on Erlang (`"Int"`, `"Array"`, `"Dict"`, `"Nil"`, ...); `"Function"`, `"Result"` or `"Object"` for the other values |
-| `dynamic_is_null` | `fn(Dynamic) -> Bool` | |
-| `dynamic_decode_int` / `_float` / `_string` / `_bit_array` | `fn(Dynamic) -> Result(T, T)` | the value, or `Error` with the zero value |
-| `dynamic_decode_list_items` | `fn(Dynamic) -> Result(List(Dynamic), Nil)` | lists and arrays |
 | `dynamic_decode_dict` | `fn(Dynamic) -> Result(Dict(Dynamic, Dynamic), Nil)` | |
 | `dynamic_index` | `fn(Dynamic, Dynamic) -> Result(Result(Dynamic, Nil), String)` | Erlang `index` semantics, with `Result(_, Nil)` for `Option`; constant time for arrays |
-| `dynamic_view` | `fn(Dynamic, fn(Int) -> v, ..., fn(String, String) -> v) -> v` | opens one level of the value and calls the function for its kind, see `runtime/dynamic.gleam`: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list gives its first item and the rest; a dict gives its first entry in the order of the hashes and the rest |
+| `dynamic_view` | `fn(Dynamic, fn(Int) -> v, ..., fn(String, String) -> v) -> v` | opens one level of the value and calls the function for its kind, see `runtime/dynamic.gleam`: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list is given whole; a dict gives its first entry in the order of the hashes and the dict of the others |

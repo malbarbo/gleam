@@ -206,18 +206,16 @@ fn catch_keeps_the_global() {
 fn global_get() -> Dynamic
 @external(webassembly, "builtins", "_global_set")
 fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_int")
-fn int(value: Int) -> Dynamic
-@external(webassembly, "builtins", "dynamic_decode_int")
-fn decode_int(data: Dynamic) -> Result(Int, Int)
+@external(webassembly, "builtins", "_dynamic_cast")
+fn cast(value: a) -> Dynamic
 
 pub fn main() {
   let _ =
     catch(fn() {
-      global_set(int(1))
+      global_set(cast(1))
       panic
     })
-  assert decode_int(global_get()) == Ok(1)
+  assert global_get() == cast(1)
 }
 "#,
     );

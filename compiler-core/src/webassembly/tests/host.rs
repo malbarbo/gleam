@@ -777,12 +777,10 @@ export function twice(f) {
 /// compared and shown as on JavaScript.
 #[test]
 fn host_dynamic_values() {
-    run_with_host(
+    run_with_host_in(
+        super::TEST_PACKAGE,
         r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-@external(webassembly, "builtins", "dynamic_classify")
-fn classify(data: Dynamic) -> String
+import dynamic.{type Dynamic}
 @external(webassembly, "builtins", "_inspect")
 fn inspect(a: a) -> String
 @external(webassembly, "./ffi.mjs", "object")
@@ -797,12 +795,13 @@ pub type Exception {
 pub fn main() {
     let assert Thrown(value) = thrown(1)
     let assert True = value == object(1)
-    let assert "Object" = classify(object(1))
+    let assert "External" = dynamic.kind(object(1))
     let assert "//js({ \"a\": 1 })" = inspect(object(1))
     let assert True = object(1) == object(1)
     let assert False = object(1) == object(2)
 }
 "#,
+        vec![(super::TEST_PACKAGE, "dynamic", super::DYNAMIC)],
         r#"
 import { Thrown } from "./mod.mjs";
 export const object = (a) => ({ a });
@@ -859,16 +858,10 @@ pub type Dict(k, v)
 fn dict_new() -> Dict(k, v)
 @external(webassembly, "builtins", "dict_insert")
 fn dict_insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
-@external(webassembly, "builtins", "dynamic_dict")
-fn dynamic_dict(dict: Dict(Dynamic, Dynamic)) -> Dynamic
-@external(webassembly, "builtins", "dynamic_string")
-fn string(a: String) -> Dynamic
-@external(webassembly, "builtins", "dynamic_int")
-fn int(a: Int) -> Dynamic
+@external(webassembly, "builtins", "_dynamic_cast")
+fn cast(a: a) -> Dynamic
 @external(webassembly, "builtins", "dynamic_index")
 fn index(data: Dynamic, key: Dynamic) -> Result(Result(Dynamic, Nil), String)
-@external(webassembly, "builtins", "dynamic_is_null")
-fn is_null(a: Dynamic) -> Bool
 @external(webassembly, "./ffi.mjs", "object")
 fn object(a: Int) -> Dynamic
 @external(webassembly, "./ffi.mjs", "nested")
@@ -880,15 +873,15 @@ fn same(a: Dynamic, b: Dynamic) -> Bool
 
 pub fn main() {
     let a = object(1)
-    let assert Ok(Ok(value)) = index(a, string("a"))
-    let assert True = value == int(1)
-    let assert Ok(Error(Nil)) = index(a, string("b"))
-    let assert True = a == dynamic_dict(dict_insert(dict_new(), string("a"), int(1)))
+    let assert Ok(Ok(value)) = index(a, cast("a"))
+    let assert True = value == cast(1)
+    let assert Ok(Error(Nil)) = index(a, cast("b"))
+    let assert True = a == cast(dict_insert(dict_new(), cast("a"), cast(1)))
     let assert True = same(a, a)
-    let assert Ok(Ok(inner)) = index(nested(), string("inner"))
-    let assert Ok(Ok(value)) = index(inner, string("a"))
-    let assert True = value == int(2)
-    let assert True = is_null(null())
+    let assert Ok(Ok(inner)) = index(nested(), cast("inner"))
+    let assert Ok(Ok(value)) = index(inner, cast("a"))
+    let assert True = value == cast(2)
+    let assert True = null() == cast(Nil)
 }
 "#,
         r#"
@@ -1068,14 +1061,10 @@ export const is_a = (a) => a instanceof UtfCodepoint && a.value === 97;
 /// crosses back as itself.
 #[test]
 fn host_values_back_as_dynamic() {
-    run_with_host(
+    run_with_host_in(
+        super::TEST_PACKAGE,
         r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-@external(webassembly, "builtins", "dynamic_classify")
-fn classify(data: Dynamic) -> String
-@external(webassembly, "builtins", "dynamic_int")
-fn int(a: Int) -> Dynamic
+import dynamic.{type Dynamic}
 @external(webassembly, "./ffi.mjs", "identity")
 fn from(a: a) -> Dynamic
 @external(webassembly, "./ffi.mjs", "identity")
@@ -1087,12 +1076,13 @@ pub type Shape {
 }
 
 pub fn main() {
-    let assert "Object" = classify(from(Circle(1)))
-    let assert "Object" = classify(from(Name("a")))
-    let assert "Int" = classify(to_dynamic(int(1)))
-    let assert True = to_dynamic(int(1)) == int(1)
+    let assert "External" = dynamic.kind(from(Circle(1)))
+    let assert "External" = dynamic.kind(from(Name("a")))
+    let assert "Int" = dynamic.kind(to_dynamic(dynamic.cast(1)))
+    let assert True = to_dynamic(dynamic.cast(1)) == dynamic.cast(1)
 }
 "#,
+        vec![(super::TEST_PACKAGE, "dynamic", super::DYNAMIC)],
         r#"export const identity = (a) => a;"#,
     );
 }
@@ -1553,18 +1543,15 @@ pub fn main() {
 fn one_null_dict_class() {
     let wasm = super::compile_wasm(
         r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-@external(webassembly, "builtins", "dynamic_classify")
-fn classify(data: Dynamic) -> String
+import dynamic.{type Dynamic}
 @external(webassembly, "./ffi.mjs", "object")
 fn object(a: Int) -> Dynamic
 
 pub fn main() {
-    classify(object(1))
+    dynamic.kind(object(1))
 }
 "#,
-        vec![],
+        vec![(super::TEST_PACKAGE, "dynamic", super::DYNAMIC)],
     );
     let names = super::wasm_global_names(&wasm);
     let count = names

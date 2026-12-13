@@ -30,6 +30,102 @@ pub fn unique_name(prefix: &str) -> String {
 /// the builtins, so the tests can declare them.
 pub const TEST_PACKAGE: &str = crate::STDLIB_PACKAGE_NAME;
 
+/// A module with the type `Dynamic` and its functions written over
+/// `dynamic_view`, which opens one level of a value.
+const DYNAMIC: &str = r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+
+@external(webassembly, "builtins", "_dynamic_cast")
+pub fn cast(a: anything) -> Dynamic
+
+@external(webassembly, "builtins", "dynamic_view")
+pub fn view(
+  data: Dynamic,
+  int: fn(Int) -> v,
+  float: fn(Float) -> v,
+  string: fn(String) -> v,
+  bool: fn(Bool) -> v,
+  nil: v,
+  bit_array: fn(BitArray) -> v,
+  utf_codepoint: fn(UtfCodepoint) -> v,
+  tuple: fn(List(Dynamic)) -> v,
+  list: fn(List(Dynamic)) -> v,
+  empty_dict: v,
+  entry: fn(Dynamic, Dynamic, Dynamic) -> v,
+  record: fn(String, String, String, List(String), List(Dynamic), Bool) -> v,
+  function: fn(Int) -> v,
+  external: fn(String, String) -> v,
+) -> v
+
+pub type Value {
+  Int(Int)
+  String(String)
+  BitArray(BitArray)
+  /// A list or a tuple.
+  Items(kind: String, items: List(Dynamic))
+  /// Another kind, without its value.
+  Other(kind: String)
+}
+
+pub fn open(data: Dynamic) -> Value {
+  view(
+    data,
+    Int,
+    fn(_) { Other("Float") },
+    String,
+    fn(_) { Other("Bool") },
+    Other("Nil"),
+    BitArray,
+    fn(_) { Other("UtfCodepoint") },
+    Items("Tuple", _),
+    Items("List", _),
+    Other("Dict"),
+    fn(_, _, _) { Other("Dict") },
+    fn(_, _, _, _, _, _) { Other("Record") },
+    fn(_) { Other("Function") },
+    fn(_, _) { Other("External") },
+  )
+}
+
+pub fn kind(data: Dynamic) -> String {
+  case open(data) {
+    Int(_) -> "Int"
+    String(_) -> "String"
+    BitArray(_) -> "BitArray"
+    Items(kind:, ..) | Other(kind:) -> kind
+  }
+}
+
+pub fn int(data: Dynamic) -> Result(Int, Nil) {
+  case open(data) {
+    Int(value) -> Ok(value)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn string(data: Dynamic) -> Result(String, Nil) {
+  case open(data) {
+    String(value) -> Ok(value)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn bit_array(data: Dynamic) -> Result(BitArray, Nil) {
+  case open(data) {
+    BitArray(value) -> Ok(value)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn items(data: Dynamic) -> Result(List(Dynamic), Nil) {
+  case open(data) {
+    Items(items:, ..) -> Ok(items)
+    _ -> Error(Nil)
+  }
+}
+"#;
+
 /// The configuration with `int` and `float`, the defaults otherwise.
 pub fn wasm_config(int: WasmInt, float: WasmFloat) -> WebAssemblyConfig {
     WebAssemblyConfig {

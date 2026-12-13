@@ -13,12 +13,8 @@ pub type Dynamic
 fn global_get() -> Dynamic
 @external(webassembly, "builtins", "_global_set")
 fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_int")
-fn int(value: Int) -> Dynamic
-@external(webassembly, "builtins", "dynamic_decode_int")
-fn decode_int(data: Dynamic) -> Result(Int, Int)
-@external(webassembly, "builtins", "dynamic_classify")
-fn classify(data: Dynamic) -> String
+@external(webassembly, "builtins", "_dynamic_cast")
+fn cast(value: a) -> Dynamic
 "#;
 
 #[track_caller]
@@ -31,7 +27,7 @@ fn global_is_nil_before_a_set() {
     run_global_ok(
         r#"
 pub fn main() {
-  assert classify(global_get()) == "Nil"
+  assert global_get() == cast(Nil)
 }
 "#,
     );
@@ -42,17 +38,17 @@ pub fn main() {
 fn global_keeps_the_value_between_calls() {
     run_global_ok(
         r#"
-fn count() -> Nil {
-  let assert Ok(n) = decode_int(global_get())
-  global_set(int(n + 1))
+fn count(from: Int) -> Nil {
+  assert global_get() == cast(from)
+  global_set(cast(from + 1))
 }
 
 pub fn main() {
-  global_set(int(0))
-  count()
-  count()
-  count()
-  assert decode_int(global_get()) == Ok(3)
+  global_set(cast(0))
+  count(0)
+  count(1)
+  count(2)
+  assert global_get() == cast(3)
 }
 "#,
     );

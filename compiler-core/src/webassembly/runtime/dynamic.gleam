@@ -23,7 +23,7 @@ import builtins/array.{
 import builtins/base.{
   bitwise_exclusive_or, hash, inspect, low_32_bits, reverse_and_prepend,
 }
-import builtins/bit_array.{type Bits, bit_array_from_string}
+import builtins/bit_array.{type Bits}
 import builtins/dict.{type Dict}
 
 pub type Dynamic {
@@ -57,7 +57,6 @@ pub type AnyRef
 pub type VTable {
   VTable(
     name: String,
-    classify: String,
     equal: fn(AnyRef, AnyRef) -> Bool,
     hash: fn(AnyRef) -> Int,
     inspect: fn(AnyRef) -> String,
@@ -151,17 +150,13 @@ pub fn dynamic_from_array(value: Array(Dynamic)) -> Dynamic {
 pub fn dynamic_other(
   value: AnyRef,
   name: String,
-  classify: String,
   equal: fn(AnyRef, AnyRef) -> Bool,
   hash: fn(AnyRef) -> Int,
   inspect: fn(AnyRef) -> String,
   fields: fn(AnyRef) -> Result(Dict(Dynamic, Dynamic), Nil),
   view: fn(AnyRef) -> Reflection,
 ) -> Dynamic {
-  DOther(
-    value,
-    VTable(name:, classify:, equal:, hash:, inspect:, fields:, view:),
-  )
+  DOther(value, VTable(name:, equal:, hash:, inspect:, fields:, view:))
 }
 
 /// Used by the `view` of a table for a value of a custom type.
@@ -187,74 +182,13 @@ pub fn dynamic_external(module: String, name: String) -> Reflection {
 }
 
 /// The `fields` of the values that have none.
-pub fn dynamic_no_fields(_value: AnyRef) -> Result(Dict(Dynamic, Dynamic), Nil) {
+pub fn dynamic_no_fields(
+  _value: AnyRef,
+) -> Result(Dict(Dynamic, Dynamic), Nil) {
   Error(Nil)
 }
 
 // -- Queries ------------------------------------------------------------------
-
-/// The names used on Erlang and JavaScript, and for a value of another type,
-/// the name used on JavaScript.
-pub fn dynamic_classify(data: Dynamic) -> String {
-  case data {
-    DInt(_) -> "Int"
-    DFloat(_) -> "Float"
-    DString(_) -> "String"
-    DBool(_) -> "Bool"
-    DNil -> "Nil"
-    DBitArray(_) -> "BitArray"
-    DUtfCodepoint(_) -> "Int"
-    DList(_) -> "List"
-    DArray(_) -> "Array"
-    DDict(_) -> "Dict"
-    DOther(vtable:, ..) -> vtable.classify
-  }
-}
-
-pub fn dynamic_is_null(data: Dynamic) -> Bool {
-  case data {
-    DNil -> True
-    _ -> False
-  }
-}
-
-pub fn dynamic_decode_int(data: Dynamic) -> Result(Int, Int) {
-  case data {
-    DInt(value) -> Ok(value)
-    DUtfCodepoint(value) -> Ok(utf_codepoint_to_int(value))
-    _ -> Error(0)
-  }
-}
-
-pub fn dynamic_decode_float(data: Dynamic) -> Result(Float, Float) {
-  case data {
-    DFloat(value) -> Ok(value)
-    _ -> Error(0.0)
-  }
-}
-
-pub fn dynamic_decode_string(data: Dynamic) -> Result(String, String) {
-  case data {
-    DString(value) -> Ok(value)
-    _ -> Error("")
-  }
-}
-
-pub fn dynamic_decode_bit_array(data: Dynamic) -> Result(Bits, Bits) {
-  case data {
-    DBitArray(value) -> Ok(value)
-    _ -> Error(bit_array_from_string(""))
-  }
-}
-
-/// The items of lists and arrays.
-pub fn dynamic_decode_list_items(data: Dynamic) -> Result(List(Dynamic), Nil) {
-  case data {
-    DList(items) -> Ok(items)
-    DArray(items) -> Ok(array_to_list(items))
-    _ -> Error(Nil)
-  }
-}
 
 pub fn dynamic_decode_dict(
   data: Dynamic,
@@ -307,8 +241,8 @@ fn at(items: List(a), index: Int) -> Result(a, Nil) {
 
 /// Opens one level of `data`, calling the function for its kind. The
 /// standard library passes the constructors of its type, which the runtime
-/// cannot name. A list gives its first item and the rest, and a dict gives
-/// its first entry in the order of `dict_first` and the rest.
+/// cannot name. A dict gives its first entry, in the order of
+/// `dict_first`, and the dict of the others.
 pub fn dynamic_view(
   data: Dynamic,
   int: fn(Int) -> v,
@@ -319,8 +253,7 @@ pub fn dynamic_view(
   bit_array: fn(Bits) -> v,
   utf_codepoint: fn(UtfCodepoint) -> v,
   tuple: fn(List(Dynamic)) -> v,
-  empty: v,
-  cons: fn(Dynamic, Dynamic) -> v,
+  list: fn(List(Dynamic)) -> v,
   empty_dict: v,
   entry: fn(Dynamic, Dynamic, Dynamic) -> v,
   record: fn(String, String, String, List(String), List(Dynamic), Bool) -> v,
@@ -336,8 +269,7 @@ pub fn dynamic_view(
     DBitArray(x) -> bit_array(x)
     DUtfCodepoint(x) -> utf_codepoint(x)
     DArray(items) -> tuple(array_to_list(items))
-    DList([]) -> empty
-    DList([first, ..rest]) -> cons(first, DList(rest))
+    DList(items) -> list(items)
     DDict(x) ->
       case dict.dict_pop_first(x) {
         Ok(#(key, value, rest)) -> entry(key, value, DDict(rest))

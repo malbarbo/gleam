@@ -163,26 +163,10 @@ pub fn main() {
     );
 }
 
-const DYNAMIC: &str = r#"
+/// The functions of `Dynamic` that take a `Dict` or that make an array.
+const DYNAMIC_DICT: &str = r#"
 import dict.{type Dict}
-
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-
-@external(webassembly, "builtins", "_dynamic_cast")
-pub fn cast(a: anything) -> Dynamic
-
-@external(webassembly, "builtins", "dynamic_classify")
-pub fn classify(data: Dynamic) -> String
-
-@external(webassembly, "builtins", "dynamic_decode_int")
-pub fn int(data: Dynamic) -> Result(Int, Int)
-
-@external(webassembly, "builtins", "dynamic_decode_string")
-pub fn string(data: Dynamic) -> Result(String, String)
-
-@external(webassembly, "builtins", "dynamic_decode_list_items")
-pub fn list_items(data: Dynamic) -> Result(List(Dynamic), Nil)
+import dynamic.{type Dynamic}
 
 @external(webassembly, "builtins", "dynamic_decode_dict")
 pub fn dict(data: Dynamic) -> Result(Dict(Dynamic, Dynamic), Nil)
@@ -192,9 +176,6 @@ pub fn index(data: Dynamic, key: Dynamic) -> Result(Result(Dynamic, Nil), String
 
 @external(webassembly, "builtins", "dynamic_array")
 pub fn array(items: List(Dynamic)) -> Dynamic
-
-@external(webassembly, "builtins", "dynamic_decode_bit_array")
-pub fn bit_array(data: Dynamic) -> Result(BitArray, BitArray)
 "#;
 
 #[track_caller]
@@ -203,7 +184,8 @@ fn run_dynamic(src: &str) -> String {
         src,
         vec![
             (super::TEST_PACKAGE, "dict", DICT),
-            (super::TEST_PACKAGE, "dynamic", DYNAMIC),
+            (super::TEST_PACKAGE, "dynamic", super::DYNAMIC),
+            (super::TEST_PACKAGE, "dynamic_dict", DYNAMIC_DICT),
         ],
     );
     assert!(
@@ -220,6 +202,7 @@ fn dynamic_cast_and_decode() {
         r#"
 import dict
 import dynamic
+import dynamic_dict
 
 pub type Wibble {
   Wibble(Int)
@@ -227,31 +210,31 @@ pub type Wibble {
 }
 
 pub fn main() {
-  let assert "Int" = dynamic.classify(dynamic.cast(1))
-  let assert "Float" = dynamic.classify(dynamic.cast(1.5))
-  let assert "String" = dynamic.classify(dynamic.cast("a"))
-  let assert "Bool" = dynamic.classify(dynamic.cast(True))
-  let assert "Nil" = dynamic.classify(dynamic.cast(Nil))
-  let assert "List" = dynamic.classify(dynamic.cast([1, 2]))
-  let assert "Array" = dynamic.classify(dynamic.cast(#(1, "a")))
-  let assert "Dict" = dynamic.classify(dynamic.cast(dict.from_list([#(1, 2)])))
-  let assert "Function" = dynamic.classify(dynamic.cast(fn(x) { x + 1 }))
-  let assert "Object" = dynamic.classify(dynamic.cast(Wibble(1)))
-  let assert "Object" = dynamic.classify(dynamic.cast(Wobble))
+  let assert "Int" = dynamic.kind(dynamic.cast(1))
+  let assert "Float" = dynamic.kind(dynamic.cast(1.5))
+  let assert "String" = dynamic.kind(dynamic.cast("a"))
+  let assert "Bool" = dynamic.kind(dynamic.cast(True))
+  let assert "Nil" = dynamic.kind(dynamic.cast(Nil))
+  let assert "List" = dynamic.kind(dynamic.cast([1, 2]))
+  let assert "Tuple" = dynamic.kind(dynamic.cast(#(1, "a")))
+  let assert "Dict" = dynamic.kind(dynamic.cast(dict.from_list([#(1, 2)])))
+  let assert "Function" = dynamic.kind(dynamic.cast(fn(x) { x + 1 }))
+  let assert "Record" = dynamic.kind(dynamic.cast(Wibble(1)))
+  let assert "Record" = dynamic.kind(dynamic.cast(Wobble))
   let assert Ok(1) = dynamic.int(dynamic.cast(1))
-  let assert Error(0) = dynamic.int(dynamic.cast("1"))
-  let assert Ok([a, b]) = dynamic.list_items(dynamic.cast(#(1, "b")))
+  let assert Error(Nil) = dynamic.int(dynamic.cast("1"))
+  let assert Ok([a, b]) = dynamic.items(dynamic.cast(#(1, "b")))
   let assert Ok(1) = dynamic.int(a)
   let assert Ok("b") = dynamic.string(b)
-  let assert Ok(d) = dynamic.dict(dynamic.cast(dict.from_list([#("k", 7)])))
-  let assert Ok(Ok(v)) = dynamic.index(dynamic.cast(d), dynamic.cast("k"))
+  let assert Ok(d) = dynamic_dict.dict(dynamic.cast(dict.from_list([#("k", 7)])))
+  let assert Ok(Ok(v)) = dynamic_dict.index(dynamic.cast(d), dynamic.cast("k"))
   let assert Ok(7) = dynamic.int(v)
-  let assert Ok(Error(Nil)) = dynamic.index(dynamic.cast(d), dynamic.cast("x"))
-  let assert Error("Indexable") = dynamic.index(dynamic.cast(1), dynamic.cast(0))
-  let assert Ok(Ok(v)) = dynamic.index(dynamic.cast([5, 6]), dynamic.cast(1))
+  let assert Ok(Error(Nil)) = dynamic_dict.index(dynamic.cast(d), dynamic.cast("x"))
+  let assert Error("Indexable") = dynamic_dict.index(dynamic.cast(1), dynamic.cast(0))
+  let assert Ok(Ok(v)) = dynamic_dict.index(dynamic.cast([5, 6]), dynamic.cast(1))
   let assert Ok(6) = dynamic.int(v)
   let assert Error("Indexable") =
-    dynamic.index(dynamic.cast([5, 6]), dynamic.cast(2))
+    dynamic_dict.index(dynamic.cast([5, 6]), dynamic.cast(2))
 }
 "#,
     );
@@ -270,8 +253,7 @@ fn codepoint(n: Int) -> UtfCodepoint
 
 pub fn main() {
   let a = dynamic.cast(codepoint(97))
-  let assert "Int" = dynamic.classify(a)
-  let assert Ok(97) = dynamic.int(a)
+  let assert "UtfCodepoint" = dynamic.kind(a)
   let assert True = a == dynamic.cast(97)
   let assert True = dynamic.cast(97) == a
   let assert False = a == dynamic.cast(98)
@@ -289,16 +271,17 @@ fn dynamic_cast_of_dicts() {
         r#"
 import dict
 import dynamic
+import dynamic_dict
 
 pub fn main() {
   let keys = dict.from_list([#(dynamic.cast("k"), 7)])
-  let assert Ok(Ok(v)) = dynamic.index(dynamic.cast(keys), dynamic.cast("k"))
+  let assert Ok(Ok(v)) = dynamic_dict.index(dynamic.cast(keys), dynamic.cast("k"))
   let assert Ok(7) = dynamic.int(v)
   let values = dict.from_list([#(8, dynamic.cast("v"))])
-  let assert Ok(Ok(v)) = dynamic.index(dynamic.cast(values), dynamic.cast(8))
+  let assert Ok(Ok(v)) = dynamic_dict.index(dynamic.cast(values), dynamic.cast(8))
   let assert Ok("v") = dynamic.string(v)
   let both = dict.from_list([#(dynamic.cast(9), dynamic.cast(10))])
-  let assert Ok(Ok(v)) = dynamic.index(dynamic.cast(both), dynamic.cast(9))
+  let assert Ok(Ok(v)) = dynamic_dict.index(dynamic.cast(both), dynamic.cast(9))
   let assert Ok(10) = dynamic.int(v)
 }
 "#,
@@ -314,6 +297,7 @@ fn dynamic_of_arrays() {
         r##"
 import dict
 import dynamic
+import dynamic_dict
 
 @external(webassembly, "builtins", "Array")
 type Array(a)
@@ -322,11 +306,11 @@ type Array(a)
 fn from_list(list: List(a)) -> Array(a)
 
 pub fn main() {
-  let assert "Array" = dynamic.classify(dynamic.cast(from_list([1, 2])))
-  let assert Ok([a, b]) = dynamic.list_items(dynamic.cast(from_list(["a", "b"])))
+  let assert "Tuple" = dynamic.kind(dynamic.cast(from_list([1, 2])))
+  let assert Ok([a, b]) = dynamic.items(dynamic.cast(from_list(["a", "b"])))
   let assert Ok("a") = dynamic.string(a)
   let assert Ok("b") = dynamic.string(b)
-  let assert Ok([]) = dynamic.list_items(dynamic.cast(from_list([])))
+  let assert Ok([]) = dynamic.items(dynamic.cast(from_list([])))
   let assert True = dynamic.cast(from_list([1, 2])) == dynamic.cast(#(1, 2))
   // The items of a big array are compared without growing the stack.
   let big = from_list(range(100_000, []))
@@ -339,13 +323,13 @@ pub fn main() {
   let assert Error(Nil) = dict.get(d, dynamic.cast(range(100_000, [0])))
   // And indexed in constant time.
   let assert True = index_all(dynamic.cast(big), 0)
-  let assert True = index_all(dynamic.array(cast_range(100_000, [])), 0)
-  let assert Ok(Error(Nil)) = dynamic.index(dynamic.cast(big), dynamic.cast(100_000))
-  let assert Ok(Error(Nil)) = dynamic.index(dynamic.cast(big), dynamic.cast(-1))
-  let assert Ok(Ok(x)) = dynamic.index(dynamic.cast(#(1, "a", 2.0)), dynamic.cast(1))
+  let assert True = index_all(dynamic_dict.array(cast_range(100_000, [])), 0)
+  let assert Ok(Error(Nil)) = dynamic_dict.index(dynamic.cast(big), dynamic.cast(100_000))
+  let assert Ok(Error(Nil)) = dynamic_dict.index(dynamic.cast(big), dynamic.cast(-1))
+  let assert Ok(Ok(x)) = dynamic_dict.index(dynamic.cast(#(1, "a", 2.0)), dynamic.cast(1))
   let assert Ok("a") = dynamic.string(x)
-  let assert Ok(Error(Nil)) = dynamic.index(dynamic.cast(#(1, "a")), dynamic.cast(2))
-  let assert Ok([]) = dynamic.list_items(dynamic.cast(#()))
+  let assert Ok(Error(Nil)) = dynamic_dict.index(dynamic.cast(#(1, "a")), dynamic.cast(2))
+  let assert Ok([]) = dynamic.items(dynamic.cast(#()))
   let assert "#(1, \"a\", [#()])" = inspect(dynamic.cast(#(1, "a", [#()])))
   let assert "#(1, 2)" = inspect(dynamic.cast(from_list([1, 2])))
   let assert "#()" = inspect(dynamic.cast(from_list([])))
@@ -356,7 +340,7 @@ fn index_all(data: dynamic.Dynamic, i: Int) -> Bool {
   case i == 100_000 {
     True -> True
     False -> {
-      let assert Ok(Ok(x)) = dynamic.index(data, dynamic.cast(i))
+      let assert Ok(Ok(x)) = dynamic_dict.index(data, dynamic.cast(i))
       let assert Ok(n) = dynamic.int(x)
       n == i + 1 && index_all(data, i + 1)
     }
@@ -383,7 +367,8 @@ fn range(i: Int, acc: List(Int)) -> List(Int) {
 "##,
         vec![
             (RUNTIME_PACKAGE, "dict", DICT),
-            (RUNTIME_PACKAGE, "dynamic", DYNAMIC),
+            (RUNTIME_PACKAGE, "dynamic", super::DYNAMIC),
+            (RUNTIME_PACKAGE, "dynamic_dict", DYNAMIC_DICT),
         ],
         super::wasm_config(crate::config::WasmInt::I32, crate::config::WasmFloat::F64),
     );
@@ -431,11 +416,11 @@ import dict
 import dynamic
 
 pub fn main() {
-  let assert "BitArray" = dynamic.classify(dynamic.cast(<<1, 2>>))
+  let assert "BitArray" = dynamic.kind(dynamic.cast(<<1, 2>>))
   let assert Ok(<<1, 2:3>>) = dynamic.bit_array(dynamic.cast(<<1, 2:3>>))
   let assert Error(_) = dynamic.bit_array(dynamic.cast("a"))
   let assert Error(_) = dynamic.string(dynamic.cast(<<"a">>))
-  let assert Ok([a]) = dynamic.list_items(dynamic.cast([<<3>>]))
+  let assert Ok([a]) = dynamic.items(dynamic.cast([<<3>>]))
   let assert Ok(<<3>>) = dynamic.bit_array(a)
   let assert <<_, rest:bits>> = <<0, 1, 2>>
   let assert True = dynamic.cast(rest) == dynamic.cast(<<1, 2>>)

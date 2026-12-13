@@ -7,34 +7,10 @@ use super::{run_wasm, runtime::DICT};
 
 /// `show` writes a value with `dynamic_view`, one level at a time.
 const VIEW: &str = r##"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-
-@external(webassembly, "builtins", "_dynamic_cast")
-pub fn cast(a: anything) -> Dynamic
+import dynamic.{type Dynamic, cast, view}
 
 @external(webassembly, "builtins", "dynamic_inspect")
 fn inspect(data: Dynamic) -> String
-
-@external(webassembly, "builtins", "dynamic_view")
-fn view(
-  data: Dynamic,
-  int: fn(Int) -> v,
-  float: fn(Float) -> v,
-  string: fn(String) -> v,
-  bool: fn(Bool) -> v,
-  nil: v,
-  bit_array: fn(BitArray) -> v,
-  utf_codepoint: fn(UtfCodepoint) -> v,
-  tuple: fn(List(Dynamic)) -> v,
-  empty: v,
-  cons: fn(Dynamic, Dynamic) -> v,
-  empty_dict: v,
-  entry: fn(Dynamic, Dynamic, Dynamic) -> v,
-  record: fn(String, String, String, List(String), List(Dynamic), Bool) -> v,
-  function: fn(Int) -> v,
-  external: fn(String, String) -> v,
-) -> v
 
 pub fn show(data: Dynamic) -> String {
   view(
@@ -47,8 +23,7 @@ pub fn show(data: Dynamic) -> String {
     fn(_) { "bit_array " <> inspect(data) },
     fn(_) { "utf_codepoint " <> inspect(data) },
     fn(items) { "#(" <> join(items, []) <> ")" },
-    "[]",
-    fn(first, rest) { show(first) <> " :: " <> show(rest) },
+    fn(items) { "[" <> join(items, []) <> "]" },
     "{}",
     fn(key, value, rest) { show(key) <> " => " <> show(value) <> "; " <> show(rest) },
     fn(module, name, constructor, labels, fields, is_opaque) {
@@ -90,6 +65,7 @@ fn assert_views(src: &str) {
         src,
         vec![
             (super::TEST_PACKAGE, "dict", DICT),
+            (super::TEST_PACKAGE, "dynamic", super::DYNAMIC),
             (super::TEST_PACKAGE, "view", VIEW),
         ],
     );
@@ -104,7 +80,8 @@ fn assert_views(src: &str) {
 fn view_of_the_values_with_variants() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 @external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
 fn codepoint(n: Int) -> UtfCodepoint
@@ -126,10 +103,11 @@ pub fn main() {
 fn view_of_lists_and_tuples() {
     assert_views(
         r##"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 pub fn main() {
-  assert show(cast([1, 2])) == "int 1 :: int 2 :: []"
+  assert show(cast([1, 2])) == "[int 1, int 2]"
   assert show(cast(#(1, "a"))) == "#(int 1, string \"a\")"
 }
 "##,
@@ -142,7 +120,8 @@ fn view_of_dicts() {
     assert_views(
         r#"
 import dict
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 pub fn main() {
   assert show(cast(dict.new())) == "{}"
@@ -162,7 +141,8 @@ fn view_of_a_dict_with_nan_keys() {
     assert_views(
         r#"
 import dict
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 pub fn main() {
   let infinity = 1.0e308 *. 10.0
@@ -179,7 +159,8 @@ pub fn main() {
 fn view_of_records() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 type Point {
   Point(Int, y: Int)
@@ -209,7 +190,7 @@ pub fn main() {
   assert show(cast(Green)) == "my/mod.Color.Green()"
   assert show(cast(Secret(1))) == "opaque my/mod.Secret.Secret(int 1)"
   assert show(cast(Ok(1))) == "gleam.Result.Ok(int 1)"
-  assert show(cast([Red])) == "my/mod.Color.Red() :: []"
+  assert show(cast([Red])) == "[my/mod.Color.Red()]"
 }
 "#,
     );
@@ -220,7 +201,8 @@ pub fn main() {
 fn view_of_a_null_variant() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 type Option {
   None
@@ -239,7 +221,8 @@ pub fn main() {
 fn view_of_a_recursive_type() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 type Tree {
   Leaf
@@ -260,7 +243,8 @@ pub fn main() {
 fn view_of_a_type_with_polymorphic_recursion() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 type T(a) {
   T(a, List(T(#(a, a))))
@@ -277,7 +261,8 @@ pub fn main() {
 fn view_of_functions_and_externals() {
     assert_views(
         r#"
-import view.{cast, show}
+import dynamic.{cast}
+import view.{show}
 
 type I32
 

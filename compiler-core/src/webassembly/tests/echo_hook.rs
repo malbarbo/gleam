@@ -3,7 +3,7 @@
 
 //! `echo = { module, function }`, see `expression_echo_hook`.
 
-use super::{TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
+use super::{DYNAMIC, TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
 use crate::config::{WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
@@ -24,11 +24,6 @@ pub type Option(a) {
 }
 "#;
 
-const DYNAMIC: &str = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-"#;
-
 /// `print` adds a line for each `echo` to the global, which `printed`
 /// returns.
 const DEBUG: &str = r#"
@@ -39,10 +34,6 @@ import gleam/option.{type Option, None, Some}
 fn global_get() -> Dynamic
 @external(webassembly, "builtins", "_global_set")
 fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_string")
-fn string(value: String) -> Dynamic
-@external(webassembly, "builtins", "dynamic_decode_string")
-fn decode_string(data: Dynamic) -> Result(String, String)
 @external(webassembly, "builtins", "dynamic_inspect")
 fn inspect(data: Dynamic) -> String
 @external(webassembly, "builtins", "_inspect")
@@ -54,11 +45,11 @@ pub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -
     None -> ""
   }
   let line = file <> ":" <> inspect_int(line) <> message <> " " <> inspect(value)
-  global_set(string(printed() <> line <> "\n"))
+  global_set(dynamic.cast(printed() <> line <> "\n"))
 }
 
 pub fn printed() -> String {
-  case decode_string(global_get()) {
+  case dynamic.string(global_get()) {
     Ok(printed) -> printed
     Error(_) -> ""
   }

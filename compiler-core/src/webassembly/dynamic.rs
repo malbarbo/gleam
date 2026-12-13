@@ -59,7 +59,6 @@ enum Cast {
         /// The struct that holds the value, when it is not a reference.
         boxed: Option<TypeId>,
         name: GlobalId,
-        classify: GlobalId,
         equal: GlobalId,
         hash: GlobalId,
         inspect: GlobalId,
@@ -192,7 +191,6 @@ impl<'a> Generator<'a> {
             Cast::Other {
                 boxed,
                 name,
-                classify,
                 equal,
                 hash,
                 inspect,
@@ -206,7 +204,6 @@ impl<'a> Generator<'a> {
                 }
                 instructions
                     .global_as_non_null(name)
-                    .global_as_non_null(classify)
                     .global_get(equal)
                     .global_get(hash)
                     .global_get(inspect)
@@ -338,13 +335,6 @@ impl<'a> Generator<'a> {
         let boxed = self.dynamic_box(type_);
         let any_ref = self.runtime_named_type(DYNAMIC_MODULE, "AnyRef", vec![]);
         let name = self.string_index(&qualified_type_name(type_));
-        let classify = self.string_index(&EcoString::from(if type_.fn_types().is_some() {
-            "Function"
-        } else if type_.is_result() {
-            "Result"
-        } else {
-            "Object"
-        }));
         let builtin = BuiltinFunction::DynamicEqual(TypeKey::new(type_));
         let equal = {
             let type_ = type_.clone();
@@ -393,7 +383,6 @@ impl<'a> Generator<'a> {
             vec![
                 any_ref.clone(),
                 type_::string(),
-                type_::string(),
                 type_::fn_(vec![any_ref.clone(), any_ref.clone()], type_::bool()),
                 type_::fn_(vec![any_ref.clone()], type_::int()),
                 type_::fn_(vec![any_ref], type_::string()),
@@ -405,7 +394,6 @@ impl<'a> Generator<'a> {
         Cast::Other {
             boxed,
             name,
-            classify,
             equal,
             hash,
             inspect,
