@@ -174,6 +174,10 @@ the overflow. The user accepted them on 2026-12-12: `int.parse` of 10 digits
 takes 23 ns, or 47 ns with those options. A short number takes 0.66 times the
 time of before.
 
+`dynamic.classify` over `dynamic_view` takes 3.6 times the time of before, 2.9
+ns, and 2.4 times with the options of sgleam. The user accepted it on
+2026-12-12.
+
 `dynamic_view` gives a whole list, and not its first item and the rest, so
 that the functions that decode and classify a `Dynamic` are written over it.
 `gleam/wasm/reflect` keeps its public type. `dynamic_index` and
