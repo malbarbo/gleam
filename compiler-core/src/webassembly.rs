@@ -112,6 +112,7 @@ use runtime::{
 use scope::*;
 use specialization::*;
 use start::Entry;
+use stdlib::Shift;
 use string::*;
 use types::*;
 use unions::{UnionFunctions, UnionTag};
@@ -147,7 +148,7 @@ use crate::{
         TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant,
         TypedConstantBitArraySegment, TypedCustomType, TypedExpr, TypedExprBitArraySegment,
         TypedFunction, TypedModule, TypedModuleConstant, TypedPattern, TypedPatternBitArraySegment,
-        TypedRecordConstructor, TypedRecordConstructorArg, TypedStatement,
+        TypedPipelineAssignment, TypedRecordConstructor, TypedRecordConstructorArg, TypedStatement,
         visit::{self, Visit},
     },
     build::Target,

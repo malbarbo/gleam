@@ -7,6 +7,22 @@
 
 use super::*;
 
+/// The direction of a shift of an `Int`, arithmetic to the right.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Shift {
+    Left,
+    Right,
+}
+
+impl Shift {
+    fn opposite(self) -> Shift {
+        match self {
+            Shift::Left => Shift::Right,
+            Shift::Right => Shift::Left,
+        }
+    }
+}
+
 impl Instructions<'_, '_> {
     /// Emits `builtin` over its arguments on the stack when it is a few
     /// instructions that need no locals, so that a call to it is replaced by
@@ -133,43 +149,27 @@ impl Instructions<'_, '_> {
     /// width of `Int` or more gives 0 (or -1 for an arithmetic right shift
     /// of a negative number), unlike the wasm instructions that take the
     /// shift modulo the width.
-    pub(super) fn int_shift(&mut self, left: bool, x: LocalId, n: LocalId) -> &mut Self {
+    fn int_shift(&mut self, shift: Shift, x: LocalId, n: LocalId) -> &mut Self {
         let int_vt = self.repr.int.val_type();
         let bits = self.int_bits();
-        // `amount` is non negative or `MIN` (whose negation is itself);
+        // `n` is non negative or `MIN` (whose negation is itself);
         // compared unsigned, `MIN` is out of range like any big shift.
-        let shl = |s: &mut Instructions<'_, '_>, amount: LocalId| {
-            let _ = s
-                .local_get(amount)
-                .int_const(&bits.into())
-                .int_ge_u()
-                .if_else(
-                    int_vt,
-                    |then_s| {
-                        let _ = then_s.int_const(&0.into());
-                    },
-                    |else_s| {
-                        let _ = else_s.local_get(x).local_get(amount).int_shl();
-                    },
-                );
-        };
-        let shr = |s: &mut Instructions<'_, '_>, amount: LocalId| {
-            let _ = s
-                .local_get(amount)
-                .int_const(&bits.into())
-                .int_ge_u()
-                .if_else(
-                    int_vt,
-                    |then_s| {
-                        let _ = then_s
+        let shift_by_n = |s: &mut Instructions<'_, '_>, shift: Shift| {
+            let _ = s.local_get(n).int_const(&bits.into()).int_ge_u().if_else(
+                int_vt,
+                |then_s| {
+                    let _ = match shift {
+                        Shift::Left => then_s.int_const(&0.into()),
+                        Shift::Right => then_s
                             .local_get(x)
                             .int_const(&(bits - 1).into())
-                            .int_shr_s();
-                    },
-                    |else_s| {
-                        let _ = else_s.local_get(x).local_get(amount).int_shr_s();
-                    },
-                );
+                            .int_shr_s(),
+                    };
+                },
+                |else_s| {
+                    let _ = else_s.local_get(x).local_get(n).int_shift_raw(shift);
+                },
+            );
         };
         #[rustfmt::skip]
         let _ = self
@@ -184,34 +184,88 @@ impl Instructions<'_, '_> {
                         .local_get(n)
                         .int_sub()
                         .local_set(n);
-                    if left { shr(then_s, n) } else { shl(then_s, n) }
+                    shift_by_n(then_s, shift.opposite());
                 },
-                |else_s| {
-                    if left { shl(else_s, n) } else { shr(else_s, n) }
-                },
+                |else_s| shift_by_n(else_s, shift),
             );
         self
     }
 
     /// Shifts the `Int` on the stack by the constant `amount`, like
     /// `int_shift` does for any amount.
-    pub(super) fn int_shift_by(&mut self, left: bool, amount: &BigInt) -> &mut Self {
-        let (left, amount) = if *amount < BigInt::from(0) {
-            (!left, -amount)
+    pub(super) fn int_shift_by(&mut self, shift: Shift, amount: &BigInt) -> &mut Self {
+        let (shift, amount) = if *amount < BigInt::from(0) {
+            (shift.opposite(), -amount)
         } else {
-            (left, amount.clone())
+            (shift, amount.clone())
         };
         let bits = self.int_bits();
-        match (left, amount < BigInt::from(bits)) {
-            (true, true) => self.int_const(&amount).int_shl(),
-            (false, true) => self.int_const(&amount).int_shr_s(),
-            (true, false) => self.drop().int_const(&0.into()),
-            (false, false) => self.int_const(&(bits - 1).into()).int_shr_s(),
+        match shift {
+            _ if amount < BigInt::from(bits) => self.int_const(&amount).int_shift_raw(shift),
+            Shift::Left => self.drop().int_const(&0.into()),
+            Shift::Right => self.int_const(&(bits - 1).into()).int_shr_s(),
+        }
+    }
+
+    /// The wasm instruction of `shift`, which takes the amount modulo the width.
+    fn int_shift_raw(&mut self, shift: Shift) -> &mut Self {
+        match shift {
+            Shift::Left => self.int_shl(),
+            Shift::Right => self.int_shr_s(),
         }
     }
 }
 
 impl<'a> Generator<'a> {
+    /// The call of `builtin` with `arguments` in place, if it needs locals for
+    /// them, which `builtin_inline` has not. Returns `false`, with nothing
+    /// emitted, for the other ones.
+    pub(super) fn builtin_with_locals(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
+        builtin: BuiltinFunctionExternal,
+        arguments: &[TypedCallArg],
+    ) -> bool {
+        use BuiltinFunctionExternal as B;
+        if builtin == B::BytesGet {
+            let [words, i] = arguments else {
+                panic!("wrong number of arguments of {builtin:?}")
+            };
+            let index = self.wasm_local(ValType::I32);
+            let _ = instructions
+                .expression(self, scope.clone(), &words.value)
+                .expression(self, scope.clone(), &i.value)
+                .int_to_i32()
+                .words_get_byte(index)
+                .i32_to_int();
+            return true;
+        }
+        let shift = if builtin == B::IntBitwiseShiftLeft {
+            Shift::Left
+        } else if builtin == B::IntBitwiseShiftRight {
+            Shift::Right
+        } else {
+            return false;
+        };
+        let [x, n] = arguments else {
+            panic!("wrong number of arguments of {builtin:?}")
+        };
+        let _ = instructions.expression(self, scope.clone(), &x.value);
+        if let TypedExpr::Int { int_value, .. } = &n.value {
+            let _ = instructions.int_shift_by(shift, int_value);
+        } else {
+            let value = self.wasm_local(self.repr.int.val_type());
+            let amount = self.wasm_local(self.repr.int.val_type());
+            let _ = instructions
+                .local_set(value)
+                .expression(self, scope.clone(), &n.value)
+                .local_set(amount)
+                .int_shift(shift, value, amount);
+        }
+        true
+    }
+
     /// A builtin that `builtin_inline` emits, as a function to call it as a
     /// value.
     pub(super) fn code_builtin_inline(&mut self, builtin: BuiltinFunctionExternal) -> FunctionId {
@@ -234,18 +288,17 @@ impl<'a> Generator<'a> {
     }
 
     /// Shifts by any amount, see `Instructions::int_shift`.
-    pub(super) fn code_int_shift(&mut self, left: bool) -> FunctionId {
+    pub(super) fn code_int_shift(&mut self, shift: Shift) -> FunctionId {
         let int_vt = self.repr.int.val_type();
         // params
         let x = self.wasm_local(int_vt); // Int
         let n = self.wasm_local(int_vt); // Int
-        let name = if left {
-            "_int_bitwise_shift_left"
-        } else {
-            "_int_bitwise_shift_right"
+        let name = match shift {
+            Shift::Left => "_int_bitwise_shift_left",
+            Shift::Right => "_int_bitwise_shift_right",
         };
         let mut function = Function::new(self, name, &[x, n], &[int_vt]);
-        let _ = function.extend_instructions(self).int_shift(left, x, n);
+        let _ = function.extend_instructions(self).int_shift(shift, x, n);
         function.finish(self)
     }
 

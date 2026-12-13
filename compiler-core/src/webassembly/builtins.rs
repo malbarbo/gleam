@@ -508,8 +508,8 @@ impl<'a> Generator<'a> {
         let index = match builtin {
             BuiltinFunctionExternal::StringToMemory => self.code_string_to_memory(),
             BuiltinFunctionExternal::MemoryToString => self.code_memory_to_string(),
-            BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(true),
-            BuiltinFunctionExternal::IntBitwiseShiftRight => self.code_int_shift(false),
+            BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left),
+            BuiltinFunctionExternal::IntBitwiseShiftRight => self.code_int_shift(Shift::Right),
             BuiltinFunctionExternal::FloatRound => self.code_float_round(),
             BuiltinFunctionExternal::StringCodeunitSlice => self.code_string_codeunit_slice(),
             BuiltinFunctionExternal::StringCodeunitAt => self.code_string_codeunit_at(),

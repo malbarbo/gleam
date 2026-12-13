@@ -205,21 +205,9 @@ impl<'a> Generator<'a> {
                 finally,
                 ..
             } => {
-                let mut scope = scope;
                 let others = assignments.iter().map(|(assignment, _)| assignment);
-                for assignment in iter::once(first_value).chain(others) {
-                    // The references to a pipe variable are defined at its value
-                    self.bind(assignment.value.location(), &assignment.value);
-                    let local = self.named_local(
-                        &assignment.type_(),
-                        "pipeline_assignment",
-                        assignment.location,
-                    );
-                    let _ = instructions
-                        .expression(self, scope.clone(), &assignment.value)
-                        .local_set(local);
-                    scope = scope.insert_local(assignment.name.clone(), local);
-                }
+                let assignments = iter::once(first_value).chain(others);
+                let scope = self.pipeline_assignments(instructions, scope, assignments);
                 let _ = instructions.tail_expression(self, scope, finally, tail);
             }
             TypedExpr::Var {
@@ -287,41 +275,20 @@ impl<'a> Generator<'a> {
                 self.record_field_get(instructions, &record.type_(), *index);
             }
             TypedExpr::RecordUpdate {
-                type_,
                 updated_record,
                 updated_record_assigned_name,
                 constructor,
                 arguments,
                 ..
             } => {
-                let scope = if let Some(name) = updated_record_assigned_name {
-                    let local = self.named_local(
-                        &updated_record.type_(),
-                        "record",
-                        updated_record.location(),
-                    );
-                    let _ = instructions
-                        .expression(self, scope.clone(), updated_record)
-                        .local_set(local);
-                    scope.insert_local(name.clone(), local)
-                } else {
-                    scope
+                let scope = match updated_record_assigned_name {
+                    Some(name) => self.updated_record(instructions, scope, name, updated_record),
+                    None => scope,
                 };
-                let (custom_type, _) = self.custom_type_expect(type_);
-                match custom_type {
-                    CustomType::Struct { .. } | CustomType::Union { .. } => {
-                        let id = self.static_callee(constructor).expect("record constructor");
-                        let _ = instructions
-                            .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
-                            .call(id);
-                    }
-                    CustomType::External(_)
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array
-                    | CustomType::Enum { .. } => {
-                        panic!("external/enum types should not reach code generation")
-                    }
-                }
+                let id = self.static_callee(constructor).expect("record constructor");
+                let _ = instructions
+                    .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
+                    .call(id);
             }
             TypedExpr::BitArray { segments, .. } => {
                 self.expression_bit_array(scope, instructions, segments);
@@ -348,6 +315,46 @@ impl<'a> Generator<'a> {
         };
     }
 
+    /// Evaluates the steps of a pipeline but the last one. Returns `scope` with
+    /// their variables.
+    fn pipeline_assignments<'b>(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        mut scope: Scope,
+        assignments: impl Iterator<Item = &'b TypedPipelineAssignment>,
+    ) -> Scope {
+        for assignment in assignments {
+            // The references to a pipe variable are defined at its value
+            self.bind(assignment.value.location(), &assignment.value);
+            let local = self.named_local(
+                &assignment.type_(),
+                "pipeline_assignment",
+                assignment.location,
+            );
+            let _ = instructions
+                .expression(self, scope.clone(), &assignment.value)
+                .local_set(local);
+            scope = scope.insert_local(assignment.name.clone(), local);
+        }
+        scope
+    }
+
+    /// Evaluates the `record` of a record update. Returns `scope` with it in the
+    /// variable `name`, from which the fields that do not change are read.
+    fn updated_record(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
+        name: &EcoString,
+        record: &TypedExpr,
+    ) -> Scope {
+        let local = self.named_local(&record.type_(), "record", record.location());
+        let _ = instructions
+            .expression(self, scope.clone(), record)
+            .local_set(local);
+        scope.insert_local(name.clone(), local)
+    }
+
     /// The call of `fun` with `arguments`.
     pub(super) fn expression_call(
         &mut self,
@@ -363,109 +370,101 @@ impl<'a> Generator<'a> {
         // validation fails otherwise). Constructors don't grow the
         // stack, so a tail call gains nothing there.
         let tail = tail && !fun.is_record_constructor_function();
-        let args = arguments.iter().map(|arg| &arg.value);
         let target = self.call_target(fun, arguments);
-        let direct = match target {
+        let (id, tail) = match target {
             CallTarget::Literal(function) => {
+                let args = arguments.iter().map(|arg| &arg.value);
                 self.function_literal_call(instructions, scope, function, args, tail);
+                return;
+            }
+            CallTarget::Dynamic => {
+                self.closure_call(instructions, scope, fun, arguments, tail);
                 return;
             }
             // A callee whose identity is known, see `specialization`
             CallTarget::Known(Known::Code(id)) => {
                 // The closure is the first argument
                 let _ = instructions.expression(self, scope.clone(), fun);
-                Some((id, tail))
+                (id, tail)
             }
             CallTarget::Known(known @ (Known::Function(id) | Known::Constructor(id))) => {
                 if !fun.is_var() {
                     // Evaluated for its effects
                     let _ = instructions.expression(self, scope.clone(), fun).drop();
                 }
-                Some((id, tail && !matches!(known, Known::Constructor(_))))
+                (id, tail && !matches!(known, Known::Constructor(_)))
             }
-            CallTarget::Direct(id) => Some((id, tail)),
+            CallTarget::Direct(id) => (id, tail),
             CallTarget::Local(ref info, id) => {
                 // The captures are the first arguments
                 for local in self.local_function_captures_locals(&scope, info) {
                     let _ = instructions.local_get(local);
                 }
-                Some((id, tail))
+                (id, tail)
             }
-            CallTarget::Dynamic => None,
         };
-        if let Some((id, tail)) = direct {
-            let builtin = self.builtins.external_of(id);
-            if let Some(
-                builtin @ (BuiltinFunctionExternal::IntBitwiseShiftLeft
-                | BuiltinFunctionExternal::IntBitwiseShiftRight),
-            ) = builtin
-                && let [x, n] = arguments
-            {
-                // A shift is emitted in place, by a constant amount
-                // or by any amount.
-                let left = builtin == BuiltinFunctionExternal::IntBitwiseShiftLeft;
-                let _ = instructions.expression(self, scope.clone(), &x.value);
-                if let TypedExpr::Int { int_value, .. } = &n.value {
-                    let _ = instructions.int_shift_by(left, int_value);
-                } else {
-                    let value = self.wasm_local(self.repr.int.val_type());
-                    let amount = self.wasm_local(self.repr.int.val_type());
-                    let _ = instructions
-                        .local_set(value)
-                        .expression(self, scope, &n.value)
-                        .local_set(amount)
-                        .int_shift(left, value, amount);
-                }
-                return;
-            }
-            if builtin == Some(BuiltinFunctionExternal::BytesGet)
-                && let [words, i] = arguments
-            {
-                // Emitted in place, with a local for the index.
-                let index = self.wasm_local(ValType::I32);
-                let _ = instructions
-                    .expression(self, scope.clone(), &words.value)
-                    .expression(self, scope, &i.value)
-                    .int_to_i32()
-                    .words_get_byte(index)
-                    .i32_to_int();
-                return;
-            }
-            if let Some(builtin) = builtin {
-                for (index, arg) in arguments.iter().enumerate() {
-                    let _ = instructions
-                        .expression(self, scope.clone(), &arg.value)
-                        .builtin_argument(builtin, index);
-                }
-            } else {
-                let _ = instructions.expressions(self, scope, args);
-            }
-            if !builtin.is_some_and(|builtin| instructions.builtin_inline(builtin)) {
-                let _ = instructions.call_maybe_tail(id, tail);
-            }
-        } else {
-            // The closure is the first argument, and its field 0 is
-            // the code to call.
-            if fun.is_var() {
-                // Evaluating a variable again has no effects.
-                let _ = instructions
-                    .expression(self, scope.clone(), fun)
-                    .expressions(self, scope.clone(), args)
-                    .expression(self, scope, fun);
-            } else {
-                let index = self.named_local(&fun.type_(), "fun", fun.location());
-                let _ = instructions
-                    .expression(self, scope.clone(), fun)
-                    .local_tee(index)
-                    .expressions(self, scope, args)
-                    .local_get(index);
-            }
-            let (params, return_) = fun.type_().fn_types().expect("function type");
-            let closure = self.closure_type(params, return_);
+        self.direct_call(instructions, scope, id, arguments, tail);
+    }
+
+    /// The call of the function `id`, whose arguments before `arguments` are on
+    /// the stack.
+    fn direct_call(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
+        id: FunctionId,
+        arguments: &[TypedCallArg],
+        tail: bool,
+    ) {
+        let Some(builtin) = self.builtins.external_of(id) else {
             let _ = instructions
-                .struct_get(closure.type_index, 0)
-                .call_ref_maybe_tail(closure.code_type_index, tail);
+                .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
+                .call_maybe_tail(id, tail);
+            return;
+        };
+        if self.builtin_with_locals(instructions, &scope, builtin, arguments) {
+            return;
         }
+        for (index, arg) in arguments.iter().enumerate() {
+            let _ = instructions
+                .expression(self, scope.clone(), &arg.value)
+                .builtin_argument(builtin, index);
+        }
+        if !instructions.builtin_inline(builtin) {
+            let _ = instructions.call_maybe_tail(id, tail);
+        }
+    }
+
+    /// The call of `fun`, a closure: it is the first argument, and its field 0
+    /// is the code to call.
+    fn closure_call(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
+        fun: &TypedExpr,
+        arguments: &[TypedCallArg],
+        tail: bool,
+    ) {
+        let args = arguments.iter().map(|arg| &arg.value);
+        if fun.is_var() {
+            // Evaluating a variable again has no effects.
+            let _ = instructions
+                .expression(self, scope.clone(), fun)
+                .expressions(self, scope.clone(), args)
+                .expression(self, scope, fun);
+        } else {
+            let closure = self.named_local(&fun.type_(), "fun", fun.location());
+            let _ = instructions
+                .expression(self, scope.clone(), fun)
+                .local_tee(closure)
+                .expressions(self, scope, args)
+                .local_get(closure);
+        }
+        let (params, return_) = fun.type_().fn_types().expect("function type");
+        let closure = self.closure_type(params, return_);
+        let _ = instructions
+            .struct_get(closure.type_index, 0)
+            .call_ref_maybe_tail(closure.code_type_index, tail);
     }
 
     fn expression_todo_panic(

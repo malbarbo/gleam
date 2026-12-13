@@ -558,7 +558,7 @@ impl Generator<'_> {
                 let _ = instructions
                     .int_const(&7.into())
                     .int_add()
-                    .int_shift_by(false, &3.into())
+                    .int_shift_by(Shift::Right, &3.into())
                     .int_to_i32()
                     .words_new()
                     .local_set(bytes);
