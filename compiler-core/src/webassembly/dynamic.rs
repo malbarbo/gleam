@@ -816,35 +816,4 @@ impl<'a> Generator<'a> {
             dynamic.clone(),
         )
     }
-
-    /// The type `name` of the runtime module `module`.
-    pub(super) fn runtime_named_type(
-        &self,
-        module: &str,
-        name: &str,
-        arguments: Vec<Arc<Type>>,
-    ) -> Arc<Type> {
-        Arc::new(Type::Named {
-            publicity: Publicity::Public,
-            package: RUNTIME_PACKAGE.into(),
-            module: module.into(),
-            name: name.into(),
-            arguments,
-            inferred_variant: None,
-        })
-    }
-
-    /// The function `name` of the runtime module `module`, with the type
-    /// `fn(arguments) -> return_` (see `represent`).
-    pub(super) fn runtime_function_id(
-        &mut self,
-        module: &str,
-        name: &str,
-        arguments: Vec<Arc<Type>>,
-        return_: Arc<Type>,
-    ) -> FunctionId {
-        let type_ = self.represent(&type_::fn_(arguments, return_));
-        self.function_imported(&module.into(), &name.into(), &type_)
-            .func_id()
-    }
 }

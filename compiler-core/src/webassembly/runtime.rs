@@ -22,18 +22,13 @@
 //! The modules of the runtime are analysed when a program is generated. They
 //! import only the prelude and each other, and programs can't import them.
 
-use std::collections::HashMap;
-
 use camino::Utf8PathBuf;
-use ecow::EcoString;
-use src_span::LineNumbers;
 
+use super::*;
 use crate::{
     analyse::{ModuleAnalyzerConstructor, TargetSupport},
-    ast::TypedModule,
-    build::{Origin, Target},
+    build::Origin,
     config::PackageConfig,
-    type_::{self, PRELUDE_MODULE_NAME},
     uid::UniqueIdGenerator,
     warning::{TypeWarningEmitter, WarningEmitter},
 };
@@ -163,7 +158,7 @@ pub fn modules() -> Vec<RuntimeModule> {
             importable_modules: &importable,
             warnings: &TypeWarningEmitter::null(),
             direct_dependencies: &HashMap::new(),
-            dev_dependencies: &std::collections::HashSet::new(),
+            dev_dependencies: &HashSet::new(),
             target_support: TargetSupport::NotEnforced,
             package_config: &config,
         }
@@ -177,4 +172,185 @@ pub fn modules() -> Vec<RuntimeModule> {
         });
     }
     modules
+}
+
+impl<'a> Generator<'a> {
+    /// The public type `name` of the runtime and its module.
+    pub(super) fn runtime_type(&self, name: &str) -> Option<(EcoString, &'a TypedCustomType)> {
+        self.runtime.iter().find_map(|runtime_module| {
+            let module = &runtime_module.module;
+            module
+                .definitions
+                .custom_types
+                .iter()
+                .find(|t| {
+                    t.name == name
+                        && t.publicity.is_importable()
+                        && t.external_webassembly.is_none()
+                })
+                .map(|t| (module.name.clone(), t))
+        })
+    }
+
+    /// The public function `name` of the runtime and its module.
+    pub(super) fn runtime_function(&self, name: &str) -> (EcoString, &'a TypedFunction) {
+        self.runtime
+            .iter()
+            .find_map(|runtime_module| {
+                let module = &runtime_module.module;
+                module
+                    .definitions
+                    .functions
+                    .iter()
+                    .find(|f| function_name(f) == name && f.publicity.is_importable())
+                    .map(|f| (module.name.clone(), f))
+            })
+            .unwrap_or_else(|| panic!("the runtime to have the function {name}"))
+    }
+
+    /// The type of the runtime that represents `type_`, when `type_` is an
+    /// external type represented by the runtime.
+    pub(super) fn representation(&self, type_: &Arc<Type>) -> Option<Arc<Type>> {
+        let (CustomType::Runtime { module, name }, arguments) = self.custom_type(type_)? else {
+            return None;
+        };
+        Some(Arc::new(Type::Named {
+            publicity: Publicity::Public,
+            package: RUNTIME_PACKAGE.into(),
+            module,
+            name,
+            arguments,
+            inferred_variant: None,
+        }))
+    }
+
+    /// The module and the hooks of `type_`, when it is a type of the runtime
+    /// with hooks.
+    pub(super) fn type_hooks(&self, type_: &Arc<Type>) -> Option<(EcoString, &'static Hooks)> {
+        let (module, name, _) = type_.named_type_information()?;
+        // The values of the host are compared, hashed and shown by the host,
+        // as the values of `JsValue`.
+        let (module, name) = if self.external_val_type(type_) == Some(EXTERNREF) {
+            (host::JS_MODULE.into(), "JsValue".into())
+        } else {
+            (module, name)
+        };
+        hooks(&module, &name).map(|hooks| (module, hooks))
+    }
+
+    /// The hook `name` of the runtime module `module`, with type `type_`.
+    pub(super) fn function_hook(
+        &mut self,
+        module: &EcoString,
+        name: &str,
+        type_: Arc<Type>,
+    ) -> FunctionId {
+        self.function_imported(module, &name.into(), &type_)
+            .func_id()
+    }
+
+    /// `type_` with each external type represented by the runtime replaced
+    /// by its representation, at any depth.
+    pub(super) fn represent(&self, type_: &Arc<Type>) -> Arc<Type> {
+        match type_.as_ref() {
+            Type::Named {
+                publicity,
+                package,
+                module,
+                name,
+                arguments,
+                inferred_variant,
+            } => {
+                let arguments = arguments.iter().map(|a| self.represent(a)).collect();
+                if let Some((CustomType::Runtime { module, name }, _)) = self.custom_type(type_) {
+                    Arc::new(Type::Named {
+                        publicity: Publicity::Public,
+                        package: RUNTIME_PACKAGE.into(),
+                        module,
+                        name,
+                        arguments,
+                        inferred_variant: None,
+                    })
+                } else {
+                    Arc::new(Type::Named {
+                        publicity: *publicity,
+                        package: package.clone(),
+                        module: module.clone(),
+                        name: name.clone(),
+                        arguments,
+                        inferred_variant: *inferred_variant,
+                    })
+                }
+            }
+            Type::Fn { arguments, return_ } => Arc::new(Type::Fn {
+                arguments: arguments.iter().map(|a| self.represent(a)).collect(),
+                return_: self.represent(return_),
+            }),
+            Type::Tuple { elements } => Arc::new(Type::Tuple {
+                elements: elements.iter().map(|e| self.represent(e)).collect(),
+            }),
+            Type::Var { type_: var } => match &*var.borrow() {
+                TypeVar::Link { type_ } => self.represent(type_),
+                TypeVar::Unbound { .. } | TypeVar::Generic { .. } => type_.clone(),
+            },
+        }
+    }
+
+    /// The external function `name` of the runtime, with type `type_` in the
+    /// types of the program.
+    pub(super) fn function_runtime(
+        &mut self,
+        module: &EcoString,
+        name: &EcoString,
+        type_: &Arc<Type>,
+    ) -> Id {
+        let type_ = self.represent(type_);
+        self.function_imported(module, name, &type_)
+    }
+
+    /// Registers the types of the runtime, which programs don't import.
+    pub(super) fn types_runtime(&mut self) {
+        for runtime_module in self.runtime {
+            self.add_module_types(&runtime_module.module);
+        }
+        // The `BitArray` of the prelude is the `Bits` of the runtime.
+        let _ = self.types.insert(
+            (PRELUDE_MODULE_NAME.into(), "BitArray".into()),
+            CustomType::Runtime {
+                module: BIT_ARRAY_MODULE.into(),
+                name: "Bits".into(),
+            },
+        );
+    }
+
+    /// The type `name` of the runtime module `module`.
+    pub(super) fn runtime_named_type(
+        &self,
+        module: &str,
+        name: &str,
+        arguments: Vec<Arc<Type>>,
+    ) -> Arc<Type> {
+        Arc::new(Type::Named {
+            publicity: Publicity::Public,
+            package: RUNTIME_PACKAGE.into(),
+            module: module.into(),
+            name: name.into(),
+            arguments,
+            inferred_variant: None,
+        })
+    }
+
+    /// The function `name` of the runtime module `module`, with the type
+    /// `fn(arguments) -> return_` (see `represent`).
+    pub(super) fn runtime_function_id(
+        &mut self,
+        module: &str,
+        name: &str,
+        arguments: Vec<Arc<Type>>,
+        return_: Arc<Type>,
+    ) -> FunctionId {
+        let type_ = self.represent(&type_::fn_(arguments, return_));
+        self.function_imported(&module.into(), &name.into(), &type_)
+            .func_id()
+    }
 }
