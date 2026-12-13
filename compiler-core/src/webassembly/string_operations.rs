@@ -20,6 +20,52 @@ impl Instructions<'_, '_> {
             .i32_const(1)
             .local_set(seen)
     }
+
+    /// `[] -> [x]`: whether the code unit `i` of `b` is not the one of `a`,
+    /// read from the unit `offset` of it.
+    fn units_differ(
+        &mut self,
+        a: LocalId,
+        offset: Option<LocalId>,
+        b: LocalId,
+        i: LocalId,
+    ) -> &mut Self {
+        let _ = self.local_get(a);
+        let _ = match offset {
+            Some(offset) => self.local_get(offset).local_get(i).i32_add(),
+            None => self.local_get(i),
+        };
+        self.string_get()
+            .local_get(b)
+            .local_get(i)
+            .string_get()
+            .i32_ne()
+    }
+
+    /// Returns from the function whether `a`, read from the unit `offset`, has
+    /// the `len` code units of `b`. The local `i` is zero.
+    fn return_units_equal(
+        &mut self,
+        a: LocalId,
+        offset: Option<LocalId>,
+        b: LocalId,
+        i: LocalId,
+        len: LocalId,
+    ) -> &mut Self {
+        self.loop_(InstrSeqType::Simple(None), |loop_s| {
+            let loop_id = loop_s.id();
+            let _ = loop_s
+                .local_get(i)
+                .local_get(len)
+                .i32_ge_u()
+                .return_if(true)
+                .units_differ(a, offset, b, i)
+                .return_if(false)
+                .i32_inc(i)
+                .br(loop_id);
+        })
+        .unreachable()
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -201,34 +247,7 @@ impl<'a> Generator<'a> {
             .i32_ne()
             // if a.len != b.len
             .return_if(false)
-            // i = 0
-            .i32_const(0)
-            .local_set(i)
-            // loop
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .local_get(len)
-                    .i32_ge_u()
-                    // if i >= len
-                    .return_if(true)
-                    // a[i]
-                    .local_get(a)
-                    .local_get(i)
-                    .string_get()
-                    // b[i]
-                    .local_get(b)
-                    .local_get(i)
-                    .string_get()
-                    .i32_ne()
-                    // if a[i] != b[i]
-                    .return_if(false)
-                    .i32_inc(i)
-                    // loop
-                    .br(loop_id);
-            })
-            .bool_const(true);
+            .return_units_equal(a, None, b, i, len);
         function.finish(self)
     }
 
@@ -253,32 +272,7 @@ impl<'a> Generator<'a> {
             .local_get(prefix_len)
             .i32_lt_u()
             .return_if(false)
-            .i32_const(0)
-            .local_set(i)
-            // loop
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .local_get(prefix_len)
-                    .i32_ge_u()
-                    .return_if(true)
-                    // a[i]
-                    .local_get(a)
-                    .local_get(i)
-                    .string_get()
-                    // b[i]
-                    .local_get(b)
-                    .local_get(i)
-                    .string_get()
-                    .i32_ne()
-                    // if a[i] != b[i]
-                    .return_if(false)
-                    .i32_inc(i)
-                    // loop
-                    .br(loop_id);
-            })
-            .bool_const(true);
+            .return_units_equal(a, None, b, i, prefix_len);
         function.finish(self)
     }
 
@@ -541,16 +535,7 @@ impl<'a> Generator<'a> {
                                                 .i32_to_int()
                                                 .return_();
                                         })
-                                        // haystack[i + j] != needle[j]
-                                        .local_get(haystack)
-                                        .local_get(i)
-                                        .local_get(j)
-                                        .i32_add()
-                                        .string_get()
-                                        .local_get(needle)
-                                        .local_get(j)
-                                        .string_get()
-                                        .i32_ne()
+                                        .units_differ(haystack, Some(i), needle, j)
                                         .br_if(block_id)
                                         .i32_inc(j)
                                         .br(inner_id);
@@ -588,28 +573,7 @@ impl<'a> Generator<'a> {
             .i32_const(0)
             .i32_lt_s()
             .return_if(false)
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .local_get(b_len)
-                    .i32_ge_u()
-                    .return_if(true)
-                    // a[offset + i] != b[i]
-                    .local_get(a)
-                    .local_get(offset)
-                    .local_get(i)
-                    .i32_add()
-                    .string_get()
-                    .local_get(b)
-                    .local_get(i)
-                    .string_get()
-                    .i32_ne()
-                    .return_if(false)
-                    .i32_inc(i)
-                    .br(loop_id);
-            })
-            .unreachable();
+            .return_units_equal(a, Some(offset), b, i, b_len);
         function.finish(self)
     }
 
