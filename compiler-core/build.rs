@@ -19,6 +19,9 @@ fn main() {
             // the builtins, which are included from their own target.
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .env_remove("CARGO_TARGET_DIR")
+            // `cargo clippy` sets it, and the builtins it builds have other
+            // code, which stays in the compiler.
+            .env_remove("RUSTC_WORKSPACE_WRAPPER")
             .current_dir(Utf8Path::new("..").join(BUILTINS))
             .status()
             .unwrap_or_else(|_| panic!("Building {BUILTINS}"))
