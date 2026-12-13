@@ -368,7 +368,7 @@ impl<'a> Generator<'a> {
                 let index = index.expect("FieldAccess index") as u32;
                 let (custom_type, args) = self.custom_type_expect(&type_);
                 match custom_type {
-                    CustomType::External { .. }
+                    CustomType::External(_)
                     | CustomType::Runtime { .. }
                     | CustomType::Array
                     | CustomType::Enum { .. } => {

@@ -321,9 +321,7 @@ impl<'a> Generator<'a> {
                             fail_target,
                         );
                     }
-                    CustomType::External { .. }
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array => {
+                    CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                         panic!("external types should not reach code generation")
                     }
                 };

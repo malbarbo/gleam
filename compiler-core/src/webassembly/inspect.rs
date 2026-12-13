@@ -818,8 +818,8 @@ impl<'a> Generator<'a> {
                 let element = args.first().expect("array element type");
                 self.code_array_repr(element)
             }
-            CustomType::External { to_str, .. } => {
-                let to_str = to_str.expect("external type with a text");
+            CustomType::External(external) => {
+                let to_str = external.to_str().expect("external type with a text");
                 let to_str_fn = self.rust_function(to_str);
                 let needed = self.wasm_local(ValType::I32);
                 let mut function =

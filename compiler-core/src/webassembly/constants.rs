@@ -269,9 +269,7 @@ impl<'a> Generator<'a> {
                         });
                         id
                     }
-                    CustomType::External { .. }
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array => {
+                    CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                         panic!("external types should not reach code generation")
                     }
                 }
@@ -281,9 +279,8 @@ impl<'a> Generator<'a> {
                     (self.repr.int.int_const(&0.into()), self.repr.int.val_type())
                 } else if type_.is_float() {
                     (self.repr.float.float_const("0"), self.repr.float.val_type())
-                } else if let Some((CustomType::External { val_type, .. }, _)) =
-                    self.custom_type(type_)
-                {
+                } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
+                    let val_type = self.wasm_external_val_type(external);
                     const_expr_zero(val_type)
                 } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
                     (ConstExpr::Value(Value::I32(0)), ValType::I32)

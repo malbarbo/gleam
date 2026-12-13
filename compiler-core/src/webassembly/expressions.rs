@@ -199,7 +199,7 @@ impl<'a> Generator<'a> {
                                 .field_get(supertype_index, field_index);
                         }
                     }
-                    CustomType::External { .. }
+                    CustomType::External(_)
                     | CustomType::Runtime { .. }
                     | CustomType::Array
                     | CustomType::Enum { .. } => {
@@ -377,7 +377,7 @@ impl<'a> Generator<'a> {
                             *index,
                         );
                     }
-                    CustomType::External { .. }
+                    CustomType::External(_)
                     | CustomType::Runtime { .. }
                     | CustomType::Array
                     | CustomType::Enum { .. } => {
@@ -414,7 +414,7 @@ impl<'a> Generator<'a> {
                             .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
                             .call(id);
                     }
-                    CustomType::External { .. }
+                    CustomType::External(_)
                     | CustomType::Runtime { .. }
                     | CustomType::Array
                     | CustomType::Enum { .. } => {

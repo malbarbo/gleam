@@ -649,7 +649,7 @@ impl<'a> Generator<'a> {
                 }
                 let _ = instructions.unreachable();
             }
-            CustomType::External { .. } | CustomType::Runtime { .. } | CustomType::Array => {
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with constructors")
             }
         }

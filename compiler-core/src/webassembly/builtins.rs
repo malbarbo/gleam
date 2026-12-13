@@ -278,6 +278,7 @@ impl BuiltinFunctionExternal {
     /// The type of the params and of the result.
     pub(super) fn type_(&self) -> (Vec<BuiltinType>, BuiltinType) {
         use BuiltinFunctionExternal as B;
+        use WasmExternal as W;
         use type_::{bit_array, bool, float, int, list, nil, string, utf_codepoint};
         let ext = BuiltinType::External;
         let dynamic = || {
@@ -291,34 +292,34 @@ impl BuiltinFunctionExternal {
             })
         };
         let (params, result) = match self {
-            B::I32ToInt => return (vec![ext("I32")], int().into()),
-            B::IntToI32 => return (vec![int().into()], ext("I32")),
-            B::I64ToInt => return (vec![ext("I64")], int().into()),
-            B::IntToI64 => return (vec![int().into()], ext("I64")),
-            B::F32ToFloat => return (vec![ext("F32")], float().into()),
-            B::FloatToF32 => return (vec![float().into()], ext("F32")),
-            B::F64ToFloat => return (vec![ext("F64")], float().into()),
-            B::FloatToF64 => return (vec![float().into()], ext("F64")),
+            B::I32ToInt => return (vec![ext(W::I32)], int().into()),
+            B::IntToI32 => return (vec![int().into()], ext(W::I32)),
+            B::I64ToInt => return (vec![ext(W::I64)], int().into()),
+            B::IntToI64 => return (vec![int().into()], ext(W::I64)),
+            B::F32ToFloat => return (vec![ext(W::F32)], float().into()),
+            B::FloatToF32 => return (vec![float().into()], ext(W::F32)),
+            B::F64ToFloat => return (vec![ext(W::F64)], float().into()),
+            B::FloatToF64 => return (vec![float().into()], ext(W::F64)),
             B::I32Add | B::I32Sub | B::I32Mul | B::I32And | B::I32Or | B::I32Xor => {
-                return (vec![ext("I32"), ext("I32")], ext("I32"));
+                return (vec![ext(W::I32), ext(W::I32)], ext(W::I32));
             }
             B::I32ShiftLeft | B::I32ShiftRight | B::I32ShiftRightUnsigned => {
-                return (vec![ext("I32"), int().into()], ext("I32"));
+                return (vec![ext(W::I32), int().into()], ext(W::I32));
             }
             B::I64Add | B::I64Sub | B::I64Mul | B::I64And | B::I64Or | B::I64Xor => {
-                return (vec![ext("I64"), ext("I64")], ext("I64"));
+                return (vec![ext(W::I64), ext(W::I64)], ext(W::I64));
             }
             B::I64ShiftLeft | B::I64ShiftRight | B::I64ShiftRightUnsigned => {
-                return (vec![ext("I64"), int().into()], ext("I64"));
+                return (vec![ext(W::I64), int().into()], ext(W::I64));
             }
             B::StringToMemory => {
-                return (vec![string().into(), ext("I32")], ext("I32"));
+                return (vec![string().into(), ext(W::I32)], ext(W::I32));
             }
-            B::MemoryToString => return (vec![ext("I32"), ext("I32")], string().into()),
-            B::MemoryLoadU32 => return (vec![ext("I32")], ext("I32")),
-            B::MemoryLoadI64 => return (vec![ext("I32")], ext("I64")),
-            B::MemoryStoreU32 => return (vec![ext("I32"), ext("I32")], nil().into()),
-            B::MemoryStoreI64 => return (vec![ext("I32"), ext("I64")], nil().into()),
+            B::MemoryToString => return (vec![ext(W::I32), ext(W::I32)], string().into()),
+            B::MemoryLoadU32 => return (vec![ext(W::I32)], ext(W::I32)),
+            B::MemoryLoadI64 => return (vec![ext(W::I32)], ext(W::I64)),
+            B::MemoryStoreU32 => return (vec![ext(W::I32), ext(W::I32)], nil().into()),
+            B::MemoryStoreI64 => return (vec![ext(W::I32), ext(W::I64)], nil().into()),
             B::IntBitwiseAnd
             | B::IntBitwiseOr
             | B::IntBitwiseExclusiveOr
@@ -341,23 +342,26 @@ impl BuiltinFunctionExternal {
             B::StringJoin => (vec![list(string()), string()], string()),
             B::UtfCodepointToInt => (vec![utf_codepoint()], int()),
             B::UnsafeIntToUtfCodepoint => (vec![int()], utf_codepoint()),
-            B::BytesNew => return (vec![int().into()], ext("Words")),
-            B::BytesSize => return (vec![ext("Words")], int().into()),
-            B::BytesGet => return (vec![ext("Words"), int().into()], int().into()),
+            B::BytesNew => return (vec![int().into()], ext(W::Words)),
+            B::BytesSize => return (vec![ext(W::Words)], int().into()),
+            B::BytesGet => return (vec![ext(W::Words), int().into()], int().into()),
             B::BytesSet => {
-                return (vec![ext("Words"), int().into(), int().into()], nil().into());
+                return (
+                    vec![ext(W::Words), int().into(), int().into()],
+                    nil().into(),
+                );
             }
             B::BytesIsUtf8 => {
                 return (
-                    vec![ext("Words"), int().into(), int().into()],
+                    vec![ext(W::Words), int().into(), int().into()],
                     bool().into(),
                 );
             }
             B::BitsCopy => {
                 let params = vec![
-                    ext("Words"),
+                    ext(W::Words),
                     int().into(),
-                    ext("Words"),
+                    ext(W::Words),
                     int().into(),
                     int().into(),
                 ];
@@ -365,28 +369,28 @@ impl BuiltinFunctionExternal {
             }
             B::BytesWriteString => {
                 return (
-                    vec![ext("Words"), int().into(), string().into()],
+                    vec![ext(W::Words), int().into(), string().into()],
                     nil().into(),
                 );
             }
             B::BytesToMemory => {
-                let params = vec![ext("Words"), int().into(), int().into(), ext("I32")];
+                let params = vec![ext(W::Words), int().into(), int().into(), ext(W::I32)];
                 return (params, nil().into());
             }
-            B::BytesFromMemory => return (vec![ext("I32"), int().into()], ext("Words")),
+            B::BytesFromMemory => return (vec![ext(W::I32), int().into()], ext(W::Words)),
             B::StringToBits => (vec![string()], bit_array()),
             B::BytesToString => {
                 return (
-                    vec![ext("Words"), int().into(), int().into()],
+                    vec![ext(W::Words), int().into(), int().into()],
                     string().into(),
                 );
             }
             B::Float64Byte | B::Float32Byte => (vec![float(), int()], int()),
             B::Float64FromBits => (vec![int(), int()], float()),
             B::Float32FromBits => (vec![int()], float()),
-            B::CellNew => return (vec![int().into()], ext("Cell")),
-            B::CellGet => return (vec![ext("Cell")], int().into()),
-            B::CellSet => return (vec![ext("Cell"), int().into()], nil().into()),
+            B::CellNew => return (vec![int().into()], ext(W::Cell)),
+            B::CellGet => return (vec![ext(W::Cell)], int().into()),
+            B::CellSet => return (vec![ext(W::Cell), int().into()], nil().into()),
             B::GlobalGet => (vec![], dynamic()),
             B::GlobalSet => (vec![dynamic()], nil()),
         };
@@ -395,12 +399,11 @@ impl BuiltinFunctionExternal {
 }
 
 /// A param or the result of a `BuiltinFunctionExternal`: a Gleam type, or
-/// an external type of the builtins module, by its name, whose values are
-/// wasm values (see `Generator::wasm_external`).
+/// an external type whose values are wasm values.
 #[derive(Debug)]
 pub(super) enum BuiltinType {
     Gleam(Arc<Type>),
-    External(&'static str),
+    External(WasmExternal),
 }
 
 impl From<Arc<Type>> for BuiltinType {
@@ -473,10 +476,7 @@ impl<'a> Generator<'a> {
     pub(super) fn builtin_val_type(&mut self, type_: &BuiltinType) -> ValType {
         match type_ {
             BuiltinType::Gleam(type_) => self.val_type(type_),
-            BuiltinType::External(name) => {
-                let (val_type, _) = self.wasm_external(name).expect("a wasm external type");
-                val_type
-            }
+            BuiltinType::External(external) => self.wasm_external_val_type(*external),
         }
     }
 

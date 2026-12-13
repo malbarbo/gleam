@@ -71,14 +71,17 @@ impl<'a> Generator<'a> {
             return Eq::I32;
         } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
             return Eq::I32;
-        } else if let Some((CustomType::External { val_type, .. }, _)) = self.custom_type(type_) {
-            return match val_type {
-                ValType::I32 => Eq::I32,
-                ValType::I64 => Eq::I64,
-                ValType::F32 => Eq::F32,
-                ValType::F64 => Eq::F64,
-                ValType::V128 | ValType::Ref(_) => {
-                    panic!("values of type {val_type:?} can't be compared")
+        } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
+            return match external {
+                WasmExternal::I32 => Eq::I32,
+                WasmExternal::I64 => Eq::I64,
+                WasmExternal::F32 => Eq::F32,
+                WasmExternal::F64 => Eq::F64,
+                WasmExternal::AnyRef
+                | WasmExternal::Words
+                | WasmExternal::Cell
+                | WasmExternal::JsValue => {
+                    panic!("values of type {external:?} can't be compared")
                 }
             };
         }
@@ -137,9 +140,7 @@ impl<'a> Generator<'a> {
                     let element = args.first().expect("array element type");
                     self.code_array_eq(element)
                 }
-                CustomType::External { .. }
-                | CustomType::Runtime { .. }
-                | CustomType::Enum { .. } => {
+                CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
                     panic!("external/enum types should not reach code generation")
                 }
             }

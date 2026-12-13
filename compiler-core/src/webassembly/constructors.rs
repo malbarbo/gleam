@@ -52,7 +52,7 @@ impl<'a> Generator<'a> {
             CustomType::Union { custom_type } => {
                 TypeKey::variant(&return_, &constructor_at(custom_type, index).name)
             }
-            CustomType::External { .. }
+            CustomType::External(_)
             | CustomType::Enum { .. }
             | CustomType::Struct { .. }
             | CustomType::Runtime { .. }
@@ -105,7 +105,7 @@ impl<'a> Generator<'a> {
         index: usize,
     ) -> FunctionId {
         let (value, types) = match custom_type {
-            CustomType::External { .. }
+            CustomType::External(_)
             | CustomType::Runtime { .. }
             | CustomType::Array
             | CustomType::Enum { .. } => {

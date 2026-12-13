@@ -17,11 +17,7 @@ pub(super) const CONS_INDEX: usize = 1;
 
 #[derive(Debug, Clone)]
 pub(super) enum CustomType {
-    External {
-        val_type: ValType,
-        /// The builtin that writes the text of a value, when it has one.
-        to_str: Option<&'static str>,
-    },
+    External(WasmExternal),
     Enum {
         values: Vec<EcoString>,
     },
@@ -40,6 +36,77 @@ pub(super) enum CustomType {
     },
     /// The external type `Array(a)`, see `array`.
     Array,
+}
+
+/// The external types of the builtins module whose values are wasm values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WasmExternal {
+    I32,
+    I64,
+    F32,
+    F64,
+    AnyRef,
+    Words,
+    Cell,
+    /// A value of the host.
+    JsValue,
+}
+
+impl WasmExternal {
+    pub(super) fn by_name(name: &str) -> Option<Self> {
+        match name {
+            "I32" => Some(WasmExternal::I32),
+            "I64" => Some(WasmExternal::I64),
+            "F32" => Some(WasmExternal::F32),
+            "F64" => Some(WasmExternal::F64),
+            "AnyRef" => Some(WasmExternal::AnyRef),
+            "Words" => Some(WasmExternal::Words),
+            "Cell" => Some(WasmExternal::Cell),
+            "JsValue" => Some(WasmExternal::JsValue),
+            _ => None,
+        }
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            WasmExternal::I32 => "I32",
+            WasmExternal::I64 => "I64",
+            WasmExternal::F32 => "F32",
+            WasmExternal::F64 => "F64",
+            WasmExternal::AnyRef => "AnyRef",
+            WasmExternal::Words => "Words",
+            WasmExternal::Cell => "Cell",
+            WasmExternal::JsValue => "JsValue",
+        }
+    }
+
+    /// Whether its values are numbers. The other types are only for the
+    /// runtime, which compares an `AnyRef` by the functions of its type, writes
+    /// only the bytes it creates, shares a cell by the bit arrays of the same
+    /// bytes, and converts the values of the host.
+    pub(super) fn is_number(self) -> bool {
+        match self {
+            WasmExternal::I32 | WasmExternal::I64 | WasmExternal::F32 | WasmExternal::F64 => true,
+            WasmExternal::AnyRef
+            | WasmExternal::Words
+            | WasmExternal::Cell
+            | WasmExternal::JsValue => false,
+        }
+    }
+
+    /// The builtin that writes the text of a value, when it has one.
+    pub(super) fn to_str(self) -> Option<&'static str> {
+        match self {
+            WasmExternal::I32 => Some(I32_TO_STR),
+            WasmExternal::I64 => Some(I64_TO_STR),
+            WasmExternal::F32 => Some(F32_TO_STR),
+            WasmExternal::F64 => Some(F64_TO_STR),
+            WasmExternal::AnyRef
+            | WasmExternal::Words
+            | WasmExternal::Cell
+            | WasmExternal::JsValue => None,
+        }
+    }
 }
 
 /// The custom types and which ones are opaque, by module and name.
@@ -74,14 +141,14 @@ impl<'a> Generator<'a> {
         if self.javascript_host && is_never_type(type_) {
             return Some(EXTERNREF);
         }
-        let CustomType::External { val_type, .. } = self.types.get(type_)? else {
+        let CustomType::External(external) = self.types.get(type_)? else {
             return None;
         };
-        Some(*val_type)
+        Some(self.wasm_external_val_type(*external))
     }
 
     pub(super) fn is_external_type(&self, type_: &Arc<Type>) -> bool {
-        matches!(self.types.get(type_), Some(CustomType::External { .. }))
+        matches!(self.types.get(type_), Some(CustomType::External(_)))
     }
 
     /// Registers the external types of every module. Only those of the
@@ -108,7 +175,7 @@ impl<'a> Generator<'a> {
                     }
                 } else if custom_type.constructors.is_empty()
                     && let Some(type_) =
-                        self.wasm_external_type(&module.type_info.package, &custom_type.name)
+                        wasm_external_type(&module.type_info.package, &custom_type.name)
                 {
                     // Outside the standard library, which cannot use
                     // `@external(webassembly, ...)`, an external type is bound
@@ -119,10 +186,7 @@ impl<'a> Generator<'a> {
                 {
                     // Any other is a type of values of the host, which only
                     // the functions of the host create, see `host`.
-                    CustomType::External {
-                        val_type: EXTERNREF,
-                        to_str: None,
-                    }
+                    CustomType::External(WasmExternal::JsValue)
                 } else {
                     continue;
                 };
@@ -152,7 +216,7 @@ impl<'a> Generator<'a> {
         if !reaches_builtins(package) {
             return Err(Error::ExternalOutsideStdlib { location });
         }
-        if let Some(type_) = self.wasm_external_type(package, name) {
+        if let Some(type_) = wasm_external_type(package, name) {
             return Ok(type_);
         }
         match name.as_str() {
@@ -191,33 +255,16 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The representation of the external type `name` of `package` whose
-    /// values are wasm values.
-    fn wasm_external_type(&self, package: &str, name: &str) -> Option<CustomType> {
-        // `AnyRef`, `Words`, `Cell` and `JsValue` are only for the runtime,
-        // which compares an `AnyRef` by the functions of its type, writes
-        // only the bytes it creates, shares a cell by the bit arrays of the
-        // same bytes, and converts the values of the host.
-        if package != RUNTIME_PACKAGE && matches!(name, "AnyRef" | "Words" | "Cell" | "JsValue") {
-            return None;
-        }
-        let (val_type, to_str) = self.wasm_external(name)?;
-        Some(CustomType::External { val_type, to_str })
-    }
-
-    /// The wasm type of the external type `name` of the builtins module
-    /// whose values are wasm values, and the function that shows them.
-    pub(super) fn wasm_external(&self, name: &str) -> Option<(ValType, Option<&'static str>)> {
-        match name {
-            "I32" => Some((ValType::I32, Some(I32_TO_STR))),
-            "I64" => Some((ValType::I64, Some(I64_TO_STR))),
-            "F32" => Some((ValType::F32, Some(F32_TO_STR))),
-            "F64" => Some((ValType::F64, Some(F64_TO_STR))),
-            "AnyRef" => Some((ANYREF, None)),
-            "Words" => Some((self.repr.words.val_type(), None)),
-            "Cell" => Some((self.val_type_ref(self.repr.cell), None)),
-            "JsValue" => Some((EXTERNREF, None)),
-            _ => None,
+    pub(super) fn wasm_external_val_type(&self, external: WasmExternal) -> ValType {
+        match external {
+            WasmExternal::I32 => ValType::I32,
+            WasmExternal::I64 => ValType::I64,
+            WasmExternal::F32 => ValType::F32,
+            WasmExternal::F64 => ValType::F64,
+            WasmExternal::AnyRef => ANYREF,
+            WasmExternal::Words => self.repr.words.val_type(),
+            WasmExternal::Cell => self.val_type_ref(self.repr.cell),
+            WasmExternal::JsValue => EXTERNREF,
         }
     }
 
@@ -534,6 +581,14 @@ impl<'a> Generator<'a> {
             Some((CustomType::Struct { .. }, _))
         )
     }
+}
+
+/// The representation of the external type `name` of `package` whose values
+/// are wasm values.
+fn wasm_external_type(package: &str, name: &str) -> Option<CustomType> {
+    WasmExternal::by_name(name)
+        .filter(|external| package == RUNTIME_PACKAGE || external.is_number())
+        .map(CustomType::External)
 }
 
 /// The constructor at `index` of `custom_type`.

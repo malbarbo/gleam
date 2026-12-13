@@ -359,9 +359,9 @@ impl<'a> Generator<'a> {
                     BuiltinType::Gleam(expected) => {
                         self.represent(expected).same_as(&self.represent(type_))
                     }
-                    BuiltinType::External(name) => {
+                    BuiltinType::External(external) => {
                         self.external_val_type(type_)
-                            == self.wasm_external(name).map(|(val_type, _)| val_type)
+                            == Some(self.wasm_external_val_type(*external))
                     }
                 });
         if is_valid {
@@ -369,7 +369,7 @@ impl<'a> Generator<'a> {
         }
         let show = |type_: &BuiltinType| match type_ {
             BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
-            BuiltinType::External(name) => (*name).into(),
+            BuiltinType::External(external) => external.name().into(),
         };
         Err(Error::WrongBuiltinFunctionSignature {
             location: function.location,

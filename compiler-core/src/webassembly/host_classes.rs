@@ -52,7 +52,7 @@ impl<'a> Generator<'a> {
                 .iter()
                 .map(|constructor| constructor.name.clone())
                 .collect(),
-            CustomType::External { .. } | CustomType::Runtime { .. } | CustomType::Array => {
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with variants")
             }
         };
@@ -87,7 +87,7 @@ impl<'a> Generator<'a> {
             )),
             CustomType::Enum { .. }
             | CustomType::Struct { .. }
-            | CustomType::External { .. }
+            | CustomType::External(_)
             | CustomType::Runtime { .. }
             | CustomType::Array => None,
         };
@@ -234,7 +234,7 @@ impl<'a> Generator<'a> {
                     )
                 }
             }
-            CustomType::External { .. } | CustomType::Runtime { .. } | CustomType::Array => {
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with variants")
             }
         };
@@ -304,7 +304,7 @@ impl<'a> Generator<'a> {
                     CustomType::Enum { .. } => None,
                     CustomType::Struct { .. }
                     | CustomType::Union { .. }
-                    | CustomType::External { .. }
+                    | CustomType::External(_)
                     | CustomType::Runtime { .. }
                     | CustomType::Array => {
                         Some(self.variant_constructor(types.clone(), type_.clone(), index))

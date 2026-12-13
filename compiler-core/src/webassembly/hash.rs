@@ -148,14 +148,17 @@ impl<'a> Generator<'a> {
             return Hash::I32;
         } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
             return Hash::I32;
-        } else if let Some((CustomType::External { val_type, .. }, _)) = self.custom_type(type_) {
-            return match val_type {
-                ValType::I32 => Hash::I32,
-                ValType::I64 => Hash::I64,
-                ValType::F32 => Hash::F32,
-                ValType::F64 => Hash::F64,
-                ValType::V128 | ValType::Ref(_) => {
-                    panic!("values of type {val_type:?} can't be hashed")
+        } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
+            return match external {
+                WasmExternal::I32 => Hash::I32,
+                WasmExternal::I64 => Hash::I64,
+                WasmExternal::F32 => Hash::F32,
+                WasmExternal::F64 => Hash::F64,
+                WasmExternal::AnyRef
+                | WasmExternal::Words
+                | WasmExternal::Cell
+                | WasmExternal::JsValue => {
+                    panic!("values of type {external:?} can't be hashed")
                 }
             };
         }
@@ -222,9 +225,7 @@ impl<'a> Generator<'a> {
                     let element = args.first().expect("array element type");
                     self.code_array_hash(element)
                 }
-                CustomType::External { .. }
-                | CustomType::Runtime { .. }
-                | CustomType::Enum { .. } => {
+                CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
                     panic!("external/enum types should not reach hash code generation")
                 }
             }

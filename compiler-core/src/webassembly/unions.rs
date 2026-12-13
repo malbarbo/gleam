@@ -177,7 +177,7 @@ impl<'a> Generator<'a> {
                     .collect_vec();
                 UnionFieldLayout::compute(custom_type, &units)
             }
-            CustomType::External { .. }
+            CustomType::External(_)
             | CustomType::Runtime { .. }
             | CustomType::Array
             | CustomType::Enum { .. }

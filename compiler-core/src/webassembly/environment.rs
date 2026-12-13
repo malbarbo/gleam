@@ -160,7 +160,8 @@ pub fn is_wasm_number(type_: &Type) -> bool {
     type_
         .named_type_information()
         .is_some_and(|(_, name, arguments)| {
-            arguments.is_empty() && matches!(name.as_str(), "I32" | "I64" | "F32" | "F64")
+            arguments.is_empty()
+                && WasmExternal::by_name(&name).is_some_and(WasmExternal::is_number)
         })
 }
 

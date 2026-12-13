@@ -258,9 +258,7 @@ impl<'a> Generator<'a> {
             self.closure_type(params, return_).type_index
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
-                CustomType::External { .. }
-                | CustomType::Runtime { .. }
-                | CustomType::Enum { .. } => {
+                CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
                     panic!("external/enum types should not reach code generation")
                 }
                 CustomType::Array => {
@@ -585,7 +583,7 @@ impl<'a> Generator<'a> {
         args: Vec<Arc<Type>>,
     ) -> ValType {
         match custom_type {
-            CustomType::External { val_type, .. } => *val_type,
+            CustomType::External(external) => self.wasm_external_val_type(*external),
             CustomType::Runtime { .. } => {
                 let representation = self.representation(type_).expect("runtime type");
                 self.val_type(&representation)
@@ -620,7 +618,7 @@ impl<'a> Generator<'a> {
             || match self.custom_type(type_) {
                 Some((CustomType::Struct { .. } | CustomType::Array, _)) => true,
                 Some((CustomType::Union { .. }, _)) => self.union_layout(type_).null().is_none(),
-                Some((CustomType::External { .. } | CustomType::Enum { .. }, _)) | None => false,
+                Some((CustomType::External(_) | CustomType::Enum { .. }, _)) | None => false,
                 Some((CustomType::Runtime { .. }, _)) => {
                     panic!("runtime types should be replaced by their representation")
                 }

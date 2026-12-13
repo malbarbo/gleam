@@ -167,10 +167,8 @@ impl<'a> Generator<'a> {
 
     /// Whether a value of the host type `type_` crosses as it is.
     fn crosses_as_is(&self, type_: &Arc<Type>, direction: Direction) -> bool {
-        matches!(
-            self.custom_type(type_),
-            Some((CustomType::External { .. }, _))
-        ) || (self.external_val_type(type_) == Some(EXTERNREF))
+        matches!(self.custom_type(type_), Some((CustomType::External(_), _)))
+            || (self.external_val_type(type_) == Some(EXTERNREF))
             || (type_.is_string()
                 && matches!(self.repr.string, StringType::Js(_))
                 && direction == Direction::ToJs)
