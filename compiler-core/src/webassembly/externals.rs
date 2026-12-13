@@ -12,6 +12,47 @@ use strum::IntoEnumIterator;
 
 use super::*;
 
+/// The module of the imports of WASI.
+const WASI_MODULE: &str = "wasi_snapshot_preview1";
+
+pub(super) const BUILTINS_MODULE: &str = "builtins";
+
+/// What the module of an `@external(webassembly, module, name)` of a function
+/// is, which decides how the function is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalModule {
+    /// `"builtins"`, the functions of the compiler and of the runtime.
+    Builtins,
+    /// A JavaScript module, whose functions receive and return the values of
+    /// the JavaScript target, see `host`.
+    JavaScript,
+    /// A module that whoever instantiates the program provides, like WASI,
+    /// whose functions receive and return wasm values.
+    Environment,
+    /// Any other name, like `./ffi.cjs` or `node:fs`.
+    Invalid,
+}
+
+impl ExternalModule {
+    /// The kind of the module `module` of an external of the package
+    /// `package`. Only the runtime reaches `gleam:js`, the JavaScript
+    /// module that `host.mjs` provides for the conversions.
+    pub fn of(module: &str, package: &str) -> ExternalModule {
+        if module == BUILTINS_MODULE {
+            ExternalModule::Builtins
+        } else if module.ends_with(".mjs")
+            || module.ends_with(".js")
+            || (module == host::GLEAM_JS && package == RUNTIME_PACKAGE)
+        {
+            ExternalModule::JavaScript
+        } else if is_environment_module(module) {
+            ExternalModule::Environment
+        } else {
+            ExternalModule::Invalid
+        }
+    }
+}
+
 /// Who implements a function of the module `"builtins"`.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Implementation {
@@ -147,6 +188,399 @@ const RUST: &[&str] = &[
 ];
 
 const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "arena_release"];
+
+impl<'a> Generator<'a> {
+    /// Checks that the type of the external `function` is the type of
+    /// `builtin`.
+    fn validate_builtin_external(
+        &self,
+        function: &TypedFunction,
+        name: &EcoString,
+        builtin: BuiltinFunctionExternal,
+    ) -> Result<(), Error> {
+        let (params, result) = builtin.type_();
+        let types = function
+            .arguments
+            .iter()
+            .map(|arg| &arg.type_)
+            .chain(iter::once(&function.return_type));
+        let is_valid = function.arguments.len() == params.len()
+            && params
+                .iter()
+                .chain(iter::once(&result))
+                .zip(types)
+                .all(|(expected, type_)| match expected {
+                    // `BitArray` is `Bits` in the runtime
+                    BuiltinType::Gleam(expected) => {
+                        self.represent(expected).same_as(&self.represent(type_))
+                    }
+                    BuiltinType::External(name) => {
+                        self.external_val_type(type_)
+                            == self.wasm_external(name).map(|(val_type, _)| val_type)
+                    }
+                });
+        if is_valid {
+            return Ok(());
+        }
+        let show = |type_: &BuiltinType| match type_ {
+            BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
+            BuiltinType::External(name) => (*name).into(),
+        };
+        Err(Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: format!(
+                "fn({}) -> {}",
+                params.iter().map(show).join(", "),
+                show(&result)
+            )
+            .into(),
+            got: self.type_pretty_name(&function_type(function)),
+        })
+    }
+
+    pub(super) fn functions_external(&mut self) -> Result<(), Error> {
+        let mut available: HashMap<EcoString, (Vec<ValType>, Vec<ValType>)> = HashMap::new();
+        let func_info: Vec<(EcoString, FunctionId, Vec<ValType>, Vec<ValType>)> = self
+            .linker
+            .exports()
+            .map(|(name, id, params, results)| (name.into(), id, params.to_vec(), results.to_vec()))
+            .collect();
+        for (name, id, params, results) in func_info {
+            let _ = self.rust_functions.insert(name.clone(), id);
+            let _ = available.insert(name, (params, results));
+        }
+
+        // Validate external function signatures
+        self.validate_externals(&available)
+    }
+
+    /// A function of WASI that builtins-wasm imports too has to have the
+    /// same signature, or the host could not provide both.
+    fn validate_wasi_external(
+        &mut self,
+        function: &TypedFunction,
+        name: &EcoString,
+        location: SrcSpan,
+    ) -> Result<(), Error> {
+        let Some((params, results)) = self.linker.import_type(WASI_MODULE, name).cloned() else {
+            return Ok(());
+        };
+        let (got_params, got_results) =
+            self.environment_signature(&function_params_types(function), &function.return_type);
+        if (&got_params, &got_results) == (&params, &results) {
+            return Ok(());
+        }
+        let signature = |params: &[ValType], results: &[ValType]| -> EcoString {
+            ecow::eco_format!(
+                "({}) -> ({})",
+                params.iter().map(|p| format!("{p:?}")).join(", "),
+                results.iter().map(|r| format!("{r:?}")).join(", "),
+            )
+        };
+        Err(Error::WrongWasiFunctionSignature {
+            location,
+            name: name.clone(),
+            expected: signature(&params, &results),
+            got: signature(&got_params, &got_results),
+        })
+    }
+
+    fn validate_externals(
+        &mut self,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let functions: Vec<_> = self.module.definitions.functions.iter().collect();
+        for function in functions {
+            if let Some((module, name, location)) = &function.external_webassembly {
+                if module == WASI_MODULE {
+                    self.validate_wasi_external(function, name, *location)?;
+                    continue;
+                }
+                if module != BUILTINS_MODULE {
+                    // A function of the host or of the environment.
+                    continue;
+                }
+                if !reaches_builtins(&self.module.type_info.package) {
+                    return Err(Error::ExternalOutsideStdlib {
+                        location: function.location,
+                    });
+                }
+                self.validate_builtin(function, name, available)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that the external `function` of the module `"builtins"` exists
+    /// and has the type of its implementation.
+    fn validate_builtin(
+        &mut self,
+        function: &TypedFunction,
+        name: &EcoString,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let wrong_signature = |expected: &str| Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: expected.into(),
+            got: self.type_pretty_name(&function_type(function)),
+        };
+        // `fn(a) -> b`, whatever `b` is.
+        let takes_any = match function.arguments.as_slice() {
+            [argument] => is_generic_type(&argument.type_),
+            _ => false,
+        };
+        let unknown = || Error::UnknownBuiltinFunction {
+            location: function.location,
+            name: name.clone(),
+        };
+        let (is_valid, expected) = match Implementation::of(name).ok_or_else(unknown)? {
+            Implementation::Runtime => {
+                let (_, runtime_function) = self.runtime_function(name);
+                return self.validate_runtime_external(function, name, runtime_function);
+            }
+            Implementation::Rust => return self.validate_rust_external(function, name, available),
+            Implementation::RustNumbers => {
+                return self.validate_rust_numbers_external(function, name, available);
+            }
+            Implementation::Array(array_function) => {
+                if self.module.type_info.package != RUNTIME_PACKAGE {
+                    return Err(unknown());
+                }
+                return self.validate_array_external(function, name, array_function);
+            }
+            Implementation::Compiler(builtin) => {
+                return self.validate_builtin_external(function, name, builtin);
+            }
+            Implementation::Inspect => (
+                takes_any && function.return_type.is_string(),
+                "fn(a) -> String",
+            ),
+            Implementation::Hash => (takes_any && function.return_type.is_int(), "fn(a) -> Int"),
+            Implementation::DynamicCast => {
+                let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
+                (
+                    takes_any && self.represent(&function.return_type).same_as(&dynamic),
+                    "fn(a) -> Dynamic",
+                )
+            }
+            Implementation::FailureCatch => (
+                run_error_type(function)
+                    .is_some_and(|error| self.represent(&error).same_as(&self.failure_type())),
+                "fn(fn() -> a) -> Result(a, Failure)",
+            ),
+            Implementation::StackOverflowTry => (
+                run_error_type(function).is_some_and(|error| error.is_nil()),
+                "fn(fn() -> a) -> Result(a, Nil)",
+            ),
+        };
+        if is_valid {
+            Ok(())
+        } else {
+            Err(wrong_signature(expected))
+        }
+    }
+
+    /// Checks that the type of the external `function` is an instance of
+    /// the type of the function of the runtime that implements it, once its
+    /// external types are replaced by their representation.
+    fn validate_runtime_external(
+        &self,
+        function: &TypedFunction,
+        name: &EcoString,
+        runtime_function: &TypedFunction,
+    ) -> Result<(), Error> {
+        let external = self.represent(&function_type(function));
+        let runtime = function_type(runtime_function);
+        if is_instance(&runtime, &external, &mut HashMap::new()) {
+            Ok(())
+        } else {
+            Err(Error::WrongBuiltinFunctionSignature {
+                location: function.location,
+                name: name.clone(),
+                expected: self.type_pretty_name(&runtime),
+                got: self.type_pretty_name(&function_type(function)),
+            })
+        }
+    }
+
+    /// Checks that the external `function` takes and returns the wasm numbers
+    /// that the function of builtins-wasm does, or returns `Nil` when that
+    /// function has no result.
+    fn validate_rust_numbers_external(
+        &mut self,
+        function: &TypedFunction,
+        name: &EcoString,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let (params, results) = available.get(name).expect("a function of builtins-wasm");
+        let arguments = function
+            .arguments
+            .iter()
+            .map(|argument| argument.type_.clone())
+            .collect_vec();
+        let return_ = &function.return_type;
+        let is_external = arguments.iter().all(|type_| self.is_external_type(type_))
+            && (return_.is_nil() || self.is_external_type(return_));
+        if is_external
+            && self.environment_signature(&arguments, return_) == (params.clone(), results.clone())
+        {
+            return Ok(());
+        }
+        Err(Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: wasm_signature(params, results),
+            got: self.type_pretty_name(&function_type(function)),
+        })
+    }
+
+    fn validate_rust_external(
+        &self,
+        function: &TypedFunction,
+        name: &EcoString,
+        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+    ) -> Result<(), Error> {
+        let params = function
+            .arguments
+            .iter()
+            .map(|arg| arg.type_.clone())
+            .collect_vec();
+        let Some(expected) = rust_signature(&params, &function.return_type) else {
+            return Err(Error::UnsupportedFeature {
+                location: function.location,
+                feature: format!(
+                    "the type {} in a Rust builtin",
+                    self.type_pretty_name(&function_type(function))
+                )
+                .into(),
+            });
+        };
+        let Some(got) = available.get(name) else {
+            return Err(Error::UnknownBuiltinFunction {
+                location: function.location,
+                name: name.clone(),
+            });
+        };
+        if &expected != got {
+            return Err(Error::WrongBuiltinFunctionSignature {
+                location: function.location,
+                name: name.clone(),
+                expected: wasm_signature(&got.0, &got.1),
+                got: wasm_signature(&expected.0, &expected.1),
+            });
+        }
+        Ok(())
+    }
+
+    /// The function that implements the external `function` of the module
+    /// `module`, used with type `required_type`.
+    pub(super) fn function_external(
+        &mut self,
+        function: &TypedFunction,
+        module: &EcoString,
+        required_type: &Arc<Type>,
+    ) -> Id {
+        let (external_module, fname, _) = function
+            .external_webassembly
+            .as_ref()
+            .expect("an external function");
+        match ExternalModule::of(external_module, self.module_package(module)) {
+            ExternalModule::Builtins => {}
+            ExternalModule::JavaScript => {
+                return self.function_host(external_module, fname, module, required_type);
+            }
+            ExternalModule::Environment => {
+                return self.function_environment(external_module, fname, function);
+            }
+            ExternalModule::Invalid => {
+                panic!("the analyser to reject the module {external_module}")
+            }
+        }
+        let implementation = Implementation::of(fname).expect("a validated external function");
+        match implementation {
+            Implementation::Runtime => {
+                let (runtime_module, _) = self.runtime_function(fname);
+                self.function_runtime(&runtime_module, fname, required_type)
+            }
+            Implementation::Rust => self.function_rust(fname, &function_type(function)),
+            Implementation::RustNumbers => {
+                self.function_rust_numbers(fname, &function_type(function))
+            }
+            Implementation::Inspect => {
+                // The runtime shows a value with its own text, see `inspect` of
+                // `dynamic`.
+                if let Some(hook) = self.inspect.clone()
+                    && self.module_package(module) != RUNTIME_PACKAGE
+                {
+                    return self.function_inspect_hook(required_type, hook);
+                }
+                self.function_inspect(required_type)
+            }
+            Implementation::Hash => self.function_hash_external(required_type),
+            Implementation::DynamicCast => self.function_dynamic_cast_external(required_type),
+            Implementation::FailureCatch => {
+                self.function_failure_catch(function, module, required_type)
+            }
+            Implementation::StackOverflowTry => self.function_stack_overflow_try(required_type),
+            Implementation::Array(array_function) => {
+                self.function_array_external(array_function, required_type)
+            }
+            Implementation::Compiler(builtin) => {
+                if matches!(
+                    builtin,
+                    BuiltinFunctionExternal::FloatTruncate | BuiltinFunctionExternal::FloatRound
+                ) && self.int_overflow == WasmIntOverflow::Fail
+                    && self.module_package(module) != RUNTIME_PACKAGE
+                {
+                    return self.function_checked_float_to_int(builtin, function, module);
+                }
+                // Created on first use, also for externals declared in
+                // imported modules.
+                Id::func(fname.clone(), self.get_function_builtin_external(builtin))
+            }
+        }
+    }
+
+    /// The function `name` of the host module `host_module`, declared in
+    /// the module `module`, used with type `type_`. It is imported for each
+    /// type it is used with, see `host.rs`.
+    fn function_host(
+        &mut self,
+        host_module: &EcoString,
+        name: &EcoString,
+        module: &EcoString,
+        type_: &Arc<Type>,
+    ) -> Id {
+        self.calls_host |= self.module_package(module) != RUNTIME_PACKAGE;
+        let host_module = self.host_module_path(host_module, module);
+        let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
+        if let Some(id) = self.find_global(&import_name) {
+            return id;
+        }
+        let index = self.function_host_call(&host_module, name, type_);
+        self.add_function_to_globals(import_name, index)
+    }
+}
+
+/// The type of a wasm function as a message shows it, `fn(I32) -> Nil`.
+fn wasm_signature(params: &[ValType], results: &[ValType]) -> EcoString {
+    let names = |types: &[ValType]| types.iter().map(|type_| format!("{type_:?}")).join(", ");
+    let result = if results.is_empty() {
+        "Nil".into()
+    } else {
+        names(results)
+    };
+    ecow::eco_format!("fn({}) -> {result}", names(params))
+}
+
+/// Whether the modules of `package` may declare external functions and types
+/// of the builtins: the standard library and the runtime, which build on them
+/// the API of programs.
+pub(super) fn reaches_builtins(package: &str) -> bool {
+    package == STDLIB_PACKAGE_NAME || package == RUNTIME_PACKAGE
+}
 
 #[cfg(test)]
 mod tests {
