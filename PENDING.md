@@ -26,6 +26,10 @@ What is open, one line each, with where its detail lives.
   documentation says that it removes, as on Erlang and WebAssembly: they are
   not in `unicode_whitespaces` of `gleam_stdlib.mjs`. A bug of the upstream
   library, not reported.
+- **`echo` with a message traps** when the text of the message ends exactly at
+  the end of the memory: `expression_echo` writes the `\n` after it without
+  growing the memory, where `write_byte` would. `echo 1 as message` with a
+  message of some 1.3 MB, of the right size, reproduces it.
 - **Warnings in `gleam/wasm/math`** of `gleam-stdlib`: "Unused function
   argument" for the params of its functions, whose body only panics.
 
