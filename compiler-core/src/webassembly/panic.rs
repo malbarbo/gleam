@@ -525,7 +525,7 @@ impl<'a> Generator<'a> {
         } else {
             let string_to_memory =
                 self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-            let heap_base = self.rust_function(HEAP_BASE);
+            let arena_mark = self.rust_function(ARENA_MARK);
             let print = self.rust_function(PRINT);
             let exit = self.rust_function(EXIT);
             // kind at file:line
@@ -546,13 +546,13 @@ impl<'a> Generator<'a> {
                 Err(newline),
             ];
             for piece in pieces {
-                let _ = instructions.i32_const(STDERR).call(heap_base);
+                let _ = instructions.i32_const(STDERR).call(arena_mark);
                 let _ = match piece {
                     Ok(param) => instructions.local_get(param),
                     Err(literal) => instructions.global_as_non_null(literal),
                 };
                 let _ = instructions
-                    .call(heap_base)
+                    .call(arena_mark)
                     .call(string_to_memory)
                     .call(print)
                     .drop();

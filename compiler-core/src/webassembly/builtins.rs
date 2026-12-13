@@ -1053,7 +1053,7 @@ impl<'a> Generator<'a> {
 
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let repr_index = self.function_repr(arg_type);
-        let heap_base = self.rust_function(HEAP_BASE);
+        let arena_mark = self.rust_function(ARENA_MARK);
         let memory_to_string =
             self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
 
@@ -1067,7 +1067,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
         let _ = instructions
-            .call(heap_base)
+            .call(arena_mark)
             .local_set(ptr)
             .local_get(ptr)
             .local_get(value)
@@ -1448,7 +1448,6 @@ impl<'a> Generator<'a> {
     fn code_repr_hook(&mut self, type_: &Arc<Type>, inspect: FunctionId) -> FunctionId {
         let arena_mark = self.rust_function(ARENA_MARK);
         let arena_release = self.rust_function(ARENA_RELEASE);
-        let heap_base = self.rust_function(HEAP_BASE);
         let cabi_realloc = self.rust_function(CABI_REALLOC);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
@@ -1466,15 +1465,13 @@ impl<'a> Generator<'a> {
             .extend_instructions(self)
             .call(arena_mark)
             .local_set(mark)
-            // cabi_realloc(0, 0, 1, ptr - heap_base + 16)
+            // cabi_realloc(0, 0, 1, ptr - mark)
             .i32_const(0)
             .i32_const(0)
             .i32_const(1)
             .local_get(ptr)
-            .call(heap_base)
+            .local_get(mark)
             .i32_sub()
-            .i32_const(16)
-            .i32_add()
             .call(cabi_realloc)
             .drop()
             .local_get(value)

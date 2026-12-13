@@ -704,27 +704,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn show_error_message(
-        &mut self,
-        prefix: GlobalId,
-        location: GlobalId,
-        string_to_memory: FunctionId,
-        heap_base: FunctionId,
-        print: FunctionId,
-    ) -> &mut Self {
-        for string_index in [prefix, location] {
-            let _ = self
-                .i32_const(STDERR)
-                .call(heap_base)
-                .global_as_non_null(string_index)
-                .call(heap_base)
-                .call(string_to_memory)
-                .call(print)
-                .drop();
-        }
-        self
-    }
-
     pub(super) fn ref_null(&mut self, ty: HeapType) -> &mut Self {
         let _ = self.seq.as_mut().ref_null(RefType {
             nullable: true,

@@ -204,7 +204,6 @@ const WASI_MODULE: &str = "wasi_snapshot_preview1";
 const BUILTINS_MODULE: &str = "builtins";
 const INSPECT: &str = "_inspect";
 
-const HEAP_BASE: &str = "_heap_base";
 const EXIT: &str = "_exit";
 const PRINT: &str = "_print";
 
@@ -5894,7 +5893,7 @@ impl<'a> Generator<'a> {
             );
         }
         let print = self.rust_function(PRINT);
-        let heap_base = self.rust_function(HEAP_BASE);
+        let arena_mark = self.rust_function(ARENA_MARK);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let (module, line) = self.source_location(echo.location().start);
@@ -5933,7 +5932,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             // write the module name and line number
             .global_as_non_null(string_index)
-            .call(heap_base)
+            .call(arena_mark)
             .local_tee(dest)
             .call(string_to_memory)
             // update end
@@ -5968,9 +5967,9 @@ impl<'a> Generator<'a> {
             .i32_inc(dest)
             // call print
             .i32_const(STDERR)
-            .call(heap_base)
+            .call(arena_mark)
             .local_get(dest)
-            .call(heap_base)
+            .call(arena_mark)
             .i32_sub()
             .call(print)
             .drop()

@@ -79,8 +79,7 @@ for (let i = 0; i < 1000; i++) {
 }
 
 // raw exports
-const scratch = x._heap_base();
-assert.ok(scratch >= x._arena_mark() && scratch % 16 === 0);
+const scratch = x._arena_mark();
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(1e-7, scratch))), "1.0e-7");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(-0.0, scratch))), "0.0");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._i64_to_str(-12n, scratch))), "-12");

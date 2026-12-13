@@ -88,8 +88,8 @@ pub fn js_utf_codepoint_from(value: JsValue) -> UtfCodepoint {
 /// The string of the bytes of `value`, copied through the linear memory.
 /// Only with UTF-8 strings: JavaScript strings are values of the host.
 pub fn js_string(value: String) -> JsValue {
-  let base = heap_base()
-  string_from_memory(base, string_to_memory(value, base))
+  let address = arena_mark()
+  string_from_memory(address, string_to_memory(value, address))
 }
 
 /// The string of `value`, as `String(value)` of JavaScript. JavaScript
@@ -101,8 +101,8 @@ pub fn js_to_string(value: JsValue) -> JsValue {
 /// The bytes of the string of `value`, see `js_to_string`, copied through the
 /// linear memory.
 pub fn js_string_from(value: JsValue) -> String {
-  let base = heap_base()
-  memory_to_string(base, string_into_memory(value, base))
+  let address = arena_mark()
+  memory_to_string(address, string_into_memory(value, address))
 }
 
 /// The bytes of `value` from the one of its first bit, copied through the
@@ -112,10 +112,10 @@ pub fn js_bit_array(value: Bits) -> JsValue {
   let offset = value.start - first * 8
   let size = value.end - value.start
   let byte_size = { offset + size + 7 } / 8
-  let base = heap_base()
-  bytes_to_memory(value.bytes, first, byte_size, base)
+  let address = arena_mark()
+  bytes_to_memory(value.bytes, first, byte_size, address)
   bit_array_from_memory(
-    base,
+    address,
     int_to_i32(byte_size),
     int_to_i32(size),
     int_to_i32(offset),
@@ -125,11 +125,16 @@ pub fn js_bit_array(value: Bits) -> JsValue {
 /// The bytes of the bit array `value`, copied through the linear memory.
 /// The bits after them are not known to be zero, so they are not written.
 pub fn js_bit_array_from(value: JsValue) -> Bits {
-  let base = heap_base()
-  let byte_size = i32_to_int(bit_array_into_memory(value, base))
+  let address = arena_mark()
+  let byte_size = i32_to_int(bit_array_into_memory(value, address))
   let offset = i32_to_int(bit_array_offset(value))
   let size = i32_to_int(bit_array_size(value))
-  Bits(bytes_from_memory(base, byte_size), offset, offset + size, cell_new(-1))
+  Bits(
+    bytes_from_memory(address, byte_size),
+    offset,
+    offset + size,
+    cell_new(-1),
+  )
 }
 
 // -- Lists, results and arrays ------------------------------------------------
@@ -354,13 +359,15 @@ pub fn js_fields_with(
   case i32_to_int(kind(value, dict_class)) {
     10 -> {
       let entries = object_entries(value)
-      Ok(insert_from(
-        entries,
-        i32_to_int(array_length(entries)) - 2,
-        dict_new(),
-        fn(key) { dynamic_string(string(key)) },
-        js_dynamic_from_with(_, string, dict_class, dict, other),
-      ))
+      Ok(
+        insert_from(
+          entries,
+          i32_to_int(array_length(entries)) - 2,
+          dict_new(),
+          fn(key) { dynamic_string(string(key)) },
+          js_dynamic_from_with(_, string, dict_class, dict, other),
+        ),
+      )
     }
     _ -> Error(Nil)
   }
@@ -504,8 +511,8 @@ fn inspect(value: JsValue) -> JsValue
 
 // -- Builtins -----------------------------------------------------------------
 
-@external(webassembly, "builtins", "_heap_base")
-fn heap_base() -> I32
+@external(webassembly, "builtins", "_arena_mark")
+fn arena_mark() -> I32
 
 @external(webassembly, "builtins", "_string_to_memory")
 fn string_to_memory(string: String, address: I32) -> I32

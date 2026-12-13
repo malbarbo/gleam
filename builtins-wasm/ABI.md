@@ -50,15 +50,17 @@ Rust owns a bump arena in linear memory, which is also its global allocator.
 | `cabi_realloc` | `(old_ptr: i32, old_size: i32, align: i32, new_size: i32) -> i32` | allocate in the arena (grows memory as needed, traps when it cannot) |
 | `_arena_mark` | `() -> i32` | current top of the arena |
 | `_arena_release` | `(mark: i32)` | reset the top to `mark` |
-| `_heap_base` | `() -> i32` | top of the arena rounded up to 16; scratch memory the code generator may write to without allocating |
 
 Every glue call does: `mark = _arena_mark()`, lower the arguments (allocating
 with `cabi_realloc`), allocate the return area, call, lift the result, then
 `_arena_release(mark)`. Calls may nest (a repr calls Gleam code that calls Rust),
 so the arena is never reset to zero.
 
-`_heap_base` scratch memory is not allocated: anything that allocates in the
-arena (any glue call) while the scratch is in use may overwrite it.
+A text whose size is not known before it is written, as the one of `_inspect`
+and of `echo`, is written from `_arena_mark()` on, and so are the bytes that
+cross to a JavaScript host. They are not allocated: the code that writes grows
+the memory, and reserves what it wrote before it calls anything that allocates
+in the arena.
 
 ### Layout of values in memory
 
@@ -168,7 +170,7 @@ copies a bit array of whole bytes to the memory, and
 `memory_read_bits(address: Int, size: Int) -> Bits`.
 
 The older exports (`_print`, `_exit`, `_i32_to_str`, `_i64_to_str`, `_f32_to_str`,
-`_f64_to_str`, `_heap_base`) keep their signatures. `_print` loops on partial writes, like `io_print`, and returns the
+`_f64_to_str`) keep their signatures. `_print` loops on partial writes, like `io_print`, and returns the
 WASI errno. `_f32_to_str`/`_f64_to_str` now write the `float_to_string` text (for
 `f32` and `f64` respectively).
 

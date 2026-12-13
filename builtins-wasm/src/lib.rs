@@ -101,14 +101,6 @@ mod exports {
         crate::arena::release(mark as usize)
     }
 
-    /// Scratch memory for the code generator: the top of the arena rounded up
-    /// to 16. (Rounding also keeps LTO from merging it with `_arena_mark`; the
-    /// code generator finds functions by name.)
-    #[unsafe(no_mangle)]
-    pub extern "C" fn _heap_base() -> u32 {
-        (crate::arena::top() as u32 + 15) & !15
-    }
-
     // The memory of `gleam/wasm/memory`, which checks that an address is in
     // the arena before it calls these. A function that gives `Nil` to Gleam
     // returns 0, the `Nil` of the generated code.

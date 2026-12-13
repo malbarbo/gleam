@@ -149,7 +149,6 @@ const RUST_NUMBERS: &[&str] = &[
     "_arena_alloc",
     "_arena_base",
     "_arena_mark",
-    "_heap_base",
     "_memory_load_i64",
     "_memory_load_u32",
     "_memory_release",
