@@ -332,67 +332,80 @@ fn code_to_utf8(
             unit(loop_s);
             let _ = loop_s.local_set(c);
             add(loop_s, i, 1);
-            // a surrogate: with the next unit when it is a pair, and
-            // otherwise U+FFFD
-            is_surrogate(loop_s, c);
-            let _ = loop_s.if_else(
-                InstrSeqType::Simple(None),
-                |then_s| {
-                    #[rustfmt::skip]
-                    let _ = then_s
-                        .local_get(c)
-                        .i32_const(0xDC00)
-                        .binop(BinaryOp::I32LtU)
-                        .local_get(i)
-                        .local_get(n)
-                        .binop(BinaryOp::I32LtU)
-                        .binop(BinaryOp::I32And)
-                        .if_else(
-                            InstrSeqType::Simple(Some(ValType::I32)),
-                            |high_s| {
-                                let _ = high_s
-                                    .local_get(a)
-                                    .local_get(i)
-                                    .array_get_u(units)
-                                    .local_tee(d)
-                                    .i32_const(0xFC00)
-                                    .binop(BinaryOp::I32And)
-                                    .i32_const(0xDC00)
-                                    .binop(BinaryOp::I32Eq);
-                            },
-                            |else_s| {
-                                let _ = else_s.i32_const(0);
-                            },
-                        )
-                        .if_else(
-                            InstrSeqType::Simple(None),
-                            |pair_s| {
-                                // c = 0x10000 + (c - 0xD800) << 10 + (d - 0xDC00)
-                                let _ = pair_s
-                                    .local_get(c)
-                                    .i32_const(0xD800)
-                                    .binop(BinaryOp::I32Sub)
-                                    .i32_const(10)
-                                    .binop(BinaryOp::I32Shl)
-                                    .local_get(d)
-                                    .i32_const(0xDC00 - 0x10000)
-                                    .binop(BinaryOp::I32Sub)
-                                    .binop(BinaryOp::I32Add)
-                                    .local_set(c);
-                                add(pair_s, i, 1);
-                            },
-                            |lone_s| {
-                                let _ = lone_s.i32_const(0xFFFD).local_set(c);
-                            },
-                        );
-                },
-                |_| {},
-            );
+            join_surrogates(loop_s, units, a, i, n, c, d);
             put_utf8(loop_s, bytes.index, out, j, c, 1);
         },
     );
     let _ = body.local_get(out);
     fb.finish(vec![s], &mut module.funcs)
+}
+
+/// When the unit `c` of `a`, the one before `i`, is a surrogate, makes it the
+/// code point of it and the next unit, advancing `i`, when they are a pair, and
+/// otherwise U+FFFD. The local `d` is scratch, and `n` is the length of `a`.
+fn join_surrogates(
+    seq: &mut InstrSeqBuilder<'_>,
+    units: TypeId,
+    a: LocalId,
+    i: LocalId,
+    n: LocalId,
+    c: LocalId,
+    d: LocalId,
+) {
+    is_surrogate(seq, c);
+    let _ = seq.if_else(
+        InstrSeqType::Simple(None),
+        |then_s| {
+            #[rustfmt::skip]
+            let _ = then_s
+                .local_get(c)
+                .i32_const(0xDC00)
+                .binop(BinaryOp::I32LtU)
+                .local_get(i)
+                .local_get(n)
+                .binop(BinaryOp::I32LtU)
+                .binop(BinaryOp::I32And)
+                .if_else(
+                    InstrSeqType::Simple(Some(ValType::I32)),
+                    |high_s| {
+                        let _ = high_s
+                            .local_get(a)
+                            .local_get(i)
+                            .array_get_u(units)
+                            .local_tee(d)
+                            .i32_const(0xFC00)
+                            .binop(BinaryOp::I32And)
+                            .i32_const(0xDC00)
+                            .binop(BinaryOp::I32Eq);
+                    },
+                    |else_s| {
+                        let _ = else_s.i32_const(0);
+                    },
+                )
+                .if_else(
+                    InstrSeqType::Simple(None),
+                    |pair_s| {
+                        // c = 0x10000 + (c - 0xD800) << 10 + (d - 0xDC00)
+                        let _ = pair_s
+                            .local_get(c)
+                            .i32_const(0xD800)
+                            .binop(BinaryOp::I32Sub)
+                            .i32_const(10)
+                            .binop(BinaryOp::I32Shl)
+                            .local_get(d)
+                            .i32_const(0xDC00 - 0x10000)
+                            .binop(BinaryOp::I32Sub)
+                            .binop(BinaryOp::I32Add)
+                            .local_set(c);
+                        add(pair_s, i, 1);
+                    },
+                    |lone_s| {
+                        let _ = lone_s.i32_const(0xFFFD).local_set(c);
+                    },
+                );
+        },
+        |_| {},
+    );
 }
 
 /// Writes the UTF-8 bytes of the code point `c` to `out` at `j`, advancing
@@ -447,6 +460,48 @@ fn put_utf8(
         .if_else(InstrSeqType::Simple(None), put, |else_s| {
             put_utf8(else_s, bytes, out, j, c, width + 1)
         });
+}
+
+/// Writes the code point `c` to `a` at `j`, advancing `j`: as a pair of
+/// surrogates when it is above U+FFFF.
+fn put_utf16(seq: &mut InstrSeqBuilder<'_>, units: TypeId, a: LocalId, j: LocalId, c: LocalId) {
+    let _ = seq
+        .local_get(c)
+        .i32_const(0x10000)
+        .binop(BinaryOp::I32GeU)
+        .if_else(
+            InstrSeqType::Simple(None),
+            |then_s| {
+                let _ = then_s
+                    .local_get(a)
+                    .local_get(j)
+                    .local_get(c)
+                    .i32_const(0x10000 - (0xD800 << 10))
+                    .binop(BinaryOp::I32Sub)
+                    .i32_const(10)
+                    .binop(BinaryOp::I32ShrU)
+                    .array_set(units)
+                    .local_get(a)
+                    .local_get(j)
+                    .i32_const(1)
+                    .binop(BinaryOp::I32Add)
+                    .local_get(c)
+                    .i32_const(0x3FF)
+                    .binop(BinaryOp::I32And)
+                    .i32_const(0xDC00)
+                    .binop(BinaryOp::I32Or)
+                    .array_set(units);
+                add(then_s, j, 2);
+            },
+            |else_s| {
+                let _ = else_s
+                    .local_get(a)
+                    .local_get(j)
+                    .local_get(c)
+                    .array_set(units);
+                add(else_s, j, 1);
+            },
+        );
 }
 
 /// `_string_from_utf8(bytes, off, len)`: counts the units of the valid UTF-8
@@ -513,44 +568,7 @@ fn code_from_utf8(
             .array_get_u(bytes.index)
             .local_set(c);
         get_utf8(seq, bytes.index, b, i, c, 1);
-        // a code point above U+FFFF is a pair of surrogates
-        let _ = seq
-            .local_get(c)
-            .i32_const(0x10000)
-            .binop(BinaryOp::I32GeU)
-            .if_else(
-                InstrSeqType::Simple(None),
-                |then_s| {
-                    let _ = then_s
-                        .local_get(a)
-                        .local_get(j)
-                        .local_get(c)
-                        .i32_const(0x10000 - (0xD800 << 10))
-                        .binop(BinaryOp::I32Sub)
-                        .i32_const(10)
-                        .binop(BinaryOp::I32ShrU)
-                        .array_set(units)
-                        .local_get(a)
-                        .local_get(j)
-                        .i32_const(1)
-                        .binop(BinaryOp::I32Add)
-                        .local_get(c)
-                        .i32_const(0x3FF)
-                        .binop(BinaryOp::I32And)
-                        .i32_const(0xDC00)
-                        .binop(BinaryOp::I32Or)
-                        .array_set(units);
-                    add(then_s, j, 2);
-                },
-                |else_s| {
-                    let _ = else_s
-                        .local_get(a)
-                        .local_get(j)
-                        .local_get(c)
-                        .array_set(units);
-                    add(else_s, j, 1);
-                },
-            );
+        put_utf16(seq, units, a, j, c);
     });
     let _ = body
         .local_get(a)
