@@ -1058,9 +1058,9 @@ pub fn bit_array_compare(a: Bits, b: Bits) -> Int {
     0 ->
       compare_bytes(
         a.bytes,
-        bitwise_shift_right(a.start, 3),
+        first_byte(a),
         b.bytes,
-        bitwise_shift_right(b.start, 3),
+        first_byte(b),
         whole,
       )
     _ -> compare_bits(a.bytes, a.start, b.bytes, b.start, whole)
@@ -1239,13 +1239,7 @@ pub fn bit_array_hash(bits: Bits) -> Int {
   let size = bits.end - bits.start
   let whole = bitwise_shift_right(size, 3)
   let acc = case bitwise_and(bits.start, 7) {
-    0 ->
-      hash_bytes(
-        bits.bytes,
-        bitwise_shift_right(bits.start, 3),
-        whole,
-        -2_128_831_035,
-      )
+    0 -> hash_bytes(bits.bytes, first_byte(bits), whole, -2_128_831_035)
     _ -> hash_bits(bits.bytes, bits.start, whole, -2_128_831_035)
   }
   case size - whole * 8 {
