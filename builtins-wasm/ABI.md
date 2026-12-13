@@ -261,7 +261,6 @@ comes from, is copied; a bigger one shares the array.
 | `string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
 | `string_starts_with` / `string_ends_with` | `fn(String, String) -> Bool` | |
 | `string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "JSString"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
-| `string_concat` | `fn(String, String) -> String` | `<>` |
 | `string_join` | `fn(List(String), String) -> String` | one allocation; with `""` it concatenates |
 | `utf_codepoint_to_int` | `fn(UtfCodepoint) -> Int` | identity |
 | `unsafe_int_to_utf_codepoint` | `fn(Int) -> UtfCodepoint` | identity |

@@ -84,7 +84,7 @@ pub fn main() {{
 fn names_of_the_builtin_functions() {
     let names = crate::webassembly::builtin_function_names();
     for name in [
-        "string_concat",
+        "string_join",
         "int_to_i32",
         "inspect",
         "hash",
@@ -139,8 +139,8 @@ fn alloc(size: Int) -> I32
 fn wrong_builtin_function_type() {
     assert_wasm_error!(
         r#"
-@external(webassembly, "builtins", "string_concat")
-fn concat(a: String, b: Int) -> String
+@external(webassembly, "builtins", "string_join")
+fn join(strings: List(String), separator: Int) -> String
 "#,
     );
 }

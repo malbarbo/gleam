@@ -74,8 +74,7 @@ impl Instructions<'_, '_> {
             B::MemoryLoadI64 => self.i64_load(UNALIGNED),
             B::MemoryStoreU32 => self.i32_store(UNALIGNED).nil_const(),
             B::MemoryStoreI64 => self.i64_store(UNALIGNED).nil_const(),
-            B::StringConcat
-            | B::StringToMemory
+            B::StringToMemory
             | B::MemoryToString
             | B::IntBitwiseShiftLeft
             | B::IntBitwiseShiftRight

@@ -48,6 +48,8 @@ pub(super) enum BuiltinFunction {
     HashExternal(ValType, TypeKey),
     HashMix,
     FoldI64,
+    /// `<>`, with the representation of `String`.
+    StringConcat(ValType),
     /// `dynamic_cast(T)`, with the representations of `T` and `Dynamic`.
     DynamicCast(ValType, ValType, TypeKey),
     /// The functions of the table of a boxed `Dynamic` of type `T`: equal,
@@ -104,6 +106,7 @@ impl BuiltinFunction {
             BuiltinFunction::Hash(_, name) => format!("_hash({name})").into(),
             BuiltinFunction::HashInto(_, name) => format!("_hash_into({name})").into(),
             BuiltinFunction::HashExternal(_, name) => format!("_hash_int({name})").into(),
+            BuiltinFunction::StringConcat(_) => "_string_concat".into(),
             BuiltinFunction::HashMix => "_hash_mix".into(),
             BuiltinFunction::FoldI64 => "_fold_i64".into(),
             BuiltinFunction::DynamicCast(_, _, name) => format!("_dynamic_cast({name})").into(),
@@ -132,8 +135,6 @@ impl BuiltinFunction {
 /// external function.
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug, EnumIter, IntoStaticStr)]
 pub(super) enum BuiltinFunctionExternal {
-    #[strum(serialize = "string_concat")]
-    StringConcat,
     #[strum(serialize = "i32_to_int")]
     I32ToInt,
     #[strum(serialize = "int_to_i32")]
@@ -311,7 +312,6 @@ impl BuiltinFunctionExternal {
             })
         };
         let (params, result) = match self {
-            B::StringConcat => (vec![string(), string()], string()),
             B::I32ToInt => return (vec![ext("I32")], int().into()),
             B::IntToI32 => return (vec![int().into()], ext("I32")),
             B::I64ToInt => return (vec![ext("I64")], int().into()),

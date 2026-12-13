@@ -65,7 +65,7 @@ impl StringType {
 /// view retains at most 4 times its size, while consuming a string from the
 /// start stays linear (the copies form a geometric series).
 ///
-/// A string made by `string_concat` also has the `Cell` of its bytes, with
+/// A string made by `<>` also has the `Cell` of its bytes, with
 /// the end of the bytes written so far, as a bit array (see
 /// `runtime/bit_array.gleam`): a string that ends there is extended by
 /// writing after it, in the same bytes, which makes `acc <> s` in a loop
@@ -557,10 +557,18 @@ impl<'a> Generator<'a> {
         id
     }
 
+    /// The function of `<>`.
+    pub(super) fn function_string_concat(&mut self) -> FunctionId {
+        let string_vt = self.string.val_type();
+        self.get_function_builtin(BuiltinFunction::StringConcat(string_vt), |s| {
+            s.code_string_concat()
+        })
+    }
+
     /// `a <> b`, written after `a` in its bytes when `a` ends where they are
     /// written and they have room, and otherwise in new bytes, with room for
     /// as many bytes more when `a` has a `Cell` (see `Utf8String`).
-    pub(super) fn code_string_concat(&mut self) -> FunctionId {
+    fn code_string_concat(&mut self) -> FunctionId {
         let utf8 = match self.string {
             StringType::Utf8(utf8) => utf8,
             StringType::Js(js) => return self.code_js_string_concat(js),

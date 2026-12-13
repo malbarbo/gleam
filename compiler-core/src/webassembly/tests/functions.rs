@@ -1731,8 +1731,8 @@ pub const list = [magic, 2]
 fn builtins_as_values() {
     run_ok(
         r#"
-@external(webassembly, "builtins", "string_concat")
-fn concat(a: String, b: String) -> String
+@external(webassembly, "builtins", "string_starts_with")
+fn starts_with(a: String, b: String) -> Bool
 
 @external(webassembly, "builtins", "string_byte_size")
 fn num_bytes(a: String) -> Int
@@ -1749,20 +1749,20 @@ fn parse_float(s: String) -> Result(Float, Nil)
 fn apply2(f, a, b) { f(a, b) }
 fn apply3(f, a, b, c) { f(a, b, c) }
 fn apply(f, a) { f(a) }
-fn tail(s) { concat(s, "!") }
+fn tail(s) { starts_with(s, "!") }
 fn tail_bytes(s) { num_bytes(s) }
 
 pub fn main() {
-    let c = concat
-    assert c("a", "b") == "ab"
-    assert apply2(concat, "x", "y") == "xy"
+    let f = starts_with
+    assert f("ab", "a")
+    assert apply2(starts_with, "xy", "x")
     assert apply(num_bytes, "abc") == 3
     assert apply3(codeunit_slice, "abc", 1, 1) == "b"
     assert apply(to_codepoint, 97) == to_codepoint(97)
     assert apply(parse_float, "4.2") == Ok(4.2)
-    assert tail("a") == "a!"
+    assert tail("!a")
     assert tail_bytes("ab") == 2
-    assert c == concat
+    assert f == starts_with
 }
 "#,
     );

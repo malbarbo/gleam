@@ -1705,6 +1705,7 @@ impl<'a> Generator<'a> {
             BuiltinFunction::HashExternal(val_type, _) => {
                 (vec![*val_type], vec![self.int.val_type()])
             }
+            BuiltinFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
             BuiltinFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),
             BuiltinFunction::FoldI64 => (vec![ValType::I64], vec![ValType::I32]),
             BuiltinFunction::DynamicCast(val_type, dynamic, _) => (vec![*val_type], vec![*dynamic]),
@@ -4025,7 +4026,7 @@ impl<'a> Generator<'a> {
                     unreachable!("invalid constant binop made it to code generation");
                 }
                 let concat =
-                    self.get_function_builtin_external(BuiltinFunctionExternal::StringConcat);
+                    self.function_string_concat();
                 let _ = instructions
                     .constant(self, scope, left)
                     .constant(self, scope, right)
@@ -5662,7 +5663,7 @@ impl<'a> Generator<'a> {
             // String
             BinOp::Concatenate => {
                 let concat =
-                    self.get_function_builtin_external(BuiltinFunctionExternal::StringConcat);
+                    self.function_string_concat();
                 instructions.call(concat)
             }
             // Eq
@@ -6705,7 +6706,7 @@ impl<'a> Generator<'a> {
                 }
                 BinOp::Concatenate => {
                     let concat =
-                        self.get_function_builtin_external(BuiltinFunctionExternal::StringConcat);
+                        self.function_string_concat();
                     let _ = instructions
                         .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
                         .call(concat);
@@ -6810,7 +6811,6 @@ impl<'a> Generator<'a> {
         }
 
         let index = match builtin {
-            BuiltinFunctionExternal::StringConcat => self.code_string_concat(),
             BuiltinFunctionExternal::StringToMemory => self.code_string_to_memory(),
             BuiltinFunctionExternal::MemoryToString => self.code_memory_to_string(),
             BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(true),

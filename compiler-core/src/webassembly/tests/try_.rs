@@ -110,8 +110,8 @@ fn repeat(n: Int) -> Nil {
     );
 }
 
-/// A failure is an exception, which goes through the host to the `failure_catch`
-/// outside.
+/// A failure is an exception, which goes through the host to the
+/// `failure_catch` outside.
 #[test]
 fn a_failure_goes_through_try() {
     let result = run(
