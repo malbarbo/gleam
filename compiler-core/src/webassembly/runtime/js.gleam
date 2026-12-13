@@ -139,9 +139,14 @@ pub fn js_bit_array_from(value: JsValue) -> Bits {
 // -- Lists, results and arrays ------------------------------------------------
 
 pub fn js_list_with(list: List(a), to_js: fn(a) -> JsValue) -> JsValue {
+  list_from_array(array_from(list, to_js))
+}
+
+/// A new JavaScript array with the items of `list`, converted with `to_js`.
+fn array_from(list: List(a), to_js: fn(a) -> JsValue) -> JsValue {
   let array = js_array_new()
   push_all(array, list, to_js)
-  list_from_array(array)
+  array
 }
 
 fn push_all(array: JsValue, list: List(a), to_js: fn(a) -> JsValue) -> Nil {
@@ -155,7 +160,11 @@ fn push_all(array: JsValue, list: List(a), to_js: fn(a) -> JsValue) -> Nil {
 }
 
 pub fn js_list_from_with(value: JsValue, from_js: fn(JsValue) -> a) -> List(a) {
-  let array = list_to_array(value)
+  array_items(list_to_array(value), from_js)
+}
+
+/// The items of the JavaScript array `array`, converted with `from_js`.
+fn array_items(array: JsValue, from_js: fn(JsValue) -> a) -> List(a) {
   prepend_from(array, i32_to_int(array_length(array)) - 1, [], from_js)
 }
 
@@ -240,14 +249,18 @@ pub fn js_dict_from_with(
   key: fn(JsValue) -> k,
   value: fn(JsValue) -> v,
 ) -> Dict(k, v) {
-  let entries = entries(fold, dict)
-  insert_from(
-    entries,
-    i32_to_int(array_length(entries)) - 2,
-    dict_new(),
-    key,
-    value,
-  )
+  dict_from(entries(fold, dict), key, value)
+}
+
+/// The dict with the entries of the JavaScript array `entries`, its keys and
+/// values one after the other.
+fn dict_from(
+  entries: JsValue,
+  key: fn(JsValue) -> k,
+  value: fn(JsValue) -> v,
+) -> Dict(k, v) {
+  let last = i32_to_int(array_length(entries)) - 2
+  insert_from(entries, last, dict_new(), key, value)
 }
 
 /// Inserts in `dict` the entries of `entries`, its keys and values one after
@@ -297,11 +310,7 @@ pub fn js_dynamic_with(
     DBitArray(value) -> js_bit_array(value)
     DUtfCodepoint(value) -> js_utf_codepoint(value)
     DList(items) -> js_list_with(items, item)
-    DArray(items) -> {
-      let array = js_array_new()
-      push_all(array, array_to_list(items), item)
-      array
-    }
+    DArray(items) -> array_from(array_to_list(items), item)
     DDict(entries) -> dict(entries)
     DOther(..) -> other(value)
   }
@@ -331,13 +340,7 @@ pub fn js_dynamic_from_with(
     5 -> dynamic_nil()
     6 -> dynamic_bit_array(js_bit_array_from(value))
     7 -> dynamic_list(js_list_from_with(value, item))
-    8 ->
-      dynamic_array(prepend_from(
-        value,
-        i32_to_int(array_length(value)) - 1,
-        [],
-        item,
-      ))
+    8 -> dynamic_array(array_items(value, item))
     9 -> dynamic_dict(dict(value))
     _ -> other(value)
   }
@@ -356,18 +359,14 @@ pub fn js_fields_with(
   other: fn(JsValue) -> Dynamic,
 ) -> Result(Dict(Dynamic, Dynamic), Nil) {
   case i32_to_int(kind(value, dict_class)) {
-    10 -> {
-      let entries = object_entries(value)
+    10 ->
       Ok(
-        insert_from(
-          entries,
-          i32_to_int(array_length(entries)) - 2,
-          dict_new(),
+        dict_from(
+          object_entries(value),
           fn(key) { dynamic_string(string(key)) },
           js_dynamic_from_with(_, string, dict_class, dict, other),
         ),
       )
-    }
     _ -> Error(Nil)
   }
 }
