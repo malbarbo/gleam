@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong WASI function signature
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The function "proc_exit" of WASI has another signature in the runtime of the WebAssembly target.
+
+Expected: fn(I32) -> Nil
+     Got: fn(F64) -> Nil

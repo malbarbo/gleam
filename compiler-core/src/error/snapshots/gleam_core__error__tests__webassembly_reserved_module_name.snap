@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Reserved module name
+  ┌─ src/my/mod.gleam:1:1
+  │
+1 │ pub fn main() {}
+  │ ^
+
+The module name "builtins/dict" is reserved by the WebAssembly target, which provides a module with this name.
+
+Hint: Rename the module.

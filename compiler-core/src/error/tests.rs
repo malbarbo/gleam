@@ -480,3 +480,157 @@ fn io_metadata_cache_error() {
     .pretty_string();
     assert_snapshot!(error);
 }
+
+/// One error of the WebAssembly backend of each kind, with a name.
+fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
+    use crate::webassembly::Error;
+    let location = SrcSpan::new(4, 8);
+    let module = EcoString::from("my/mod");
+    let definition = Some((module.clone(), location));
+    vec![
+        (
+            "unknown_external_type",
+            Error::UnknownExternalType {
+                location,
+                name: "I31".into(),
+            },
+        ),
+        (
+            "unknown_builtin_function",
+            Error::UnknownBuiltinFunction {
+                location,
+                name: "inspekt".into(),
+            },
+        ),
+        (
+            "wrong_builtin_function_signature",
+            Error::WrongBuiltinFunctionSignature {
+                location,
+                name: "inspect".into(),
+                expected: "fn(a) -> String".into(),
+                got: "fn(a) -> Int".into(),
+            },
+        ),
+        (
+            "unknown_external_module",
+            Error::UnknownExternalModule {
+                location,
+                module: "wibble".into(),
+            },
+        ),
+        (
+            "wrong_wasi_function_signature",
+            Error::WrongWasiFunctionSignature {
+                location,
+                name: "proc_exit".into(),
+                expected: "fn(I32) -> Nil".into(),
+                got: "fn(F64) -> Nil".into(),
+            },
+        ),
+        (
+            "external_outside_stdlib",
+            Error::ExternalOutsideStdlib { location },
+        ),
+        (
+            "reserved_module_name",
+            Error::ReservedModuleName {
+                name: "builtins/dict".into(),
+            },
+        ),
+        (
+            "wrong_external_type_arity",
+            Error::WrongExternalTypeArity {
+                location,
+                name: "Array".into(),
+                expected: 1,
+                got: 2,
+            },
+        ),
+        (
+            "unsupported_feature",
+            Error::UnsupportedFeature {
+                location,
+                feature: "the type fn(List(Int)) -> Int in a Rust builtin".into(),
+            },
+        ),
+        (
+            "int_literal_out_of_range",
+            Error::IntLiteralOutOfRange {
+                module: module.clone(),
+                location,
+                value: "2147483648".into(),
+                target: "I32".into(),
+            },
+        ),
+        (
+            "float_literal_out_of_range",
+            Error::FloatLiteralOutOfRange {
+                module: module.clone(),
+                location,
+                value: "3.5e38".into(),
+                target: "F32".into(),
+            },
+        ),
+        (
+            "type_too_large",
+            Error::TypeTooLarge {
+                type_: "Tree(#(Int, Int))".into(),
+                definition: definition.clone(),
+            },
+        ),
+        (
+            "external_type_without_representation",
+            Error::ExternalTypeWithoutRepresentation {
+                type_: "Pid".into(),
+                definition,
+            },
+        ),
+        (
+            "catch_without_exception",
+            Error::CatchWithoutException {
+                module: module.clone(),
+                location,
+            },
+        ),
+        (
+            "generic_local_variable",
+            Error::GenericLocalVariable {
+                module: module.clone(),
+                location,
+                name: "identity".into(),
+            },
+        ),
+        ("assert_without_exception", Error::AssertWithoutException),
+        (
+            "unknown_hook_function",
+            Error::UnknownHookFunction {
+                option: "start".into(),
+                module: module.clone(),
+                function: "begin".into(),
+            },
+        ),
+        (
+            "wrong_hook_function_signature",
+            Error::WrongHookFunctionSignature {
+                option: "start".into(),
+                module,
+                function: "begin".into(),
+                location,
+                expected: "fn(fn() -> a) -> Nil".into(),
+                got: "fn() -> Nil".into(),
+            },
+        ),
+    ]
+}
+
+#[test]
+fn webassembly_error_messages() {
+    for (name, error) in webassembly_errors() {
+        let error = Error::WebAssembly {
+            path: "src/my/mod.gleam".into(),
+            src: "pub fn main() {}\n".into(),
+            error,
+        };
+        assert_snapshot!(format!("webassembly_{name}"), error.pretty_string());
+    }
+}

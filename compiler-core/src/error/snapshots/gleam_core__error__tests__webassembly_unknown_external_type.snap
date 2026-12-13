@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Unknown external type
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The external type "I31" is not supported by the WebAssembly target.

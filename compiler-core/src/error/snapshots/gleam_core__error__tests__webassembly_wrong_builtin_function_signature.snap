@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong builtin function signature
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The function "inspect" has an incorrect signature for the WebAssembly target.
+
+Expected: fn(a) -> String
+     Got: fn(a) -> Int

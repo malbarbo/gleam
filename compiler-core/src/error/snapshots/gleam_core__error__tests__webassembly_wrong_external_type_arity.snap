@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong external type arity
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The external type "Array" of the WebAssembly target takes 1 type parameters, but this one has 2.

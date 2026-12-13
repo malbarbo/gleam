@@ -1,0 +1,14 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong hook function signature
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The function `my/mod.begin` of the `start` option of the `[webassembly]` section of `gleam.toml` has an incorrect signature.
+
+Expected: fn(fn() -> a) -> Nil
+     Got: fn() -> Nil

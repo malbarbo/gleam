@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Assert without exceptions
+
+The `assert` option of the `[webassembly]` section of `gleam.toml` calls a
+function that catches the failure of each `assert`, and a failure only
+raises an exception that can be caught with `failure = "exception"`.
+
+Hint: Add `failure = "exception"` to `[webassembly]`.

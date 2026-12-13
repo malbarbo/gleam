@@ -1,0 +1,9 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Unknown hook function
+
+The `start` option of the `[webassembly]` section of `gleam.toml` names the
+function `my/mod.begin`, but the program has no public function with this
+name.

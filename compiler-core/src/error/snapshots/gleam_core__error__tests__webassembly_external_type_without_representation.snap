@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: External type without representation
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The type Pid has no constructors, so it is an external type, but it is not declared for the WebAssembly target with `@external(webassembly, ...)`, so its values have no representation in it.

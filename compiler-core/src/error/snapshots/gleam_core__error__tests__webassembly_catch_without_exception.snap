@@ -1,0 +1,15 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Catch without exceptions
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+This program catches a failure, but a failure only raises an exception that
+can be caught with `failure = "exception"` in the `[webassembly]` section
+of `gleam.toml`.
+
+Hint: Add `failure = "exception"` to `[webassembly]`.
