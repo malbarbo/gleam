@@ -13,6 +13,18 @@ type PendingFunction<'a> = (
     Box<dyn FnOnce(&mut Generator<'a>) -> FunctionId + 'a>,
 );
 
+/// The value that the function of a constructor creates.
+enum ConstructedValue {
+    /// Null of the supertype of the union.
+    Null(TypeId),
+    Struct {
+        type_index: TypeId,
+        tag: Option<i32>,
+        /// The field of each param, `None` for one that is not stored.
+        fields: Vec<Option<u32>>,
+    },
+}
+
 /// Which constructors the program uses.
 #[derive(Default)]
 pub(super) struct Constructors<'a> {
@@ -53,7 +65,7 @@ impl<'a> Generator<'a> {
         );
 
         self.get_function_builtin(builtin, |s| {
-            s.code_variant_constructor_for(return_, &custom_type, &args, index)
+            s.code_variant_constructor(&return_, &custom_type, &args, index)
         })
     }
 
@@ -85,14 +97,14 @@ impl<'a> Generator<'a> {
         )
     }
 
-    fn code_variant_constructor_for(
+    fn code_variant_constructor(
         &mut self,
-        return_: Arc<Type>,
+        return_: &Arc<Type>,
         custom_type: &CustomType,
         args: &[Arc<Type>],
         index: usize,
     ) -> FunctionId {
-        let (type_index, tag, types) = match custom_type {
+        let (value, types) = match custom_type {
             CustomType::External { .. }
             | CustomType::Runtime { .. }
             | CustomType::Array
@@ -100,74 +112,67 @@ impl<'a> Generator<'a> {
                 panic!("external/enum types should not reach code generation")
             }
             CustomType::Struct { custom_type } => {
-                let (type_index, types) = self.mono_struct_type_index(&return_, custom_type, args);
-                (type_index, None, types)
+                let (type_index, types) = self.mono_struct_type_index(return_, custom_type, args);
+                let value = ConstructedValue::Struct {
+                    type_index,
+                    tag: None,
+                    fields: self.field_indices(&types),
+                };
+                (value, types)
             }
             CustomType::Union { custom_type } => {
-                let (_, type_index, types) =
-                    self.mono_union_subtype_index(&return_, custom_type, index, args);
-                let tag = self
-                    .union_layout(&return_)
-                    .is_tagged()
-                    .then_some(index as i32);
-                (type_index, tag, types)
+                let (supertype_index, type_index, types) =
+                    self.mono_union_subtype_index(return_, custom_type, index, args);
+                let layout = self.union_layout(return_);
+                let value = if layout.null() == Some(index) {
+                    ConstructedValue::Null(supertype_index)
+                } else {
+                    ConstructedValue::Struct {
+                        type_index,
+                        tag: layout.is_tagged().then_some(index as i32),
+                        fields: layout.fields(index).to_vec(),
+                    }
+                };
+                (value, types)
             }
         };
-        let (null_supertype, field_mapping) = if let CustomType::Union { custom_type } = custom_type
-        {
-            let layout = self.union_layout(&return_);
-            let null_supertype = (layout.null() == Some(index))
-                .then(|| self.mono_union_supertype_index(&return_, custom_type));
-            (null_supertype, layout.fields(index).to_vec())
-        } else {
-            (None, self.field_indices(&types))
-        };
-        let result_type = self.val_type(&return_);
+        let result_type = self.val_type(return_);
         // Params in Gleam (declaration) order — this is the function signature.
-        let param_vts = self.val_types(types);
-        self.code_variant_constructor(
-            type_index,
-            tag,
-            null_supertype,
-            &field_mapping,
-            result_type,
-            &param_vts,
-        )
-    }
+        let params = self
+            .val_types(types)
+            .into_iter()
+            .map(|val_type| self.wasm_local(val_type))
+            .collect_vec();
 
-    fn code_variant_constructor(
-        &mut self,
-        struct_index: TypeId,
-        tag: Option<i32>,
-        null_supertype: Option<TypeId>,
-        field_mapping: &[Option<u32>],
-        result_type: ValType,
-        param_vts: &[ValType],
-    ) -> FunctionId {
-        let param_ids: Vec<LocalId> = param_vts.iter().map(|vt| self.wasm_local(*vt)).collect();
-
-        let mut function = Function::new(self, "_create_variant", &param_ids, &[result_type]);
+        let mut function = Function::new(self, "_create_variant", &params, &[result_type]);
         let mut instructions = function.extend_instructions(self);
-        if let Some(supertype_index) = null_supertype {
-            let _ = instructions
-                .ref_null(HeapType::Concrete(supertype_index))
-                .end();
-            return function.finish(self);
-        }
-        if let Some(tag) = tag {
-            let _ = instructions.i32_const(tag);
-        }
-        // The params in the order of the struct fields (shared first, then
-        // specific), without the ones of unit types, which are not stored.
-        let params = field_mapping
-            .iter()
-            .zip(&param_ids)
-            .filter_map(|(field_index, param)| Some((field_index.as_ref()?, param)))
-            .sorted_by_key(|(field_index, _)| **field_index);
-        for (_, param) in params {
-            let _ = instructions.local_get(*param);
-        }
-        let _ = instructions.struct_new(struct_index).end();
+        let _ = match value {
+            ConstructedValue::Null(supertype_index) => {
+                instructions.ref_null(HeapType::Concrete(supertype_index))
+            }
+            ConstructedValue::Struct {
+                type_index,
+                tag,
+                fields,
+            } => {
+                if let Some(tag) = tag {
+                    let _ = instructions.i32_const(tag);
+                }
+                // The params in the order of the struct fields (shared first,
+                // then specific), without the ones of unit types, which are
+                // not stored.
+                let params = fields
+                    .iter()
+                    .zip(&params)
+                    .filter_map(|(field, param)| Some(((*field)?, *param)))
+                    .sorted_by_key(|(field, _)| *field);
+                for (_, param) in params {
+                    let _ = instructions.local_get(param);
+                }
+                instructions.struct_new(type_index)
+            }
+        };
+        let _ = instructions.end();
         function.finish(self)
     }
 
