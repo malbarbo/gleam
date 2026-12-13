@@ -118,14 +118,8 @@ impl<'a> Generator<'a> {
                 self.consts.push(WasmConst::Global { dest, src });
                 dest
             }
-            Constant::Tuple { elements, .. } => {
-                let types = elements.iter().map(|e| e.type_()).collect_vec();
-                let record = self.tuple_record(types);
-                self.add_struct_const(const_name, &record, None, elements.iter(), export)
-            }
-            Constant::List { type_, .. } => {
-                let val_type = self.val_type(type_);
-                self.add_evaluated_const(module_constant, val_type)
+            Constant::Tuple { .. } | Constant::List { .. } => {
+                self.add_evaluated_const(module_constant)
             }
             Constant::Record {
                 type_,
@@ -156,7 +150,7 @@ impl<'a> Generator<'a> {
                         self.consts.push(WasmConst::Global { dest, src });
                         dest
                     }
-                    None => self.add_evaluated_const(module_constant, val_type),
+                    None => self.add_evaluated_const(module_constant),
                 }
             }
             Constant::RecordUpdate { .. } => {
@@ -166,7 +160,7 @@ impl<'a> Generator<'a> {
                 if *operator != BinOp::Concatenate {
                     unreachable!("invalid constant binop made it to code generation");
                 }
-                self.add_evaluated_const(module_constant, self.repr.string.val_type())
+                self.add_evaluated_const(module_constant)
             }
             Constant::Todo { .. } => {
                 panic!("todo constants should not reach code generation")
@@ -437,13 +431,9 @@ impl<'a> Generator<'a> {
         global_index
     }
 
-    /// The global of `module_constant`, of type `val_type`, whose value the start
-    /// function evaluates.
-    fn add_evaluated_const(
-        &mut self,
-        module_constant: &TypedModuleConstant,
-        val_type: ValType,
-    ) -> GlobalId {
+    /// The global of `module_constant`, whose value the start function evaluates.
+    fn add_evaluated_const(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
+        let val_type = self.val_type(&module_constant.type_);
         let export = module_constant.publicity.is_public();
         let global_index = self.add_const_at_start(&module_constant.name, val_type, export);
         self.consts.push(WasmConst::Constant {
