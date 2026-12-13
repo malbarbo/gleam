@@ -280,8 +280,9 @@ impl<'a> Generator<'a> {
             self.add_module_types(&runtime_module.module);
         }
         // The `BitArray` of the prelude is the `Bits` of the runtime.
-        let _ = self.types.insert(
-            (PRELUDE_MODULE_NAME.into(), "BitArray".into()),
+        self.types.insert(
+            PRELUDE_MODULE_NAME.into(),
+            "BitArray".into(),
             CustomType::Runtime {
                 module: BIT_ARRAY_MODULE.into(),
                 name: "Bits".into(),

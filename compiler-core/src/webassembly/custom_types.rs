@@ -46,6 +46,32 @@ pub(super) struct Variant {
     pub(super) tag: Option<i32>,
 }
 
+/// The custom types, their constructors and which ones are opaque, by module
+/// and name.
+#[derive(Default)]
+pub(super) struct CustomTypes {
+    types: HashMap<(EcoString, EcoString), CustomType>,
+    variants: HashMap<(EcoString, EcoString), Variant>,
+    opaque: HashSet<(EcoString, EcoString)>,
+}
+
+impl CustomTypes {
+    pub(super) fn get(&self, type_: &Arc<Type>) -> Option<&CustomType> {
+        let (module, name, _) = type_.named_type_information()?;
+        self.types.get(&(module, name))
+    }
+
+    pub(super) fn insert(&mut self, module: EcoString, name: EcoString, type_: CustomType) {
+        let _ = self.types.insert((module, name), type_);
+    }
+
+    pub(super) fn is_opaque(&self, type_: &Arc<Type>) -> bool {
+        type_
+            .named_type_information()
+            .is_some_and(|(module, name, _)| self.opaque.contains(&(module, name)))
+    }
+}
+
 impl<'a> Generator<'a> {
     /// The wasm type of `type_` when it is an external type of wasm values.
     pub(super) fn external_val_type(&self, type_: &Arc<Type>) -> Option<ValType> {
@@ -54,22 +80,14 @@ impl<'a> Generator<'a> {
         if self.javascript_host && is_never_type(type_) {
             return Some(EXTERNREF);
         }
-        let (module, name, _) = type_.named_type_information()?;
-        let CustomType::External { val_type, .. } = self.types.get(&(module, name))? else {
+        let CustomType::External { val_type, .. } = self.types.get(type_)? else {
             return None;
         };
         Some(*val_type)
     }
 
     pub(super) fn is_external_type(&self, type_: &Arc<Type>) -> bool {
-        if let Some((module, name, _)) = type_.named_type_information() {
-            matches!(
-                self.types.get(&(module, name)),
-                Some(CustomType::External { .. })
-            )
-        } else {
-            false
-        }
+        matches!(self.types.get(type_), Some(CustomType::External { .. }))
     }
 
     /// Registers the external types of every module. Only those of the
@@ -114,9 +132,8 @@ impl<'a> Generator<'a> {
                 } else {
                     continue;
                 };
-                let _ = self
-                    .types
-                    .insert((module.name.clone(), custom_type.name.clone()), type_);
+                self.types
+                    .insert(module.name.clone(), custom_type.name.clone(), type_);
             }
         }
         Ok(())
@@ -247,7 +264,8 @@ impl<'a> Generator<'a> {
         for (custom_type, module_name) in types {
             if custom_type.opaque {
                 let _ = self
-                    .opaque_types
+                    .types
+                    .opaque
                     .insert((module_name.into(), custom_type.name.clone()));
             }
             let mut is_union = false;
@@ -289,7 +307,7 @@ impl<'a> Generator<'a> {
             };
 
             for (tag, constructor) in custom_type.constructors.iter().enumerate() {
-                let _ = self.variants.insert(
+                let _ = self.types.variants.insert(
                     (module_name.into(), constructor.name.clone()),
                     Variant {
                         custom_type: type_.clone(),
@@ -299,9 +317,8 @@ impl<'a> Generator<'a> {
                 );
             }
 
-            let _ = self
-                .types
-                .insert((module_name.into(), custom_type.name.clone()), type_);
+            self.types
+                .insert(module_name.into(), custom_type.name.clone(), type_);
         }
     }
 
@@ -420,27 +437,19 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn custom_type(&self, type_: &Arc<Type>) -> Option<(CustomType, Vec<Arc<Type>>)> {
-        if let Some((module, name, args)) = type_.named_type_information()
-            && let Some(custom_type) = self.types.get(&(module, name))
-        {
-            Some((custom_type.clone(), args))
-        } else {
-            None
-        }
+        let custom_type = self.types.get(type_)?.clone();
+        let (_, _, args) = type_.named_type_information()?;
+        Some((custom_type, args))
     }
 
     /// Whether `type_` is a unit type, a custom type with a single constructor
     /// without arguments, like `Nil`. Its only value is `0` (see `Enum`), so a
     /// field of a unit type is not stored, and reading it pushes `0`.
     pub(super) fn is_unit(&self, type_: &Arc<Type>) -> bool {
-        type_
-            .named_type_information()
-            .is_some_and(|(module, name, _)| {
-                matches!(
-                    self.types.get(&(module, name)),
-                    Some(CustomType::Enum { values }) if values.len() == 1
-                )
-            })
+        matches!(
+            self.types.get(type_),
+            Some(CustomType::Enum { values }) if values.len() == 1
+        )
     }
 
     /// The index of the struct field of each value of `types`, the fields of a
@@ -525,7 +534,8 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn variant_expect(&self, module: EcoString, name: EcoString) -> Variant {
-        self.variants
+        self.types
+            .variants
             .get(&(module, name))
             .expect("variant to be registered")
             .clone()

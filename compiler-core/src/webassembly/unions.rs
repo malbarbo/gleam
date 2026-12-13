@@ -134,10 +134,10 @@ impl UnionFieldLayout {
 
 impl<'a> Generator<'a> {
     pub(super) fn union_layout(&self, type_: &Arc<Type>) -> UnionFieldLayout {
-        let (module, name, args) = type_
+        let (_, _, args) = type_
             .named_type_information()
             .expect("named type information");
-        match self.types.get(&(module, name)).expect("union type") {
+        match self.types.get(type_).expect("union type") {
             CustomType::Union { custom_type } => {
                 let units = custom_type
                     .constructors

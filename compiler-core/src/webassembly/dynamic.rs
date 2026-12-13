@@ -777,9 +777,7 @@ impl<'a> Generator<'a> {
         let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
         let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
         let dynamics_index = self.array_type_index(&dynamic);
-        let opaque = type_
-            .named_type_information()
-            .is_some_and(|(module, name, _)| self.opaque_types.contains(&(module, name)));
+        let opaque = self.types.is_opaque(type_);
         let array =
             |element: Arc<Type>| self.runtime_named_type(ARRAY_MODULE, "Array", vec![element]);
         let arguments = vec![

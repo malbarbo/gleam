@@ -382,10 +382,7 @@ struct Generator<'a> {
     /// Links the functions of builtins-wasm into the module.
     linker: link::Linker,
     wasm_types: WasmTypes,
-    types: HashMap<(EcoString, EcoString), CustomType>,
-    variants: HashMap<(EcoString, EcoString), Variant>,
-    /// The module and the name of each opaque custom type, see `dynamic`.
-    opaque_types: HashSet<(EcoString, EcoString)>,
+    types: CustomTypes,
     specializations: Specializations,
     /// The closure singleton of each code function.
     closure_globals: HashMap<FunctionId, GlobalId>,
@@ -499,9 +496,7 @@ impl<'a> Generator<'a> {
             },
             linker,
             wasm_types,
-            types: HashMap::new(),
-            variants: HashMap::new(),
-            opaque_types: HashSet::new(),
+            types: CustomTypes::default(),
             specializations: Specializations::default(),
             closure_globals: HashMap::new(),
             function_closures: HashMap::new(),
