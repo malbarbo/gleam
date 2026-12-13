@@ -274,11 +274,6 @@ mod exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn float_sqrt(x: f64) -> f64 {
-        num::square_root(x)
-    }
-
-    #[unsafe(no_mangle)]
     pub extern "C" fn float_sin(x: f64) -> f64 {
         num::sine(x)
     }
@@ -320,7 +315,6 @@ mod exports {
 
     str_fn!(string_lowercase, text::lowercase);
     str_fn!(string_uppercase, text::uppercase);
-    str_fn!(string_inspect, text::inspect);
 
     // io
 

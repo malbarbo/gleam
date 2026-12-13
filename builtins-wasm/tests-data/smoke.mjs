@@ -67,7 +67,6 @@ assert.equal(call(x.string_length,[S("é🇧🇷")]), 2n);
 assert.equal(x.grapheme_break(0x61n, 0x62n), 1n);
 assert.equal(x.grapheme_break(0x61n, 0x301n), 0n);
 assert.equal(x.grapheme_break(0x1F1E7n, 0x1F1F7n), 2n);
-assert.equal(call(x.string_inspect, [S('a"\n\u001b')], 8, readStr), '"a\\"\\n\\u{001B}"');
 assert.equal(call(x.int_to_string, [1234567890123n], 8, readStr), "1234567890123");
 assert.equal(call(x.float_to_string, [1e21], 8, readStr), "1.0e21");
 assert.equal(call(x.float_to_string, [0.1], 8, readStr), "0.1");

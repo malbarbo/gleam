@@ -132,7 +132,6 @@ formatting would bring `core::fmt` into the module.
 | `grapheme_break` | `fn(Int, Int) -> Int` | whether a grapheme ends between two neighbor code points: 0 never, 1 always, 2 when it depends on the code points before them (flags, emoji sequences, Indic conjuncts); a value that is not a code point counts as U+FFFD |
 | `string_lowercase` | `fn(String) -> String` | `str::to_lowercase` (final sigma) |
 | `string_uppercase` | `fn(String) -> String` | `str::to_uppercase` |
-| `string_inspect` | `fn(String) -> String` | Gleam source repr with quotes and escapes, as `string.inspect` on Erlang/JS (both agree): `\\`, `\"`, `\n`, `\r`, `\t`, `\f`, and the other code points below U+0020 or in U+007F..U+009F as `\u{XXXX}` (4 upper case hex digits) |
 
 **io**
 

@@ -20,32 +20,6 @@ pub fn uppercase(s: &str) -> String {
     s.to_uppercase()
 }
 
-/// The Gleam repr of a string, as `string.inspect` on Erlang and JavaScript.
-pub fn inspect(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{000C}' => out.push_str("\\f"),
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\u{0000}'..='\u{001F}' | '\u{007F}'..='\u{009F}' => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push_str("\\u{00");
-                out.push(HEX[(c as usize >> 4) & 0xF] as char);
-                out.push(HEX[c as usize & 0xF] as char);
-                out.push('}');
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// Whether a grapheme ends between two neighbor code points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphemeBreak {
@@ -102,29 +76,6 @@ mod tests {
         assert_eq!(uppercase("straße"), "STRASSE");
         assert_eq!(uppercase("abc"), "ABC");
         assert_eq!(lowercase("İ"), "i\u{307}");
-    }
-
-    #[test]
-    fn inspecting() {
-        let cases: &[(&str, &str)] = &[
-            ("", r#""""#),
-            ("abc", r#""abc""#),
-            ("a\"b", r#""a\"b""#),
-            ("a\\b", r#""a\\b""#),
-            ("\n\r\t\u{C}", r#""\n\r\t\f""#),
-            ("\u{0}", r#""\u{0000}""#),
-            ("\u{1B}[0m", r#""\u{001B}[0m""#),
-            ("\u{1F}", r#""\u{001F}""#),
-            ("\u{7F}", r#""\u{007F}""#),
-            ("\u{9F}", r#""\u{009F}""#),
-            ("\u{A0}", "\"\u{A0}\""),
-            ("\u{200B}\u{2028}", "\"\u{200B}\u{2028}\""),
-            ("~é🎉", "\"~é🎉\""),
-            ("\u{B}", r#""\u{000B}""#),
-        ];
-        for &(s, expected) in cases {
-            assert_eq!(inspect(s), expected, "{s:?}");
-        }
     }
 
     #[test]

@@ -21,8 +21,6 @@ fn power(a: Float, b: Float) -> Float
 fn length(a: String) -> Int
 @external(webassembly, "builtins", "string_lowercase")
 fn lowercase(a: String) -> String
-@external(webassembly, "builtins", "string_inspect")
-fn string_inspect(a: String) -> String
 "#;
 
 #[test]
@@ -63,7 +61,6 @@ fn rust_strings() {
 pub fn main() {{
     let assert 2 = length("e\u{{0301}}x")
     let assert "οδος" = lowercase("ΟΔΟΣ")
-    let assert "\"a\\nb\"" = string_inspect("a\nb")
 }}
 "#
     ));
