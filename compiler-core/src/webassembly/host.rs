@@ -287,14 +287,12 @@ impl<'a> Generator<'a> {
                 .ref_as_non_null(),
             Conversion::OpaqueToJs(type_) => {
                 let _ = instructions.local_get(value);
-                if let Some(box_) = self.dynamic_box(&type_) {
-                    let _ = instructions.struct_new(box_);
-                }
+                self.dynamic_box(&type_).box_value(&mut instructions);
                 instructions.extern_convert_any()
             }
             Conversion::OpaqueFromJs(type_) => {
                 let _ = instructions.local_get(value).any_convert_extern();
-                self.unbox_instructions(&mut instructions, &type_);
+                self.dynamic_box(&type_).unbox_value(&mut instructions);
                 &mut instructions
             }
             Conversion::DynamicToJs {
@@ -496,18 +494,15 @@ impl<'a> Generator<'a> {
         value: LocalId,
         type_: &Arc<Type>,
     ) {
+        let boxed = self.dynamic_box(type_);
         // A variant without fields may be null.
-        let (nullable, heap_type) = match (self.val_type(type_), self.dynamic_box(type_)) {
-            (_, Some(box_)) => (false, HeapType::Concrete(box_)),
-            (
-                ValType::Ref(RefType {
-                    nullable,
-                    heap_type: heap_type @ HeapType::Concrete(_),
-                }),
-                None,
-            ) => (nullable, heap_type),
-            (_, None) => return,
-        };
+        let RefType {
+            nullable,
+            heap_type,
+        } = boxed.ref_type();
+        if !matches!(heap_type, HeapType::Concrete(_)) {
+            return;
+        }
         let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
         let self_box = self.dynamic_self_box(&dynamic);
         let (d_other, field) = self.dynamic_other(&dynamic);
@@ -533,7 +528,7 @@ impl<'a> Generator<'a> {
                             .ref_test(nullable, heap_type)
                             .if_(InstrSeqType::Simple(None), |then| {
                                 let _ = then.local_get(other);
-                                self.unbox_instructions(then, type_);
+                                boxed.unbox_value(then);
                                 let _ = then.return_();
                             });
                     });
@@ -594,9 +589,9 @@ impl<'a> Generator<'a> {
         dynamic_box: TypeId,
     ) -> Conversion {
         let (other, field) = self.dynamic_other(dynamic);
-        let box_ = self
-            .dynamic_box(js_value)
-            .expect("a boxed JavaScript value");
+        let DynamicBox::Struct(box_) = self.dynamic_box(js_value) else {
+            panic!("a boxed JavaScript value")
+        };
         let string_type = type_::fn_(vec![type_::string()], js_value.clone());
         let string = self.function_conversion(&type_::string(), Direction::ToJs);
         let item_type = type_::fn_(vec![dynamic.clone()], js_value.clone());
@@ -742,7 +737,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_js_fields", &[value], &[fields_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         for closure in closures {
             let _ = instructions.global_get(closure);
         }

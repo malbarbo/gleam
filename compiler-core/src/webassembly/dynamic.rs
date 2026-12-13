@@ -51,8 +51,7 @@ enum Cast {
     },
     /// Boxes the value with a table of functions for its type.
     Other {
-        /// The struct that holds the value, when it is not a reference.
-        boxed: Option<TypeId>,
+        boxed: DynamicBox,
         name: GlobalId,
         equal: GlobalId,
         hash: GlobalId,
@@ -61,6 +60,50 @@ enum Cast {
         view: GlobalId,
         other: FunctionId,
     },
+}
+
+/// How the values of a type are in an `anyref`.
+#[derive(Clone, Copy)]
+pub(super) enum DynamicBox {
+    /// In the field of this struct: the numbers and the values of the host.
+    Struct(TypeId),
+    /// As they are: the values of this type.
+    Reference(RefType),
+}
+
+impl DynamicBox {
+    /// The type of the `anyref` of a value.
+    pub(super) fn ref_type(self) -> RefType {
+        match self {
+            DynamicBox::Struct(id) => RefType {
+                nullable: false,
+                heap_type: HeapType::Concrete(id),
+            },
+            DynamicBox::Reference(ref_type) => ref_type,
+        }
+    }
+
+    /// `[T] -> [anyref]`
+    pub(super) fn box_value(self, instructions: &mut Instructions<'_, '_>) {
+        match self {
+            DynamicBox::Struct(id) => {
+                let _ = instructions.struct_new(id);
+            }
+            DynamicBox::Reference(_) => {}
+        }
+    }
+
+    /// `[anyref] -> [T]`
+    pub(super) fn unbox_value(self, instructions: &mut Instructions<'_, '_>) {
+        let RefType {
+            nullable,
+            heap_type,
+        } = self.ref_type();
+        let _ = instructions.ref_cast(nullable, heap_type);
+        if let DynamicBox::Struct(id) = self {
+            let _ = instructions.struct_get(id, 0);
+        }
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -183,9 +226,7 @@ impl<'a> Generator<'a> {
                 other,
             } => {
                 let _ = instructions.local_get(value);
-                if let Some(box_) = boxed {
-                    let _ = instructions.struct_new(box_);
-                }
+                boxed.box_value(&mut instructions);
                 instructions
                     .global_as_non_null(name)
                     .global_get(equal)
@@ -390,42 +431,21 @@ impl<'a> Generator<'a> {
         self.closure_of(cast, &type_::fn_(vec![type_.clone()], dynamic.clone()))
     }
 
-    /// The struct that boxes the values of `type_` in an `anyref`, when they
-    /// are not references to wasm values: numbers and values of the host.
-    pub(super) fn dynamic_box(&mut self, type_: &Arc<Type>) -> Option<TypeId> {
+    pub(super) fn dynamic_box(&mut self, type_: &Arc<Type>) -> DynamicBox {
         match self.val_type(type_) {
-            val_type @ ValType::Ref(_) if val_type != EXTERNREF => None,
+            ValType::Ref(ref_type) if ValType::Ref(ref_type) != EXTERNREF => {
+                DynamicBox::Reference(ref_type)
+            }
             val_type @ (ValType::Ref(_)
             | ValType::I32
             | ValType::I64
             | ValType::F32
             | ValType::F64
-            | ValType::V128) => Some(self.struct_type_index(
+            | ValType::V128) => DynamicBox::Struct(self.struct_type_index(
                 format!("Box({val_type})").into(),
                 vec![("value".into(), val_type)],
             )),
         }
-    }
-
-    /// `[anyref] -> [T]`, the inverse of the boxing of `dynamic_cast_other`.
-    pub(super) fn unbox_instructions(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        type_: &Arc<Type>,
-    ) {
-        let _ = match (self.val_type(type_), self.dynamic_box(type_)) {
-            (_, Some(box_)) => instructions
-                .ref_cast(false, HeapType::Concrete(box_))
-                .struct_get(box_, 0),
-            (
-                ValType::Ref(RefType {
-                    nullable,
-                    heap_type,
-                }),
-                None,
-            ) => instructions.ref_cast(nullable, heap_type),
-            (val_type, None) => panic!("{val_type:?} to be a reference"),
-        };
     }
 
     /// `(anyref, anyref) -> i32`: the equality of two boxed values of type `T`.
@@ -437,9 +457,9 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_equal", &[a, b], &[BOOL_VALTYPE]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(a);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         let _ = instructions.local_get(b);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         let _ = instructions.eq(eq).end();
         function.finish(self)
     }
@@ -453,7 +473,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_hash", &[value], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         self.hash_instructions(&mut instructions, hash);
         let _ = instructions.i32_to_int().end();
         function.finish(self)
@@ -468,7 +488,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_inspect", &[value], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         let _ = instructions.call(inspect).end();
         function.finish(self)
     }
@@ -486,7 +506,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_view", &[boxed], &[reflection_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(boxed);
-        self.unbox_instructions(&mut instructions, type_);
+        self.dynamic_box(type_).unbox_value(&mut instructions);
         let _ = instructions.local_set(value);
         let custom_type = self.custom_type(type_).filter(|(custom_type, _)| {
             matches!(
