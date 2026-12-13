@@ -769,9 +769,7 @@ impl<'a> Generator<'a> {
         self.globals.borrow_mut().push(Id::global(key, global));
         Some(global)
     }
-}
 
-impl<'a> Generator<'a> {
     /// The import of the function `name` of the host module `module`, with
     /// params `params` and results `results`.
     pub(super) fn host_import(
@@ -790,9 +788,7 @@ impl<'a> Generator<'a> {
         let _ = self.add_function_to_globals(import_name, import);
         import
     }
-}
 
-impl<'a> Generator<'a> {
     /// Converts a function to a JavaScript function that calls its
     /// trampoline (see `function_js_trampoline`), and a JavaScript function
     /// back to a closure that calls it, converting the arguments and the
