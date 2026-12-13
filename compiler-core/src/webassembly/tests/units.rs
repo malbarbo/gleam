@@ -161,6 +161,7 @@ fn fail() -> Nil {
     panic
 }
 "#,
+        "panic at src/my/mod.gleam:7\n  `panic` expression evaluated.",
     );
 }
 

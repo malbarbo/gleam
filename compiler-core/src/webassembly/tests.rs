@@ -717,24 +717,12 @@ pub fn run_ok_i64(src: &str) {
     );
 }
 
-/// Compile and run WASM, assert it fails.
+/// Compile and run WASM, assert that it fails with a failure of Gleam, and not
+/// with a trap, and that its stderr contains `expected`.
 #[track_caller]
-pub fn run_fail(src: &str) {
+pub fn run_fail(src: &str, expected: &str) {
     let result = run_wasm(src, vec![]);
-    assert!(
-        !result.status.success(),
-        "Expected WASM to fail but it succeeded"
-    );
-}
-
-/// Compile and run WASM, assert it fails and stderr contains expected string.
-#[track_caller]
-pub fn run_fail_stderr(src: &str, expected: &str) {
-    let result = run_wasm(src, vec![]);
-    assert!(
-        !result.status.success(),
-        "Expected WASM to fail but it succeeded"
-    );
+    assert_eq!(result.status.code(), Some(1), "{}", result.stderr);
     assert!(
         result.stderr.contains(expected),
         "Expected stderr to contain {:?}, got:\n{}",

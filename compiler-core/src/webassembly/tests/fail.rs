@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use super::{run_fail, run_fail_stderr, run_wasm};
+use super::{run_fail, run_wasm};
 
 #[test]
 fn assert_failure() {
@@ -12,6 +12,7 @@ pub fn main() {
   0
 }
 "#,
+        "assert at src/my/mod.gleam:3\n  Assertion failed.",
     );
 }
 
@@ -23,12 +24,13 @@ pub fn main() {
   let assert 1 = 1 + 1
 }
 "#,
+        "let_assert at src/my/mod.gleam:3\n  Pattern match failed, no pattern matched the value.",
     );
 }
 
 #[test]
 fn panic_with_message() {
-    run_fail_stderr(
+    run_fail(
         r#"
 pub fn main() {
   case 0 == 0 + 1 {
@@ -43,7 +45,7 @@ pub fn main() {
 
 #[test]
 fn todo_with_message() {
-    run_fail_stderr(
+    run_fail(
         r#"
 pub fn main() {
   todo as "missing"
@@ -86,7 +88,7 @@ pub fn fail() {
 /// variable, a `case` or an `echo`.
 #[test]
 fn let_assert_with_message_that_needs_locals() {
-    run_fail_stderr(
+    run_fail(
         r#"
 pub fn main() {
   let n = 2
