@@ -439,9 +439,9 @@ impl<'a> Generator<'a> {
     }
 
     /// Binds the variable defined at `location` to the identity of `value`.
-    /// A variable can be bound more than once, as the body of a clause with
-    /// alternative patterns is generated for each, so a boxed value removes
-    /// the identity of a previous binding.
+    /// A variable can be bound more than once, as `identity` binds the
+    /// variables of a block before its code is generated, so a boxed value
+    /// removes the identity of a previous binding.
     pub(super) fn bind(&mut self, location: SrcSpan, value: &TypedExpr) {
         let known = self.identity(value);
         let known_arguments = &mut self.context.known_arguments;

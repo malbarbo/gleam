@@ -34,14 +34,13 @@ impl<'a> Generator<'a> {
         subjects_locals
     }
 
-    /// Generates the clauses of a case expression in the `case` block. Each
-    /// clause alternative is wrapped in a block that `_pattern` branches out
-    /// of on failure.
+    /// Generates the clauses of a case expression in the `case` block. The
+    /// patterns and the guard of a clause branch out of its block on failure.
     ///
     /// ```wat
     /// block case (result T):
     ///   block alt:
-    ///     pattern(fail_target=alt_id)
+    ///     patterns(fail_target=alt_id)
     ///     guard check            ;; br_if 0 on failure
     ///     <body>
     ///     br 1                   ;; exit case with result
@@ -61,37 +60,124 @@ impl<'a> Generator<'a> {
     ) {
         let case_id = case_b.id();
         for clause in clauses {
-            for patterns in iter::once(&clause.pattern).chain(&clause.alternative_patterns) {
-                // Each alternative starts from the scope of the case, so it
-                // does not see the variables bound by the ones that failed.
-                let mut scope = scope.clone();
-                // block alt — _pattern branches here on failure
-                let _ = case_b.block_(InstrSeqType::Simple(None), |alt_b| {
-                    let alt_id = alt_b.id();
-                    for (pattern, subject_local) in patterns
-                        .iter()
-                        .zip(subjects_locals)
-                        .filter(|(pattern, _)| !pattern.is_discard())
-                    {
-                        let _ = alt_b.local_get(*subject_local);
-                        scope = self._pattern(locals, scope.clone(), alt_b, pattern, alt_id);
-                    }
-                    // All patterns matched — check guard if present
-                    if let Some(guard) = &clause.guard {
-                        let _ = alt_b
-                            .clause_guard(self, locals, &scope, guard)
-                            .bool_not()
-                            .br_if(alt_id);
-                    }
-                    let _ = alt_b
-                        .tail_expression(self, locals, scope.clone(), &clause.then, tail)
-                        // exit block case
-                        .br(case_id);
-                });
-            }
+            let _ = case_b.block_(InstrSeqType::Simple(None), |clause_b| {
+                let scope = if clause.alternative_patterns.is_empty() {
+                    let patterns = &clause.pattern;
+                    let guard = clause.guard.as_ref();
+                    self.clause_patterns(locals, &scope, clause_b, subjects_locals, patterns, guard)
+                } else {
+                    self.clause_alternatives(locals, &scope, clause_b, subjects_locals, clause)
+                };
+                let _ = clause_b
+                    .tail_expression(self, locals, scope, &clause.then, tail)
+                    // exit block case
+                    .br(case_id);
+            });
         }
         // end block case
         let _ = case_b.unreachable();
+    }
+
+    /// Matches the subjects with `patterns` and checks `guard`, and branches
+    /// out of the block `block_b` on failure. Returns `scope` with the
+    /// variables of the patterns.
+    fn clause_patterns(
+        &mut self,
+        locals: &Locals,
+        scope: &Scope,
+        block_b: &mut Instructions<'_, '_>,
+        subjects_locals: &[LocalId],
+        patterns: &[TypedPattern],
+        guard: Option<&TypedClauseGuard>,
+    ) -> Scope {
+        let mut scope = scope.clone();
+        let block_id = block_b.id();
+        for (pattern, subject_local) in patterns
+            .iter()
+            .zip(subjects_locals)
+            .filter(|(pattern, _)| !pattern.is_discard())
+        {
+            let _ = block_b.local_get(*subject_local);
+            scope = self._pattern(locals, scope, block_b, pattern, block_id);
+        }
+        // All patterns matched — check guard if present
+        if let Some(guard) = guard {
+            let _ = block_b
+                .clause_guard(self, locals, &scope, guard)
+                .bool_not()
+                .br_if(block_id);
+        }
+        scope
+    }
+
+    /// Tries the alternative patterns of `clause` in order, and branches out
+    /// of its block `clause_b` when none matches. Returns `scope` with the
+    /// variables of the clause, so its body is generated only once: each
+    /// alternative leaves the values of its variables on the stack.
+    ///
+    /// ```wat
+    /// block matched (result T1 T2 ...):
+    ///   block alt:
+    ///     patterns(fail_target=alt_id)
+    ///     guard check            ;; br_if 0 on failure
+    ///     local.get of each variable
+    ///     br 1                   ;; exit matched with the values
+    ///   end alt
+    ///   ... next alternative ...
+    ///   br 1                     ;; exit the block of the clause
+    /// end matched
+    /// local.set of each variable
+    /// ```
+    fn clause_alternatives(
+        &mut self,
+        locals: &Locals,
+        scope: &Scope,
+        clause_b: &mut Instructions<'_, '_>,
+        subjects_locals: &[LocalId],
+        clause: &TypedClause,
+    ) -> Scope {
+        let clause_id = clause_b.id();
+        // Every alternative binds the same names, with the same types.
+        let variables = clause
+            .pattern
+            .iter()
+            .flat_map(|pattern| pattern.bound_variables())
+            .map(|variable| (variable.name(), variable.type_))
+            .collect_vec();
+        let val_types = self.val_types(variables.iter().map(|(_, type_)| type_.clone()));
+        let results = InstrSeqType::new(&mut self.wasm_module.types, &[], &val_types);
+        let _ = clause_b.block_(results, |matched_b| {
+            let matched_id = matched_b.id();
+            for patterns in iter::once(&clause.pattern).chain(&clause.alternative_patterns) {
+                let _ = matched_b.block_(InstrSeqType::Simple(None), |alt_b| {
+                    let guard = clause.guard.as_ref();
+                    let scope = self.clause_patterns(
+                        locals,
+                        scope,
+                        alt_b,
+                        subjects_locals,
+                        patterns,
+                        guard,
+                    );
+                    for (name, _) in &variables {
+                        let local = scope.find_local(name).unwrap_or_else(|| {
+                            panic!("variable {name} is not bound by every alternative")
+                        });
+                        let _ = alt_b.local_get(local);
+                    }
+                    let _ = alt_b.br(matched_id);
+                });
+            }
+            let _ = matched_b.br(clause_id);
+        });
+        let mut scope = scope.clone();
+        for ((name, _), val_type) in variables.into_iter().zip(val_types).rev() {
+            let local = self.wasm_local(val_type);
+            self.wasm_module.locals.get_mut(local).name = Some(name.to_string());
+            let _ = clause_b.local_set(local);
+            scope = scope.insert_local(name, local);
+        }
+        scope
     }
 
     pub(super) fn _clause_guard(

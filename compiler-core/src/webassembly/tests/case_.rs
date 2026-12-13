@@ -326,6 +326,132 @@ pub fn main() {
     );
 }
 
+/// The body of a clause is generated once, also with nested alternatives,
+/// so its size and the locals of the function do not grow with them.
+#[test]
+fn body_of_alternative_patterns_is_generated_once() {
+    let src = r#"
+fn f(x: Int, y: Int) -> Int {
+    case x {
+        1 | 2 | 3 ->
+            case y {
+                4 | 5 -> 98765
+                _ -> 0
+            }
+        _ -> 0
+    }
+}
+
+pub fn main() {
+    assert f(3, 5) == 98765
+    assert f(3, 6) == 0
+    assert f(4, 5) == 0
+}
+"#;
+    run_ok(src);
+    let mut bodies = 0;
+    super::for_each_operator(&super::compile_wasm(src, vec![]), |name, operator| {
+        if name == "f" && matches!(operator, wasmparser::Operator::I32Const { value: 98765 }) {
+            bodies += 1;
+        }
+    });
+    assert_eq!(bodies, 1);
+}
+
+/// The body sees the variables of the alternative that matched, whatever
+/// their order in it, and the guard is checked for each alternative.
+#[test]
+fn variables_of_alternative_patterns() {
+    run_ok(
+        r#"
+type Shape {
+    Circle(name: String, radius: Int)
+    Square(side: Int, name: String)
+    Named(name: String, tags: List(String), nothing: Nil, next: fn(Int) -> Int)
+    Empty
+}
+
+fn swapped(pair: #(Int, String, Shape)) {
+    case pair {
+        #(1, name, Square(side, _)) | #(side, _, Circle(name, _)) -> #(name, side)
+        _ -> #("", 0)
+    }
+}
+
+fn guarded(x: Int, y: Int) -> Int {
+    case x, y {
+        n, _ | _, n if n > 10 -> n
+        _, _ -> 0
+    }
+}
+
+fn captured(shape: Shape, other: Shape) -> Int {
+    case shape, other {
+        Named(next:, nothing:, tags: [tag, ..tags], ..), Empty
+        | Empty, Named(_, [_, tag, ..tags], nothing, next) -> {
+            let add = fn(x) { next(x) + case tags { [] -> 0  _ -> 100 } }
+            let twice = fn(f: fn(Int) -> Int) { f(f(1)) }
+            assert nothing == Nil
+            assert tag == "a"
+            twice(add) + add(0)
+        }
+        _, _ -> -1
+    }
+}
+
+fn updated(shape: Shape) -> Shape {
+    case shape {
+        Circle(radius: 1, ..) as circle | Circle(name: "b", ..) as circle ->
+            Circle(..circle, radius: circle.radius + 1)
+        _ -> shape
+    }
+}
+
+fn loop(n: Int, acc: Int) -> Int {
+    case n {
+        0 -> acc
+        1 as m | 2 as m | m -> loop(m - 1, acc + 1)
+    }
+}
+
+fn text(s: String) -> String {
+    case s {
+        "ab" as start <> rest | "b" as start <> rest -> rest <> start
+        _ -> s
+    }
+}
+
+fn bits(b: BitArray) -> Int {
+    case b {
+        <<1, x:16, _:bytes>> | <<2, _, x:8, _:bits>> -> x
+        _ -> -1
+    }
+}
+
+pub fn main() {
+    assert swapped(#(1, "a", Square(2, "b"))) == #("a", 2)
+    assert swapped(#(3, "a", Circle("b", 4))) == #("b", 3)
+    assert guarded(11, 12) == 11
+    assert guarded(1, 12) == 12
+    assert guarded(1, 2) == 0
+    let next = fn(x) { x + 1 }
+    assert captured(Named("", ["a"], Nil, next), Empty) == 4
+    assert captured(Empty, Named("", ["b", "a", "c"], Nil, next)) == 304
+    assert captured(Empty, Empty) == -1
+    assert updated(Circle("a", 1)) == Circle("a", 2)
+    assert updated(Circle("b", 7)) == Circle("b", 8)
+    assert updated(Circle("c", 7)) == Circle("c", 7)
+    assert loop(1_000_000, 0) == 1_000_000
+    assert text("abc") == "cab"
+    assert text("bc") == "cb"
+    assert bits(<<1, 1, 2, 3>>) == 258
+    assert bits(<<2, 8, 9, 1>>) == 9
+    assert bits(<<3>>) == -1
+}
+"#,
+    );
+}
+
 #[test]
 fn multi_field_struct_ref_pattern() {
     run_ok(
