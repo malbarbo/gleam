@@ -289,7 +289,7 @@ pub(super) fn collect_local_functions(
     let values: HashSet<SrcSpan> = variables
         .references
         .iter()
-        .filter(|reference| !reference.called)
+        .filter(|reference| reference.is_value)
         .map(|reference| reference.definition)
         .collect();
     variables

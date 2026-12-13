@@ -63,9 +63,9 @@ pub(super) struct Reference {
     pub location: SrcSpan,
     /// Where the variable is bound.
     pub definition: SrcSpan,
-    /// Whether the reference is the function of a call, see
+    /// Whether the reference is not the function of a call, see
     /// `local_variable_definition`.
-    pub called: bool,
+    pub is_value: bool,
 }
 
 /// A function bound to a variable by `let`.
@@ -119,7 +119,7 @@ impl<'a> Variables<'a> {
                 .get(&key)
                 .and_then(|&index| captures.get_mut(index))
             {
-                capture.is_value |= !reference.called;
+                capture.is_value |= reference.is_value;
                 continue;
             }
             let (definition, name) = key;
@@ -131,7 +131,7 @@ impl<'a> Variables<'a> {
                 name,
                 type_: reference.type_.clone(),
                 definition,
-                is_value: !reference.called,
+                is_value: reference.is_value,
             });
         }
         debug_assert!(
@@ -165,14 +165,14 @@ impl<'a> Variables<'a> {
         type_: &Arc<Type>,
         location: SrcSpan,
         definition: SrcSpan,
-        called: bool,
+        is_value: bool,
     ) {
         self.references.push(Reference {
             name: name.clone(),
             type_: type_.clone(),
             location,
             definition,
-            called,
+            is_value,
         });
     }
 }
@@ -267,7 +267,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
         if let (Some(definition), TypedExpr::Var { name, .. }) =
             (local_variable_definition(fun), fun)
         {
-            self.reference(name, &fun.type_(), fun.location(), definition, true);
+            self.reference(name, &fun.type_(), fun.location(), definition, false);
             for argument in arguments {
                 self.visit_typed_call_arg(argument);
             }
@@ -287,7 +287,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
             ..
         } = &constructor.variant
         {
-            self.reference(name, &constructor.type_, *location, *definition, false);
+            self.reference(name, &constructor.type_, *location, *definition, true);
         }
     }
 
@@ -299,7 +299,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
         definition_location: &'ast SrcSpan,
         _origin: &'ast VariableOrigin,
     ) {
-        self.reference(name, type_, *location, *definition_location, false);
+        self.reference(name, type_, *location, *definition_location, true);
     }
 
     fn visit_typed_bit_array_size_variable(
@@ -315,7 +315,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
                 ..
             } = &constructor.variant
         {
-            self.reference(name, type_, *location, *definition, false);
+            self.reference(name, type_, *location, *definition, true);
         }
     }
 
