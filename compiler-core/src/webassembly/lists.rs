@@ -77,12 +77,11 @@ impl Generator<'_> {
         tail: Option<&V>,
         mut push: impl FnMut(&mut Self, &mut Instructions<'_, '_>, &V),
     ) {
-        let (custom_type, _) = self.definition_expect(list_type);
-        let supertype_index = self.mono_union_supertype_index(list_type, &custom_type);
+        let list = self.type_index(list_type);
         match tail {
             Some(tail) => push(self, instructions, tail),
             None => {
-                let _ = instructions.ref_null(HeapType::Concrete(supertype_index));
+                let _ = instructions.ref_null(HeapType::Concrete(list));
             }
         }
         if elements.is_empty() {
