@@ -15,6 +15,7 @@ mod global;
 mod glue;
 mod hash;
 mod host;
+mod inspect;
 mod instructions;
 mod js_string;
 mod lines;
