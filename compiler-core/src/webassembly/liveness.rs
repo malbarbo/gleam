@@ -20,16 +20,13 @@
 //! nothing. A local that is set and not read later has no last use, so its value
 //! is dropped and not stored.
 
-// The matches on instructions only care about a few of them.
-#![allow(clippy::wildcard_enum_match_arm)]
-
 use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools;
 
 use walrus::ir::{
-    BrIf, BrOnCast, BrOnCastFail, BrOnNonNull, BrOnNull, Drop, Instr, InstrLocId, InstrSeqId,
-    Local, LocalSet, LocalTee, RefAsNonNull, RefNull,
+    BrIf, BrOnCast, BrOnCastFail, BrOnNonNull, BrOnNull, Call, Drop, Instr, InstrLocId, InstrSeqId,
+    Local, LocalSet, LocalTee, RefAsNonNull, RefNull, ReturnCall, Visitor, dfs_in_order,
 };
 use walrus::{
     AbstractHeapType, CompositeType, FunctionId, HeapType, LocalFunction, LocalId, ModuleLocals,
@@ -38,29 +35,34 @@ use walrus::{
 
 pub(super) fn clear_dead_locals(module: &mut walrus::Module) {
     let mut widened = HashSet::new();
-    // A call to a function that calls nothing and has no loops is short, so
-    // it is not a reason to clear a local.
-    let mut leaves: HashSet<FunctionId> = module
+    let facts: HashMap<FunctionId, Facts> = module
         .funcs
         .iter_local()
-        .filter(|(_, f)| is_leaf(f, f.entry_block()))
-        .map(|(id, _)| id)
+        .map(|(id, function)| (id, Facts::of(function)))
+        .collect();
+    // A call to a function that calls nothing and has no loops is short, so
+    // it is not a reason to clear a local.
+    let mut leaves: HashSet<FunctionId> = facts
+        .iter()
+        .filter(|(_, facts)| facts.is_leaf())
+        .map(|(id, _)| *id)
         .collect();
     // A call to a function that does not allocate cannot start a collection,
     // so it is not a reason to clear a local either.
-    leaves.extend(not_allocating(module));
+    leaves.extend(not_allocating(&facts));
     let locals = &module.locals;
     let types = &module.types;
-    for (_, function) in module.funcs.iter_local_mut() {
+    for (id, function) in module.funcs.iter_local_mut() {
+        let facts = facts.get(&id).expect("the facts of a local function");
         // Gleam functions have no loops, so a single backward walk is enough.
-        if has_loop(function, function.entry_block()) {
+        if facts.loops {
             continue;
         }
         let mut analysis = Analysis {
             locals,
             types,
             args: function.args.iter().copied().collect(),
-            pinned: pinned(function, locals, types),
+            pinned: pinned(function, &facts.sets, locals, types),
             leaves: &leaves,
             labels: HashMap::new(),
             widened: HashSet::new(),
@@ -91,6 +93,10 @@ pub(super) fn clear_dead_locals(module: &mut walrus::Module) {
     }
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only a few of the instructions matter here"
+)]
 fn assert_non_null(function: &mut LocalFunction, seq: InstrSeqId, widened: &HashSet<LocalId>) {
     let instrs = std::mem::take(&mut function.block_mut(seq).instrs);
     let mut result = Vec::with_capacity(instrs.len());
@@ -141,6 +147,10 @@ fn accepts_null(instrs: &[(Instr, InstrLocId)]) -> bool {
 
 /// Whether a value of the heap type is always small. Clearing a local with
 /// such a value frees only the value itself, as it references nothing.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only a few of the instructions matter here"
+)]
 fn is_small(types: &ModuleTypes, heap_type: HeapType) -> bool {
     let (id, subtypes) = match heap_type {
         HeapType::Abstract(
@@ -172,13 +182,16 @@ fn is_small(types: &ModuleTypes, heap_type: HeapType) -> bool {
 /// The params that are not cleared and the locals set at the start of the
 /// function with values they reference (like the environment and the
 /// captures of a closure). Clearing them frees nothing.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only a few of the instructions matter here"
+)]
 fn pinned(
     function: &LocalFunction,
+    sets: &HashMap<LocalId, usize>,
     locals: &ModuleLocals,
     types: &ModuleTypes,
 ) -> HashSet<LocalId> {
-    let mut sets = HashMap::new();
-    count_sets(function, function.entry_block(), &mut sets);
     let mut pinned: HashSet<LocalId> = function
         .args
         .iter()
@@ -216,70 +229,47 @@ fn pinned(
     pinned
 }
 
-/// Counts the `local.set` and `local.tee` of each local.
-fn count_sets(function: &LocalFunction, seq: InstrSeqId, sets: &mut HashMap<LocalId, usize>) {
-    for (instr, _) in &function.block(seq).instrs {
+/// What the instructions of a function do, in all of its sequences.
+#[derive(Default)]
+struct Facts {
+    /// The known functions it calls.
+    callees: Vec<FunctionId>,
+    /// Whether it calls a function that is not known.
+    unknown_call: bool,
+    allocates: bool,
+    /// Whether it has a loop, or a `try`, that the analysis does not walk.
+    loops: bool,
+    /// The number of `local.set` and `local.tee` of each local.
+    sets: HashMap<LocalId, usize>,
+}
+
+impl Facts {
+    fn of(function: &LocalFunction) -> Self {
+        let mut facts = Facts::default();
+        dfs_in_order(&mut facts, function, function.entry_block());
+        facts
+    }
+
+    fn is_leaf(&self) -> bool {
+        !self.loops && !self.unknown_call && self.callees.is_empty()
+    }
+}
+
+impl<'instr> Visitor<'instr> for Facts {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a few of the instructions matter here"
+    )]
+    fn visit_instr(&mut self, instr: &'instr Instr, _: &'instr InstrLocId) {
         match instr {
-            Instr::LocalSet(LocalSet { local }) | Instr::LocalTee(LocalTee { local }) => {
-                *sets.entry(*local).or_default() += 1
-            }
-            Instr::Block(b) => count_sets(function, b.seq, sets),
-            Instr::IfElse(i) => {
-                count_sets(function, i.consequent, sets);
-                count_sets(function, i.alternative, sets);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The functions that do not allocate, and call only functions that do not
-/// allocate.
-fn not_allocating(module: &walrus::Module) -> HashSet<FunctionId> {
-    let mut callees = HashMap::new();
-    for (id, function) in module.funcs.iter_local() {
-        let mut calls = vec![];
-        if !allocates(function, function.entry_block(), &mut calls) {
-            let _ = callees.insert(id, calls);
-        }
-    }
-    // Removes the functions that call one that allocates until none is left.
-    loop {
-        let allocating = callees
-            .iter()
-            .filter(|(_, calls)| calls.iter().any(|call| !callees.contains_key(call)))
-            .map(|(id, _)| *id)
-            .collect_vec();
-        if allocating.is_empty() {
-            return callees.into_keys().collect();
-        }
-        for id in allocating {
-            let _ = callees.remove(&id);
-        }
-    }
-}
-
-/// Whether the sequence allocates or calls an unknown function. The known
-/// functions it calls are pushed to `calls`.
-fn allocates(function: &LocalFunction, seq: InstrSeqId, calls: &mut Vec<FunctionId>) -> bool {
-    function
-        .block(seq)
-        .instrs
-        .iter()
-        .any(|(instr, _)| match instr {
-            Instr::Call(call) => {
-                calls.push(call.func);
-                false
-            }
-            Instr::ReturnCall(call) => {
-                calls.push(call.func);
-                false
+            Instr::Call(Call { func }) | Instr::ReturnCall(ReturnCall { func }) => {
+                self.callees.push(*func)
             }
             Instr::CallRef(_)
             | Instr::CallIndirect(_)
             | Instr::ReturnCallRef(_)
-            | Instr::ReturnCallIndirect(_)
-            | Instr::StructNew(_)
+            | Instr::ReturnCallIndirect(_) => self.unknown_call = true,
+            Instr::StructNew(_)
             | Instr::StructNewDefault(_)
             | Instr::ArrayNew(_)
             | Instr::ArrayNewDefault(_)
@@ -289,53 +279,43 @@ fn allocates(function: &LocalFunction, seq: InstrSeqId, calls: &mut Vec<Function
             | Instr::AnyConvertExtern(_)
             | Instr::ExternConvertAny(_)
             | Instr::MemoryGrow(_)
-            | Instr::TableGrow(_)
-            | Instr::Try(_)
-            | Instr::TryTable(_) => true,
-            Instr::Loop(l) => allocates(function, l.seq, calls),
-            Instr::Block(b) => allocates(function, b.seq, calls),
-            Instr::IfElse(i) => {
-                allocates(function, i.consequent, calls)
-                    || allocates(function, i.alternative, calls)
+            | Instr::TableGrow(_) => self.allocates = true,
+            Instr::Loop(_) => self.loops = true,
+            // An exception can allocate.
+            Instr::Try(_) | Instr::TryTable(_) => {
+                self.loops = true;
+                self.allocates = true;
             }
-            _ => false,
-        })
+            Instr::LocalSet(LocalSet { local }) | Instr::LocalTee(LocalTee { local }) => {
+                *self.sets.entry(*local).or_default() += 1
+            }
+            _ => {}
+        }
+    }
 }
 
-fn is_leaf(function: &LocalFunction, seq: InstrSeqId) -> bool {
-    function
-        .block(seq)
-        .instrs
+/// The functions that do not allocate, and call only functions that do not
+/// allocate.
+fn not_allocating(facts: &HashMap<FunctionId, Facts>) -> HashSet<FunctionId> {
+    let mut found: HashSet<FunctionId> = facts
         .iter()
-        .all(|(instr, _)| match instr {
-            Instr::Loop(_)
-            | Instr::Try(_)
-            | Instr::TryTable(_)
-            | Instr::Call(_)
-            | Instr::CallRef(_)
-            | Instr::CallIndirect(_)
-            | Instr::ReturnCall(_)
-            | Instr::ReturnCallRef(_)
-            | Instr::ReturnCallIndirect(_) => false,
-            Instr::Block(b) => is_leaf(function, b.seq),
-            Instr::IfElse(i) => is_leaf(function, i.consequent) && is_leaf(function, i.alternative),
-            _ => true,
-        })
-}
-
-fn has_loop(function: &LocalFunction, seq: InstrSeqId) -> bool {
-    function
-        .block(seq)
-        .instrs
-        .iter()
-        .any(|(instr, _)| match instr {
-            Instr::Loop(_) | Instr::Try(_) | Instr::TryTable(_) => true,
-            Instr::Block(b) => has_loop(function, b.seq),
-            Instr::IfElse(i) => {
-                has_loop(function, i.consequent) || has_loop(function, i.alternative)
-            }
-            _ => false,
-        })
+        .filter(|(_, facts)| !facts.allocates && !facts.unknown_call)
+        .map(|(id, _)| *id)
+        .collect();
+    // Removes the functions that call one that allocates until none is left.
+    loop {
+        let allocating = found
+            .iter()
+            .filter(|id| facts[id].callees.iter().any(|call| !found.contains(call)))
+            .copied()
+            .collect_vec();
+        if allocating.is_empty() {
+            return found;
+        }
+        for id in allocating {
+            let _ = found.remove(&id);
+        }
+    }
 }
 
 /// What is known about the execution after a point.
@@ -379,6 +359,10 @@ struct Analysis<'a> {
 
 impl Analysis<'_> {
     /// The nullable reference type of a local that can be cleared.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a few of the instructions matter here"
+    )]
     fn clearable(&mut self, local: LocalId) -> Option<RefType> {
         match self.locals.get(local).ty() {
             // The type of a parameter is in the signature, so only a nullable
@@ -426,6 +410,10 @@ impl Analysis<'_> {
 
     /// Walks the sequence `id` backwards from the `after` state and returns
     /// the state at its start.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a few of the instructions matter here"
+    )]
     fn seq(&mut self, function: &mut LocalFunction, id: InstrSeqId, after: State) -> State {
         let _ = self.labels.insert(id, after.clone());
         let instrs = std::mem::take(&mut function.block_mut(id).instrs);
