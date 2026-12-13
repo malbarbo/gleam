@@ -250,66 +250,54 @@ pub fn compile_in(
         PRELUDE_MODULE_NAME.into(),
         crate::type_::build_prelude(&ids),
     );
-    let mut direct_dependencies = HashMap::from_iter(vec![]);
-    let mut dep_modules = HashMap::new();
-
-    deps.iter().for_each(|(dep_package, dep_name, dep_src)| {
-        let dep_config = PackageConfig {
-            name: (*dep_package).into(),
-            ..Default::default()
-        };
+    let direct_dependencies = deps
+        .iter()
+        .map(|(package, _, _)| ((*package).into(), ()))
+        .collect();
+    let mut infer = |package: &str, name: &str, src: &str, target_support| {
         let parsed = crate::parse::parse_module(
             Utf8PathBuf::from("test/path"),
-            dep_src,
+            src,
             &WarningEmitter::null(),
         )
-        .expect("dep syntax error");
+        .expect("syntax error");
         let mut ast = parsed.module;
-        ast.name = (*dep_name).into();
-        let line_numbers = LineNumbers::new(dep_src);
-
-        let dep = crate::analyse::ModuleAnalyzerConstructor::<()> {
+        ast.name = name.into();
+        let config = PackageConfig {
+            name: package.into(),
+            ..Default::default()
+        };
+        let module = crate::analyse::ModuleAnalyzerConstructor::<()> {
             target: Target::WebAssembly,
             ids: &ids,
             origin: Origin::Src,
             importable_modules: &modules,
             warnings: &TypeWarningEmitter::null(),
-            direct_dependencies: &HashMap::new(),
+            direct_dependencies: &direct_dependencies,
             dev_dependencies: &std::collections::HashSet::new(),
-            target_support: TargetSupport::Enforced,
-            package_config: &dep_config,
+            target_support,
+            package_config: &config,
         }
-        .infer_module(ast, line_numbers, "".into())
+        .infer_module(ast, LineNumbers::new(src), "src/module.gleam".into())
         .expect("should successfully infer");
-        let _ = modules.insert((*dep_name).into(), dep.type_info.clone());
-        let _ = direct_dependencies.insert((*dep_package).into(), ());
-        let _ = dep_modules.insert(EcoString::from(*dep_name), dep);
-    });
-
-    let parsed =
-        crate::parse::parse_module(Utf8PathBuf::from("test/path"), src, &WarningEmitter::null())
-            .expect("syntax error");
-    let mut ast = parsed.module;
-    ast.name = "my/mod".into();
-    let line_numbers = LineNumbers::new(src);
-    let config = PackageConfig {
-        name: package.into(),
-        ..Default::default()
+        let _ = modules.insert(name.into(), module.type_info.clone());
+        module
     };
 
-    let module = crate::analyse::ModuleAnalyzerConstructor::<()> {
-        target: Target::WebAssembly,
-        ids: &ids,
-        origin: Origin::Src,
-        importable_modules: &modules,
-        warnings: &TypeWarningEmitter::null(),
-        direct_dependencies: &direct_dependencies,
-        dev_dependencies: &std::collections::HashSet::new(),
-        target_support: TargetSupport::NotEnforced,
-        package_config: &config,
+    // The module of a hook may import the module of the program.
+    let (after, before): (Vec<_>, Vec<_>) = deps
+        .into_iter()
+        .partition(|(_, _, src)| src.contains("import my/mod\n"));
+    let mut dep_modules = HashMap::new();
+    for (package, name, src) in before {
+        let dep = infer(package, name, src, TargetSupport::Enforced);
+        let _ = dep_modules.insert(name.into(), dep);
     }
-    .infer_module(ast, line_numbers, "src/module.gleam".into())
-    .expect("should successfully infer");
+    let module = infer(package, "my/mod", src, TargetSupport::NotEnforced);
+    for (package, name, src) in after {
+        let dep = infer(package, name, src, TargetSupport::Enforced);
+        let _ = dep_modules.insert(name.into(), dep);
+    }
 
     (module, dep_modules)
 }
