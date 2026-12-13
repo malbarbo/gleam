@@ -611,8 +611,8 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         type_: &Arc<Type>,
     ) -> FunctionId {
-        if self.config.failure != WasmFailure::Exception && self.error.is_none() {
-            self.error = Some(Error::CatchWithoutException {
+        if self.config.failure != WasmFailure::Exception {
+            self.record_error(|_| Error::CatchWithoutException {
                 module: module.clone(),
                 location: function.location,
             });

@@ -550,6 +550,13 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// Records the error that `error` gives, when it is the first one.
+    fn record_error(&mut self, error: impl FnOnce(&Self) -> Error) {
+        if self.error.is_none() {
+            self.error = Some(error(self));
+        }
+    }
+
     pub(super) fn wasm_local(&mut self, val_type: ValType) -> LocalId {
         self.wasm_module.locals.add(val_type)
     }

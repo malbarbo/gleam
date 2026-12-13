@@ -334,10 +334,8 @@ impl<'a> Generator<'a> {
         module: &EcoString,
     ) {
         mono.bind_pattern_variables(variables);
-        if self.error.is_none()
-            && let Some(reference) = mono.conflicting_reference(variables)
-        {
-            self.error = Some(Error::GenericLocalVariable {
+        if let Some(reference) = mono.conflicting_reference(variables) {
+            self.record_error(|_| Error::GenericLocalVariable {
                 module: module.clone(),
                 location: reference.location,
                 name: reference.name.clone(),

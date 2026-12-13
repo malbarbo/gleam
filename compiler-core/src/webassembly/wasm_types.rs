@@ -183,13 +183,10 @@ impl<'a> Generator<'a> {
     pub(super) fn val_type(&mut self, type_: &Arc<Type>) -> ValType {
         let mut size = TYPE_SIZE_LIMIT;
         if is_type_too_large(type_, TYPE_DEPTH_LIMIT, &mut size) {
-            if self.error.is_none() {
-                let name = self.type_pretty_name(type_);
-                self.error = Some(Error::TypeTooLarge {
-                    type_: truncate(&name, 60),
-                    definition: self.custom_type_definition(type_),
-                });
-            }
+            self.record_error(|s| Error::TypeTooLarge {
+                type_: truncate(&s.type_pretty_name(type_), 60),
+                definition: s.custom_type_definition(type_),
+            });
             return ANYREF;
         }
         if is_never_type(type_) {
@@ -219,12 +216,10 @@ impl<'a> Generator<'a> {
         } else if let Some((module, name, _)) = type_.named_type_information() {
             // A type without constructors is external, and without
             // `@external(webassembly, ...)` it has no representation here.
-            if self.error.is_none() {
-                self.error = Some(Error::ExternalTypeWithoutRepresentation {
-                    type_: self.type_pretty_name(type_),
-                    definition: self.program.type_definition(&module, &name),
-                });
-            }
+            self.record_error(|s| Error::ExternalTypeWithoutRepresentation {
+                type_: s.type_pretty_name(type_),
+                definition: s.program.type_definition(&module, &name),
+            });
             ANYREF
         } else {
             panic!("unexpected type should not reach code generation: {type_:#?}");
