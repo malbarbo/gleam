@@ -323,3 +323,39 @@ impl<'a> Generator<'a> {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hooks_are_functions_of_the_runtime() {
+        let modules = modules();
+        for (module, name, hooks) in HOOKS {
+            let module = modules
+                .iter()
+                .find(|runtime| runtime.module.name == *module)
+                .unwrap_or_else(|| panic!("the module {module}"));
+            // The type of the function `hook`, whose params are all `name`.
+            let return_type = |hook: &str, arity: usize| {
+                let function = module
+                    .module
+                    .definitions
+                    .functions
+                    .iter()
+                    .find(|function| function_name(function) == hook)
+                    .unwrap_or_else(|| panic!("the hook {hook}"));
+                assert!(function.publicity.is_public(), "{hook}");
+                assert_eq!(function.arguments.len(), arity, "{hook}");
+                for argument in &function.arguments {
+                    let (_, argument_name) = argument.type_.named_type_name().expect("a type");
+                    assert_eq!(argument_name, *name, "{hook}");
+                }
+                function.return_type.clone()
+            };
+            assert!(return_type(hooks.equal, 2).is_bool());
+            assert!(return_type(hooks.hash, 1).is_int());
+            assert!(return_type(hooks.inspect, 1).is_string());
+        }
+    }
+}
