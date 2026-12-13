@@ -3,7 +3,7 @@
 
 //! `assert = { module, function }`, see `asserts`.
 
-use super::{TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in};
+use super::{TEST_PACKAGE, WasmOutput, codegen_in, failure_modules, run_wasm_in};
 use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
@@ -24,13 +24,8 @@ fn config() -> WebAssemblyConfig {
 /// 10000.
 const CHECK: &str = r#"
 import dynamic.{type Dynamic}
+import failure.{Failure}
 
-@external(webassembly, "builtins", "_catch")
-fn catch_with(
-  run: fn() -> a,
-  ok: fn(a) -> b,
-  error: fn(String, String, String, String, String, String, Bool, Dynamic) -> b,
-) -> b
 @external(webassembly, "builtins", "_global_get")
 fn global_get() -> Dynamic
 @external(webassembly, "builtins", "_global_set")
@@ -41,13 +36,16 @@ fn array(values: List(Dynamic)) -> Dynamic
 fn int_to_string(n: Int) -> String
 
 pub fn run(file: String, name: String, at: Int, assertion: fn() -> Nil) -> Nil {
-  catch_with(assertion, fn(_) { add(1, "") }, fn(kind, file_, _, function, line, _, _, _) {
-    let elsewhere = file_ != file || function != name || line != int_to_string(at)
-    case kind == "assert" && elsewhere {
-      False -> add(100, function <> ":" <> line)
-      True -> add(10_000, "")
-    }
-  })
+  case failure.catch(assertion) {
+    Ok(Nil) -> add(1, "")
+    Error(Failure(cause: failure.Panic, function:, line:, ..)) ->
+      add(100, function <> ":" <> int_to_string(line))
+    Error(failure) if failure.file == file
+      && failure.function == name
+      && failure.line == at
+    -> add(100, name <> ":" <> int_to_string(at))
+    Error(_) -> add(10_000, "")
+  }
 }
 
 fn add(n: Int, failure: String) -> Nil {
@@ -73,7 +71,7 @@ pub fn state() -> #(Int, String) {
 
 fn run(src: &str, deps: Vec<(&str, &str, &str)>) -> WasmOutput {
     let mut deps = deps;
-    deps.push((TEST_PACKAGE, "dynamic", super::DYNAMIC));
+    deps.extend(failure_modules());
     deps.push((TEST_PACKAGE, "my/check", CHECK));
     run_wasm_in(TEST_PACKAGE, src, deps, config())
 }
@@ -187,16 +185,10 @@ pub fn main() {
 }
 
 fn codegen_error(config: WebAssemblyConfig, check: &str) -> Error {
-    codegen_in(
-        TEST_PACKAGE,
-        "pub fn main() { assert True }",
-        vec![
-            (TEST_PACKAGE, "dynamic", super::DYNAMIC),
-            (TEST_PACKAGE, "my/check", check),
-        ],
-        config,
-    )
-    .expect_err("expected codegen error")
+    let mut deps = failure_modules();
+    deps.push((TEST_PACKAGE, "my/check", check));
+    codegen_in(TEST_PACKAGE, "pub fn main() { assert True }", deps, config)
+        .expect_err("expected codegen error")
 }
 
 #[test]

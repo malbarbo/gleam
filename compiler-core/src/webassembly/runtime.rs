@@ -56,6 +56,7 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("runtime/bit_array.gleam"),
     ),
     ("builtins/dynamic", include_str!("runtime/dynamic.gleam")),
+    ("builtins/failure", include_str!("runtime/failure.gleam")),
     ("builtins/js", include_str!("runtime/js.gleam")),
 ];
 

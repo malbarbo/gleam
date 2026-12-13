@@ -47,7 +47,7 @@ use js_string::*;
 use monomorphize::*;
 use overflow::IntOperation;
 use panic::{
-    AssertKind, Asserted, AssertedValue, CATCH, Failure, TRY, is_catch_signature, is_try_signature,
+    AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
 };
 use runtime::{Hooks, RUNTIME_PACKAGE};
 pub use runtime::{RuntimeModule, modules as runtime_modules};
@@ -315,8 +315,8 @@ pub enum Error {
         type_: EcoString,
         definition: Option<(EcoString, SrcSpan)>,
     },
-    /// A use of `_catch`, declared at `location` in `module`, in a program
-    /// without `failure = "exception"`.
+    /// A use of `failure_catch`, declared at `location` in `module`, in a
+    /// program without `failure = "exception"`.
     CatchWithoutException {
         module: EcoString,
         location: SrcSpan,
@@ -1543,7 +1543,6 @@ impl<'a> Generator<'a> {
         {
             return Ok(None);
         }
-        self.code_panic();
         self.wasm_module.name = Some(self.module.name.to_string());
         self.wasm_module.start = Some(start);
         if self.imports_environment {
@@ -1555,11 +1554,13 @@ impl<'a> Generator<'a> {
         Ok(Some(link::emit(&mut self.wasm_module, link)))
     }
 
-    /// Whether the program imports anything other than WASI, so it runs in
-    /// a JavaScript host.
+    /// Whether the program imports a function of its JavaScript host, so it
+    /// runs in one. `_panic` imports `gleam:js` whenever the program may run
+    /// in one, so its functions tell nothing.
     fn imports_host(&self) -> bool {
         self.wasm_module.imports.iter().any(|import| {
-            ExternalModule::of(&import.module, RUNTIME_PACKAGE) == ExternalModule::JavaScript
+            import.module != host::GLEAM_JS
+                && ExternalModule::of(&import.module, RUNTIME_PACKAGE) == ExternalModule::JavaScript
         })
     }
 
@@ -1718,9 +1719,9 @@ impl<'a> Generator<'a> {
             BuiltinFunction::FromJs(val_type, _) => (vec![EXTERNREF], vec![*val_type]),
             BuiltinFunction::JsFields(fields, _) => (vec![ANYREF], vec![*fields]),
             BuiltinFunction::JsTrampoline(params, result, _)
-            | BuiltinFunction::JsCall(params, result, _)
-            | BuiltinFunction::Catch(params, result, _)
-            | BuiltinFunction::Try(params, result, _) => (params.clone(), vec![*result]),
+            | BuiltinFunction::JsCall(params, result, _) => (params.clone(), vec![*result]),
+            BuiltinFunction::FailureCatch(run, result, _)
+            | BuiltinFunction::StackOverflowTry(run, result, _) => (vec![*run], vec![*result]),
             BuiltinFunction::Array { params, result, .. } => (params.clone(), vec![*result]),
         }
     }
@@ -2145,14 +2146,14 @@ impl<'a> Generator<'a> {
                     "fn(a) -> Dynamic",
                 )
             }
-            Implementation::Catch => (
-                is_catch_signature(function),
-                "fn(fn() -> a, fn(a) -> b, fn(String, String, String, String, String, String, \
-                 Bool, Dynamic) -> b) -> b",
+            Implementation::FailureCatch => (
+                run_error_type(function)
+                    .is_some_and(|error| self.represent(&error).same_as(&self.failure_type())),
+                "fn(fn() -> a) -> Result(a, Failure)",
             ),
-            Implementation::Try => (
-                is_try_signature(function),
-                "fn(fn() -> a, fn(a) -> b, fn() -> b) -> b",
+            Implementation::StackOverflowTry => (
+                run_error_type(function).is_some_and(|error| error.is_nil()),
+                "fn(fn() -> a) -> Result(a, Nil)",
             ),
         };
         if is_valid {
@@ -4673,8 +4674,10 @@ impl<'a> Generator<'a> {
             }
             Implementation::Hash => self.function_hash_external(required_type),
             Implementation::DynamicCast => self.function_dynamic_cast_external(required_type),
-            Implementation::Catch => self.function_catch_external(function, module, required_type),
-            Implementation::Try => self.function_try_external(required_type),
+            Implementation::FailureCatch => {
+                self.function_failure_catch(function, module, required_type)
+            }
+            Implementation::StackOverflowTry => self.function_stack_overflow_try(required_type),
             Implementation::Array(array_function) => {
                 self.function_array_external(array_function, required_type)
             }

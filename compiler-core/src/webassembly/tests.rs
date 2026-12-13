@@ -126,6 +126,104 @@ pub fn items(data: Dynamic) -> Result(List(Dynamic), Nil) {
 }
 "#;
 
+/// A module that catches a failure and opens it, with the module `dynamic`.
+const FAILURE: &str = r#"
+import dynamic.{type Dynamic}
+
+@external(webassembly, "builtins", "Failure")
+type Raised
+
+@external(webassembly, "builtins", "Asserted")
+type Asserted
+
+pub type Failure {
+  Failure(
+    cause: Cause,
+    file: String,
+    module: String,
+    function: String,
+    line: Int,
+    message: Result(String, Nil),
+  )
+}
+
+pub type Cause {
+  Panic
+  Todo
+  LetAssert(value: Dynamic)
+  BinaryOperator(operator: String, left: Operand, right: Operand)
+  FunctionCall(arguments: List(Operand))
+  Expression(expression: Operand)
+  IntOverflow
+  StackOverflow
+}
+
+pub type Operand {
+  Evaluated(value: Dynamic, is_literal: Bool)
+  Unevaluated
+}
+
+@external(webassembly, "builtins", "failure_catch")
+fn catch_raised(run: fn() -> a) -> Result(a, Raised)
+
+@external(webassembly, "builtins", "failure_view")
+fn view(
+  failure: Raised,
+  panicked: c,
+  todo_: c,
+  let_assert: fn(Dynamic) -> c,
+  binary_operator: fn(String, Asserted, Asserted) -> c,
+  function_call: fn(List(Asserted)) -> c,
+  expression: fn(Asserted) -> c,
+  int_overflow: c,
+  stack_overflow: c,
+  with: fn(c, String, String, String, Int, Result(String, Nil)) -> v,
+) -> v
+
+@external(webassembly, "builtins", "asserted_view")
+fn asserted_view(asserted: Asserted, evaluated: fn(Dynamic, Bool) -> v, unevaluated: v) -> v
+
+pub fn catch(run: fn() -> a) -> Result(a, Failure) {
+  case catch_raised(run) {
+    Ok(value) -> Ok(value)
+    Error(raised) ->
+      Error(view(
+        raised,
+        Panic,
+        Todo,
+        LetAssert,
+        fn(operator, left, right) {
+          BinaryOperator(operator, operand(left), operand(right))
+        },
+        fn(arguments) { FunctionCall(operands(arguments)) },
+        fn(expression) { Expression(operand(expression)) },
+        IntOverflow,
+        StackOverflow,
+        Failure,
+      ))
+  }
+}
+
+fn operand(asserted: Asserted) -> Operand {
+  asserted_view(asserted, Evaluated, Unevaluated)
+}
+
+fn operands(asserted: List(Asserted)) -> List(Operand) {
+  case asserted {
+    [] -> []
+    [first, ..rest] -> [operand(first), ..operands(rest)]
+  }
+}
+"#;
+
+/// The module `failure`, and the one that it imports.
+fn failure_modules() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        (TEST_PACKAGE, "dynamic", DYNAMIC),
+        (TEST_PACKAGE, "failure", FAILURE),
+    ]
+}
+
 /// The configuration with `int` and `float`, the defaults otherwise.
 pub fn wasm_config(int: WasmInt, float: WasmFloat) -> WebAssemblyConfig {
     WebAssemblyConfig {

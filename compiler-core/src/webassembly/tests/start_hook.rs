@@ -3,7 +3,7 @@
 
 //! `start = { module, function }`, see `code_command_start`.
 
-use super::{TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in};
+use super::{TEST_PACKAGE, WasmOutput, codegen_in, failure_modules, run_wasm_in};
 use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
@@ -32,12 +32,9 @@ pub fn start(main: fn() -> a) -> Nil {
 
 /// Runs `src`, which the module of `start` does not import.
 fn run(src: &str, run: &str) -> WasmOutput {
-    run_wasm_in(
-        TEST_PACKAGE,
-        src,
-        vec![(TEST_PACKAGE, "my/run", run)],
-        config(),
-    )
+    let mut deps = failure_modules();
+    deps.push((TEST_PACKAGE, "my/run", run));
+    run_wasm_in(TEST_PACKAGE, src, deps, config())
 }
 
 #[test]
@@ -61,22 +58,12 @@ pub fn main() {
 }
 "#,
         r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-
-@external(webassembly, "builtins", "_catch")
-fn catch_with(
-  run: fn() -> a,
-  ok: fn(a) -> b,
-  error: fn(String, String, String, String, String, String, Bool, Dynamic) -> b,
-) -> b
+import failure
 
 pub fn start(main: fn() -> a) -> Nil {
-  let text =
-    catch_with(main, fn(_) { "ok" }, fn(kind, _, _, _, _, message, _, _) {
-      kind <> ": " <> message
-    })
-  assert text == "panic: boom"
+  let assert Error(failure) = failure.catch(main)
+  assert failure.cause == failure.Panic
+  assert failure.message == Ok("boom")
 }
 "#,
     );

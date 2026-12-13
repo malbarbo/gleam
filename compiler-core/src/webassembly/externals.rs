@@ -28,8 +28,8 @@ pub(super) enum Implementation {
     Inspect,
     Hash,
     DynamicCast,
-    Catch,
-    Try,
+    FailureCatch,
+    StackOverflowTry,
     Array(ArrayFunction),
     /// Code that the compiler generates, the same for every use.
     Compiler(BuiltinFunctionExternal),
@@ -67,8 +67,8 @@ fn implementations_list() -> impl Iterator<Item = (&'static str, Implementation)
             (INSPECT, Implementation::Inspect),
             (HASH, Implementation::Hash),
             (DYNAMIC_CAST, Implementation::DynamicCast),
-            (CATCH, Implementation::Catch),
-            (TRY, Implementation::Try),
+            (FAILURE_CATCH, Implementation::FailureCatch),
+            (STACK_OVERFLOW_TRY, Implementation::StackOverflowTry),
         ])
         .chain(array_functions)
         .chain(compiler);
@@ -87,6 +87,7 @@ pub fn builtin_function_names() -> Vec<EcoString> {
 }
 
 const RUNTIME: &[&str] = &[
+    "asserted_view",
     "bit_array_bit_size",
     "bit_array_byte_at",
     "bit_array_compare",
@@ -109,6 +110,7 @@ const RUNTIME: &[&str] = &[
     "dynamic_index",
     "dynamic_inspect",
     "dynamic_view",
+    "failure_view",
     "memory_read_bits",
     "memory_write_bits",
     "string_tree_byte_size",

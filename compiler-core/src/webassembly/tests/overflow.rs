@@ -3,7 +3,7 @@
 
 //! `int_overflow = "fail"`, see `overflow`.
 
-use super::{TEST_PACKAGE, WasmOutput, run_wasm_in, wasm_config};
+use super::{TEST_PACKAGE, WasmOutput, failure_modules, run_wasm_in, wasm_config};
 use crate::config::{WasmFailure, WasmFloat, WasmInt, WasmIntOverflow, WebAssemblyConfig};
 
 fn fail(int: WasmInt) -> WebAssemblyConfig {
@@ -14,7 +14,7 @@ fn fail(int: WasmInt) -> WebAssemblyConfig {
 }
 
 fn run(src: &str, config: WebAssemblyConfig) -> WasmOutput {
-    run_wasm_in(TEST_PACKAGE, src, vec![], config)
+    run_wasm_in(TEST_PACKAGE, src, failure_modules(), config)
 }
 
 /// `src` with the largest and the smallest `Int` of `int` for `MAX` and
@@ -158,22 +158,11 @@ pub fn main() {
 #[test]
 fn catch() {
     let src = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-
-@external(webassembly, "builtins", "_catch")
-fn catch_with(
-  run: fn() -> a,
-  ok: fn(a) -> b,
-  error: fn(String, String, String, String, String, String, Bool, Dynamic) -> b,
-) -> b
+import failure
 
 pub fn main() {
-  let kind =
-    catch_with(fn() { max() + 1 }, fn(_) { "none" }, fn(kind, _, _, _, _, _, _, _) {
-      kind
-    })
-  assert kind == "int_overflow"
+  let assert Error(failure) = failure.catch(fn() { max() + 1 })
+  assert failure.cause == failure.IntOverflow
 }
 "#;
     runs(src, |int| WebAssemblyConfig {

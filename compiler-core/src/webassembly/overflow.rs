@@ -105,13 +105,12 @@ impl Generator<'_> {
             return *function;
         }
         let int_vt = self.int.val_type();
-        let string_vt = self.val_type(&type_::string());
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
-        let location: Vec<_> = (0..4).map(|_| self.wasm_local(string_vt)).collect();
+        let location = self.failure_location_locals();
         let result = self.wasm_local(int_vt);
         let mut params = vec![a, b];
-        params.extend(&location);
+        params.extend(location);
         let mut function = Function::new(self, operation.name(), &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let min = -(BigInt::from(1) << (instructions.int_bits() - 1));

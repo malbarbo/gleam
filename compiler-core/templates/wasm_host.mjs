@@ -155,10 +155,10 @@ export async function instantiate(url) {
     entries: (fold, dict) =>
       fold(dict, [], (entries, key, value) => (entries.push(key, value), entries)),
     // The error of a `panic`, `todo`, `let assert` or `assert`, as on
-    // JavaScript, with the fields of its `details` (see `panic.rs`).
-    panic(kind, file, module, fn, line, message, details) {
+    // JavaScript, from `failure_to_dynamic` (see `runtime/failure.gleam`).
+    panic([kind, file, module, fn, line, message, details]) {
       let extra = errorFields(kind, details);
-      throw makeError(kind, file, module, Number(line), fn, message, extra);
+      throw makeError(kind, file, module, line, fn, message, extra);
     },
     unknown_variant(value) {
       throw new TypeError(`Not a variant of the custom type: ${inspect(value)}`);

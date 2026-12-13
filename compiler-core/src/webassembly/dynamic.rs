@@ -806,6 +806,12 @@ impl<'a> Generator<'a> {
             .call(record);
     }
 
+    /// `dynamic_nil`, which makes the `Dynamic` of `Nil`.
+    pub(super) fn dynamic_nil(&mut self) -> FunctionId {
+        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
+        self.runtime_function_id(DYNAMIC_MODULE, "dynamic_nil", vec![], dynamic)
+    }
+
     /// `dynamic_from_array`, which makes a `Dynamic` of an array of `Dynamic`.
     pub(super) fn function_dynamic_from_array(&mut self, dynamic: &Arc<Type>) -> FunctionId {
         let array = self.runtime_named_type(ARRAY_MODULE, "Array", vec![dynamic.clone()]);

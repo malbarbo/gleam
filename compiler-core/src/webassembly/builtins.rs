@@ -73,12 +73,10 @@ pub(super) enum BuiltinFunction {
     /// function, with their params and result (see `host.rs`).
     JsTrampoline(Vec<ValType>, ValType, TypeKey),
     JsCall(Vec<ValType>, ValType, TypeKey),
-    /// `_catch` for the function type `T`, with its params and result (see
-    /// `panic`).
-    Catch(Vec<ValType>, ValType, TypeKey),
-    /// `_try` for the function type `T`, with its params and result (see
-    /// `panic`).
-    Try(Vec<ValType>, ValType, TypeKey),
+    /// `failure_catch` and `stack_overflow_try` for the function type `T`,
+    /// with the function that they run and their result (see `panic`).
+    FailureCatch(ValType, ValType, TypeKey),
+    StackOverflowTry(ValType, ValType, TypeKey),
     /// A function of `Array`, with its params, result and element type.
     Array {
         function: ArrayFunction,
@@ -119,8 +117,10 @@ impl BuiltinFunction {
             BuiltinFunction::JsFields(_, name) => format!("_js_fields({name})").into(),
             BuiltinFunction::JsTrampoline(_, _, name) => format!("_js_trampoline({name})").into(),
             BuiltinFunction::JsCall(_, _, name) => format!("_js_call({name})").into(),
-            BuiltinFunction::Catch(_, _, name) => format!("_catch({name})").into(),
-            BuiltinFunction::Try(_, _, name) => format!("_try({name})").into(),
+            BuiltinFunction::FailureCatch(_, _, name) => format!("failure_catch({name})").into(),
+            BuiltinFunction::StackOverflowTry(_, _, name) => {
+                format!("stack_overflow_try({name})").into()
+            }
             BuiltinFunction::Array {
                 function, element, ..
             } => format!("{}({element})", function.name()).into(),
@@ -447,9 +447,8 @@ impl<'a> Generator<'a> {
         };
         let uncaught = match (self.panic_exit, self.failure_tag) {
             (Some(panic_exit), Some(tag)) => {
-                let params = self.panic_params();
-                let failure = InstrSeqType::new(&mut self.wasm_module.types, &[], &params);
-                Some((panic_exit, tag, failure))
+                let failure = self.val_type(&self.failure_type());
+                Some((panic_exit, tag, InstrSeqType::Simple(Some(failure))))
             }
             _ => None,
         };

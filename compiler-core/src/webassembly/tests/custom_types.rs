@@ -434,10 +434,7 @@ pub fn main() {
     let a = Some(1)
     let b = Some("hello")
     let c = Some(1.0)
-    assert a == Some(1)
-    assert b == Some("hello")
-    assert c == Some(1.0)
-    0
+    #(a == Some(1), b == Some("hello"), c == Some(1.0))
 }
 "#;
     let wasm = compile_wasm(src, vec![]);

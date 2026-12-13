@@ -3,7 +3,7 @@
 
 //! The failures with `failure = "exception"`, see `panic`.
 
-use super::{TEST_PACKAGE, WasmOutput, run_wasm_in};
+use super::{TEST_PACKAGE, WasmOutput, failure_modules, run_wasm_in};
 use crate::config::{WasmFailure, WebAssemblyConfig};
 
 fn exception() -> WebAssemblyConfig {
@@ -14,7 +14,7 @@ fn exception() -> WebAssemblyConfig {
 }
 
 fn run_exception(src: &str) -> WasmOutput {
-    run_wasm_in(TEST_PACKAGE, src, vec![], exception())
+    run_wasm_in(TEST_PACKAGE, src, failure_modules(), exception())
 }
 
 #[track_caller]
@@ -27,35 +27,11 @@ fn run_exception_ok(src: &str) {
     );
 }
 
-const CATCH: &str = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-
-pub type Failure {
-  Failure(
-    kind: String,
-    file: String,
-    module: String,
-    function: String,
-    line: String,
-    message: String,
-    has_message: Bool,
-  )
-}
-
-@external(webassembly, "builtins", "_catch")
-fn catch_with(
-  run: fn() -> a,
-  ok: fn(a) -> b,
-  error: fn(String, String, String, String, String, String, Bool, Dynamic) -> b,
-) -> b
-
-fn catch(run: fn() -> a) -> Result(a, Failure) {
-  catch_with(run, Ok, fn(kind, file, module, function, line, message, has_message, _) {
-    Error(Failure(kind, file, module, function, line, message, has_message))
-  })
-}
-"#;
+/// The imports of the modules of `failure_modules`.
+const CATCH: &str = "
+import dynamic
+import failure.{Evaluated, Failure, Unevaluated, catch}
+";
 
 /// A failure that nothing catches is printed as without the option.
 #[test]
@@ -94,7 +70,14 @@ fn fail() -> Int {
 pub fn main() {
   let assert Error(failure) = catch(fail)
   assert failure
-    == Failure("panic", "src/my/mod.gleam", "my/mod", "fail", "31", "crashed", True)
+    == Failure(
+      failure.Panic,
+      "src/my/mod.gleam",
+      "my/mod",
+      "fail",
+      6,
+      Ok("crashed"),
+    )
 }
 "#,
     );
@@ -105,17 +88,17 @@ fn catch_the_kinds() {
     run_exception_ok(
         r#"
 pub fn main() {
-  let assert Error(Failure(kind: "todo", message:, has_message: False, ..)) =
+  let assert Error(Failure(cause: failure.Todo, message: Error(Nil), ..)) =
     catch(fn() { todo })
-  assert message == "`todo` expression evaluated. This code has not yet been implemented."
-  let assert Error(Failure(kind: "let_assert", ..)) =
+  let assert Error(Failure(cause: failure.LetAssert(value), ..)) =
     catch(fn() {
       let assert Ok(n) = Error(1)
       n
     })
-  let assert Error(Failure(kind: "assert", has_message: False, ..)) =
+  assert value == dynamic.cast(Error(1))
+  let assert Error(Failure(cause: failure.BinaryOperator(..), message: Error(Nil), ..)) =
     catch(fn() { assert 1 == 2 })
-  let assert Error(Failure(kind: "assert", message: "no", has_message: True, ..)) =
+  let assert Error(Failure(cause: failure.BinaryOperator(..), message: Ok("no"), ..)) =
     catch(fn() { assert 1 == 2 as "no" })
 }
 "#,
@@ -139,10 +122,10 @@ pub fn main() {
   let outer =
     catch(fn() {
       let inner = catch(fn() { deep(100) })
-      let assert Error(Failure(message: "bottom", ..)) = inner
+      let assert Error(Failure(message: Ok("bottom"), ..)) = inner
       deep(5)
     })
-  let assert Error(Failure(message: "bottom", ..)) = outer
+  let assert Error(Failure(message: Ok("bottom"), ..)) = outer
   assert catch(fn() { 7 }) == Ok(7)
 }
 "#,
@@ -186,8 +169,13 @@ pub fn main() {
 }
 "#
     );
-    let error = super::codegen_in(TEST_PACKAGE, &src, vec![], WebAssemblyConfig::default())
-        .expect_err("expected codegen error");
+    let error = super::codegen_in(
+        TEST_PACKAGE,
+        &src,
+        failure_modules(),
+        WebAssemblyConfig::default(),
+    )
+    .expect_err("expected codegen error");
     assert!(
         matches!(
             error,
@@ -203,71 +191,65 @@ fn catch_keeps_the_global() {
     run_exception_ok(
         r#"
 @external(webassembly, "builtins", "_global_get")
-fn global_get() -> Dynamic
+fn global_get() -> dynamic.Dynamic
 @external(webassembly, "builtins", "_global_set")
-fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "_dynamic_cast")
-fn cast(value: a) -> Dynamic
+fn global_set(value: dynamic.Dynamic) -> Nil
 
 pub fn main() {
   let _ =
     catch(fn() {
-      global_set(cast(1))
+      global_set(dynamic.cast(1))
       panic
     })
-  assert global_get() == cast(1)
+  assert global_get() == dynamic.cast(1)
 }
 "#,
     );
 }
 
-/// `_catch` gives the details of the error of the JavaScript target in any
-/// host, like the value that did not match and the sides of an `assert`.
+/// `catch` gives the values that explain the failure: the one that did not
+/// match, and the operands of an `assert`.
 #[test]
-fn catch_gives_the_details() {
-    let src = format!(
-        "{CATCH}{}",
+fn catch_gives_the_values() {
+    run_exception_ok(
         r#"
-fn details(run: fn() -> a) -> Dynamic {
-  catch_with(run, fn(_) { panic }, fn(_, _, _, _, _, _, _, details) { details })
+fn cause(run: fn() -> a) -> failure.Cause {
+  let assert Error(failure) = catch(run)
+  failure.cause
+}
+
+fn is_equal(a: Int, b: Int) -> Bool {
+  a == b
 }
 
 pub fn main() {
-  echo details(fn() {
-    let assert Ok(n) = Error("boom")
-    n
-  })
-  echo details(fn() { assert 1 + 2 == 4 })
-  echo details(fn() { panic })
+  let no = False
+  assert cause(fn() {
+      let assert Ok(n) = Error("boom")
+      n
+    })
+    == failure.LetAssert(dynamic.cast(Error("boom")))
+  assert cause(fn() { assert 1 + 2 == 4 })
+    == failure.BinaryOperator(
+      "==",
+      Evaluated(dynamic.cast(3), False),
+      Evaluated(dynamic.cast(4), True),
+    )
+  assert cause(fn() { assert no && True })
+    == failure.BinaryOperator(
+      "&&",
+      Evaluated(dynamic.cast(False), False),
+      Unevaluated,
+    )
+  assert cause(fn() { assert is_equal(1 + 2, 4) })
+    == failure.FunctionCall([
+      Evaluated(dynamic.cast(3), False),
+      Evaluated(dynamic.cast(4), True),
+    ])
+  assert cause(fn() { assert no })
+    == failure.Expression(Evaluated(dynamic.cast(False), False))
+  assert cause(fn() { panic }) == failure.Panic
 }
-"#
+"#,
     );
-    let at = |code: &str| src.find(code).expect("in the source");
-    let end = |code: &str| at(code) + code.len();
-    let let_assert = format!(
-        "#(Error(\"boom\"), {}, {}, {}, {})",
-        at("let assert"),
-        end("Error(\"boom\")"),
-        at("Ok(n)"),
-        end("Ok(n)"),
-    );
-    let assert = format!(
-        "#({}, {}, {}, \"binary_operator\", \"==\", #(\"expression\", 3, {}, {}), \
-         #(\"literal\", 4, {}, {}))",
-        at("assert 1"),
-        end("1 + 2 == 4"),
-        at("1 + 2"),
-        at("1 + 2"),
-        end("1 + 2"),
-        end("1 + 2 == 4") - 1,
-        end("1 + 2 == 4"),
-    );
-    let lines: Vec<_> = run_exception(&src)
-        .stderr
-        .lines()
-        .skip(1)
-        .step_by(2)
-        .map(str::to_owned)
-        .collect();
-    assert_eq!(lines, [let_assert, assert, "Nil".into()]);
 }

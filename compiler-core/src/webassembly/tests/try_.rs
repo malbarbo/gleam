@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! `_try`, see `panic`.
+//! `stack_overflow_try`, see `panic`.
 
 use super::{TEST_PACKAGE, WasmOutput, compile_wasm_in, for_each_operator, unique_name};
 use crate::config::{WasmFailure, WasmStackOverflow, WebAssemblyConfig};
@@ -32,12 +32,8 @@ process.exitCode = wasi.start(instance);
 "#;
 
 const TRY: &str = r#"
-@external(webassembly, "builtins", "_try")
-fn try_with(run: fn() -> a, ok: fn(a) -> b, overflow: fn() -> b) -> b
-
-fn try_(run: fn() -> a) -> Result(a, Nil) {
-  try_with(run, Ok, fn() { Error(Nil) })
-}
+@external(webassembly, "builtins", "stack_overflow_try")
+fn try_(run: fn() -> a) -> Result(a, Nil)
 
 fn deep(n: Int) -> Int {
   1 + deep(n + 1)
@@ -189,7 +185,7 @@ fn try_imports_wasm_try() {
     assert!(imports.contains(&"env.wasm_try".to_string()), "{imports:?}");
 }
 
-/// `_try` sets the stack pointer of builtins-wasm back after a trap, when a
+/// `stack_overflow_try` sets the stack pointer of builtins-wasm back after a trap, when a
 /// builtin uses it.
 #[test]
 fn try_resets_the_stack_pointer() {
@@ -228,15 +224,15 @@ pub fn main() { try_(fn() { inspect(1.5) }) }
 fn wrong_signature_of_try() {
     let error = super::compile_wasm_error(
         r#"
-@external(webassembly, "builtins", "_try")
-fn try_(run: fn() -> a) -> Result(a, Nil)
+@external(webassembly, "builtins", "stack_overflow_try")
+fn try_(run: fn() -> a) -> Result(a, String)
 "#,
     );
     assert!(
         matches!(
             error,
             crate::webassembly::Error::WrongBuiltinFunctionSignature { ref name, .. }
-                if name == "_try"
+                if name == "stack_overflow_try"
         ),
         "{error:?}"
     );

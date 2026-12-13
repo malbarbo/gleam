@@ -7,8 +7,8 @@
 //! starts, and takes 1 away when it returns and before a tail call, so a
 //! tail call does not add to the depth, as it does not add to the stack.
 //! The functions of the runtime do not count, so a failure at the limit
-//! does not go past it again while `_panic` makes it. `_catch` gives the
-//! depth back to what it was when it started, when it catches a failure.
+//! does not go past it again while `_panic` makes it. `failure_catch` gives
+//! the depth back to what it was when it started, when it catches a failure.
 //!
 //! The limit is the exported mutable global `_stack_limit`, which the host
 //! can change before it runs the program, as the stack of the engine

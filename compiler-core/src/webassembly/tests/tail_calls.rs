@@ -4,11 +4,12 @@
 use super::{compile_wasm, for_each_operator, run_ok};
 
 /// Returns the number of `return_call` and `return_call_ref` in the module
-/// compiled from `src`, without the closure adapters.
+/// compiled from `src`, without the closure adapters and the runtime, which
+/// prints a failure.
 fn tail_calls(src: &str) -> (usize, usize) {
     let mut counts = (0, 0);
     for_each_operator(&compile_wasm(src, vec![]), |function, op| {
-        if function.ends_with("@closure") {
+        if function.ends_with("@closure") || function.starts_with("builtins/") {
             return;
         }
         counts.0 += usize::from(matches!(op, wasmparser::Operator::ReturnCall { .. }));

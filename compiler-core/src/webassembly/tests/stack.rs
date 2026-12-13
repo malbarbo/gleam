@@ -3,7 +3,7 @@
 
 //! `stack_overflow = "fail"`, see `stack`.
 
-use super::{TEST_PACKAGE, WasmOutput, compile_wasm_in, run_wasm_in};
+use super::{TEST_PACKAGE, WasmOutput, compile_wasm_in, failure_modules, run_wasm_in};
 use crate::config::{WasmFailure, WasmStackOverflow, WebAssemblyConfig};
 
 fn fail(limit: u32) -> WebAssemblyConfig {
@@ -15,7 +15,7 @@ fn fail(limit: u32) -> WebAssemblyConfig {
 }
 
 fn run(src: &str, config: WebAssemblyConfig) -> WasmOutput {
-    run_wasm_in(TEST_PACKAGE, src, vec![], config)
+    run_wasm_in(TEST_PACKAGE, src, failure_modules(), config)
 }
 
 #[track_caller]
@@ -144,23 +144,16 @@ pub fn main() {
 fn catch() {
     let src = format!(
         r#"{SUM}
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
+import failure
 
-@external(webassembly, "builtins", "_catch")
-fn catch_with(
-  run: fn() -> a,
-  ok: fn(a) -> b,
-  error: fn(String, String, String, String, String, String, Bool, Dynamic) -> b,
-) -> b
-
-fn kind(run: fn() -> a) -> String {{
-  catch_with(run, fn(_) {{ "none" }}, fn(kind, _, _, _, _, _, _, _) {{ kind }})
+fn overflows() {{
+  let assert Error(failure) = failure.catch(fn() {{ sum(1000) }})
+  assert failure.cause == failure.StackOverflow
 }}
 
 pub fn main() {{
-  assert kind(fn() {{ sum(1000) }}) == "stack_overflow"
-  assert kind(fn() {{ sum(1000) }}) == "stack_overflow"
+  overflows()
+  overflows()
   assert sum(90) == 4095
 }}"#
     );
