@@ -557,20 +557,4 @@ impl<'a> Generator<'a> {
         replace_function_body(&mut self.wasm_module, placeholder_id, real_id);
         placeholder_id
     }
-
-    pub(super) fn is_struct(&self, type_: &Arc<Type>) -> bool {
-        matches!(
-            self.custom_type(type_),
-            Some((CustomType::Struct { .. }, _))
-        )
-    }
-}
-
-/// The label of each field of `constructor`, `None` for a field without one.
-pub(super) fn labels(constructor: &TypedRecordConstructor) -> Vec<Option<EcoString>> {
-    constructor
-        .arguments
-        .iter()
-        .map(|argument| argument.label.as_ref().map(|(_, label)| label.clone()))
-        .collect()
 }
