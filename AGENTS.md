@@ -243,7 +243,10 @@ request there, nor writes one for someone to send.
 ### Layout
 
 - `compiler-core/src/webassembly.rs` and `compiler-core/src/webassembly/`: the
-  backend, one `impl Generator` split over the files.
+  backend. The first has the entry, `module`, the errors and the state of
+  `Generator`. Each file of the second has one subject, which its `//!` header
+  says, with its part of `impl Generator`. New code goes to the file of its
+  subject, and a new subject gets a file.
 - `compiler-core/src/webassembly/runtime/*.gleam`: the part of the runtime
   written in Gleam, compiled into each program that uses it.
 - `builtins-wasm/`: the part of the runtime written in Rust, a crate of its
