@@ -143,6 +143,24 @@ impl Specializations {
         SpecializationId(self.allocated)
     }
 
+    /// The name, from `base_name`, and the number of the new specialization
+    /// `key`, unless its function has too many.
+    fn reserve(
+        &mut self,
+        key: SpecializationKey,
+        base_name: &EcoString,
+    ) -> Option<(EcoString, SpecializationId)> {
+        let count = self.counts.entry(key.function.clone()).or_default();
+        if *count >= MAX_SPECIALIZATIONS {
+            return None;
+        }
+        *count += 1;
+        let specialization = self.allocate();
+        let name = ecow::eco_format!("{base_name}${specialization}");
+        let _ = self.names.insert(key, name.clone());
+        Some((name, specialization))
+    }
+
     /// The identity of the value that the function `id` returns, if known.
     pub(super) fn returned(&self, id: FunctionId) -> Option<Known> {
         self.returns.get(&id).copied()
@@ -169,30 +187,7 @@ impl<'a> Generator<'a> {
         arguments: &[CallArg<TypedExpr>],
     ) -> Option<FunctionId> {
         let callee = self.callee_definition(fun)?;
-        let parameters = self.specialized_parameters(&callee);
-        if !parameters.iter().any(|parameter| *parameter) {
-            return None;
-        }
-        // A new code passed to a function being specialized could make a new
-        // specialization of it, which makes a new code, and so on. The
-        // generation is depth first, so every such chain goes through this
-        // stack.
-        let recursive = self
-            .specializations
-            .generating
-            .iter()
-            .any(|generating| generating.base_name == callee.base_name);
-        let knowns = arguments
-            .iter()
-            .zip(parameters.iter())
-            .map(|(argument, specialized)| {
-                if !*specialized {
-                    return None;
-                }
-                let known = self.identity(&argument.value)?;
-                (!recursive || self.stable(&callee.base_name, known)).then_some(known)
-            })
-            .collect_vec();
+        let knowns = self.known_arguments(&callee, arguments);
         if knowns.iter().all(Option::is_none) {
             return None;
         }
@@ -202,28 +197,46 @@ impl<'a> Generator<'a> {
                 base_name: callee.base_name.clone(),
                 type_name: qualified_type_name(&type_),
             },
-            knowns,
+            knowns: knowns.clone(),
         };
         if let Some(name) = self.specializations.names.get(&key) {
             let id = self.find_function(name);
             return Some(id.expect("a specialization registered before its generation"));
         }
-        let count = self
-            .specializations
-            .counts
-            .entry(key.function.clone())
-            .or_default();
-        if *count >= MAX_SPECIALIZATIONS {
-            return None;
-        }
-        *count += 1;
-        let specialization = self.specializations.allocate();
         let base_name = instance_name(&callee.base_name, callee.function, &type_);
-        let name: EcoString = format!("{base_name}${specialization}").into();
-        let knowns = key.knowns.clone();
-        let _ = self.specializations.names.insert(key, name.clone());
+        let (name, specialization) = self.specializations.reserve(key, &base_name)?;
         let id = self.function_specialized(&callee, &type_, &knowns, name, specialization);
         Some(id)
+    }
+
+    /// The identity of each argument of a call of `callee`, for the ones that
+    /// specialize it.
+    fn known_arguments(
+        &mut self,
+        callee: &Callee<'a>,
+        arguments: &[CallArg<TypedExpr>],
+    ) -> Vec<Option<Known>> {
+        let parameters = self.specialized_parameters(callee);
+        // A new code passed to a function being specialized could make a new
+        // specialization of it, which makes a new code, and so on. The
+        // generation is depth first, so every such chain goes through this
+        // stack.
+        let recursive = self
+            .specializations
+            .generating
+            .iter()
+            .any(|generating| generating.base_name == callee.base_name);
+        arguments
+            .iter()
+            .zip(parameters.iter())
+            .map(|(argument, specialized)| {
+                if !*specialized {
+                    return None;
+                }
+                let known = self.identity(&argument.value)?;
+                (!recursive || self.stable(&callee.base_name, known)).then_some(known)
+            })
+            .collect()
     }
 
     /// The function with a body that `fun` names, if any.
