@@ -26,6 +26,8 @@ use crate::{
 use src_span::SrcSpan;
 use vec1::Vec1;
 
+use super::functions::FunctionCode;
+
 /// A local variable that a function uses but does not bind.
 #[derive(Debug, Clone)]
 pub(super) struct Capture {
@@ -71,11 +73,7 @@ pub(super) struct LetFunction<'a> {
     pub name: &'a EcoString,
     /// Where the variable is bound.
     pub definition: SrcSpan,
-    /// Where the function literal is.
-    pub location: SrcSpan,
-    pub type_: &'a Arc<Type>,
-    pub arguments: &'a [TypedArg],
-    pub body: &'a [TypedStatement],
+    pub code: FunctionCode<'a>,
     /// Whether it is in the body of another function bound by `let`.
     pub nested: bool,
 }
@@ -234,21 +232,12 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
             name,
             ..
         } = &assignment.pattern
-            && let TypedExpr::Fn {
-                location,
-                type_,
-                arguments,
-                body,
-                ..
-            } = &assignment.value
+            && let Some(code) = FunctionCode::of_literal(&assignment.value)
         {
             self.let_functions.push(LetFunction {
                 name,
                 definition: *definition,
-                location: *location,
-                type_,
-                arguments,
-                body,
+                code,
                 nested: self.depth > 0,
             });
             self.depth += 1;

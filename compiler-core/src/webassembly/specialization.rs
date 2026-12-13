@@ -470,20 +470,8 @@ impl<'a> Generator<'a> {
         fun: &'e TypedExpr,
         arguments: &[CallArg<TypedExpr>],
     ) -> CallTarget<'e> {
-        if let TypedExpr::Fn {
-            location,
-            type_,
-            arguments,
-            body,
-            ..
-        } = fun
-        {
-            return CallTarget::Literal(FunctionCode {
-                location: *location,
-                type_,
-                arguments,
-                body,
-            });
+        if let Some(code) = FunctionCode::of_literal(fun) {
+            return CallTarget::Literal(code);
         }
         if let Some(id) = self.specialized_callee(fun, arguments) {
             return CallTarget::Direct(id);

@@ -58,6 +58,28 @@ pub(super) struct FunctionCode<'a> {
     pub(super) body: &'a [TypedStatement],
 }
 
+impl<'a> FunctionCode<'a> {
+    /// The code of `expression`, when it is a function literal.
+    pub(super) fn of_literal(expression: &'a TypedExpr) -> Option<Self> {
+        let TypedExpr::Fn {
+            location,
+            type_,
+            arguments,
+            body,
+            ..
+        } = expression
+        else {
+            return None;
+        };
+        Some(FunctionCode {
+            location: *location,
+            type_,
+            arguments,
+            body,
+        })
+    }
+}
+
 impl<'a> Generator<'a> {
     /// Names the function `id` in `functions`. Two functions with the same
     /// name would be two functions where the program has one.

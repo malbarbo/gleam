@@ -300,11 +300,11 @@ pub(super) fn collect_local_functions(
             let info = LocalFunction {
                 name: function.name.clone(),
                 definition: function.definition,
-                location: function.location,
+                location: function.code.location,
                 enclosing: enclosing.clone(),
-                type_: function.type_.clone(),
-                arguments: function.arguments.to_vec(),
-                body: function.body.to_vec(),
+                type_: function.code.type_.clone(),
+                arguments: function.code.arguments.to_vec(),
+                body: function.code.body.to_vec(),
                 captures: OnceCell::new(),
                 is_value: values.contains(&function.definition),
             };
