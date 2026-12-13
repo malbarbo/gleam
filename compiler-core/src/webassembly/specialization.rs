@@ -512,21 +512,19 @@ impl<'a> Generator<'a> {
             .zip(knowns)
             .filter_map(|(argument, known)| Some((parameter_location(argument)?, (*known)?)))
             .collect();
-        let module = std::mem::replace(&mut self.current_module_name, callee.module.clone());
         self.specializations.generating.push((
             callee.base_name.clone(),
             knowns.iter().flatten().copied().collect(),
         ));
         let id = self._function(
             function,
+            &callee.module,
             name,
-            false,
             specialization,
             local_functions,
             known_arguments,
         );
         let _ = self.specializations.generating.pop();
-        self.current_module_name = module;
         id
     }
 }

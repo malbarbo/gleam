@@ -59,13 +59,13 @@ impl<'a> Generator<'a> {
                 // variables as `Nil`, like a generic result of a `panic`.
                 type_ = Monomorphizer::with_variables_bound(&type_, &type_::nil()).type_(&type_);
             }
+            let module = &self.module.name;
             let id = if function.external_webassembly.is_some() {
-                let module = self.module.name.clone();
-                self.function_external(function, &module, &type_)
+                self.function_external(function, module, &type_)
             } else if generic {
-                self.function_generic(function, &type_, false, base_name.clone())
+                self.function_generic(function, module, &type_, false, base_name.clone())
             } else {
-                self.function(function, true, base_name.clone())
+                self.function(function, module, true, base_name.clone())
             };
             if generic || function.external_webassembly.is_some() {
                 let _ = self.wasm_module.exports.add(&base_name, id.func_id());
@@ -91,16 +91,16 @@ impl<'a> Generator<'a> {
 
         for function in &self.module.definitions.functions {
             if function_name(function) == name {
+                let module = &self.module.name;
                 if function.external_webassembly.is_some() {
-                    let module = self.module.name.clone();
-                    return self.function_external(function, &module, required_type);
+                    return self.function_external(function, module, required_type);
                 }
                 let export = function.publicity.is_public();
                 let base_name = function_name(function).into();
                 return if is_generic_type(&function_type(function)) {
-                    self.function_generic(function, required_type, export, base_name)
+                    self.function_generic(function, module, required_type, export, base_name)
                 } else {
-                    self.function(function, export, base_name)
+                    self.function(function, module, export, base_name)
                 };
             }
         }
@@ -166,11 +166,12 @@ impl<'a> Generator<'a> {
         id
     }
 
+    /// Generates `function`, of the module `module`.
     pub(super) fn _function(
         &mut self,
         function: TypedFunction,
+        module: &EcoString,
         name: EcoString,
-        export: bool,
         specialization: u32,
         local_functions: HashMap<SrcSpan, Rc<LocalFunction>>,
         known_arguments: HashMap<SrcSpan, Known>,
@@ -183,6 +184,7 @@ impl<'a> Generator<'a> {
             // The code is not used, see `val_type`.
             return id;
         }
+        let saved_module_name = std::mem::replace(&mut self.current_module_name, module.clone());
         let saved_local_functions = std::mem::replace(&mut self.local_functions, local_functions);
         let saved_specialization = std::mem::replace(&mut self.specialization, specialization);
         let saved_known_arguments =
@@ -235,37 +237,45 @@ impl<'a> Generator<'a> {
         let real_id = code.finish(self);
         replace_function_body(&mut self.wasm_module, index, real_id);
         self.record_call_lines_function(index, function_name(&function).clone());
-        if export {
-            let _ = self.wasm_module.exports.add(&name, index);
-        }
+        self.current_module_name = saved_module_name;
         id
     }
 
-    fn function(&mut self, function: &TypedFunction, export: bool, base_name: EcoString) -> Id {
+    fn function(
+        &mut self,
+        function: &TypedFunction,
+        module: &EcoString,
+        export: bool,
+        base_name: EcoString,
+    ) -> Id {
         if let Some(id) = self.find_global(&base_name) {
             return id;
         }
         let specialization = self.allocate_specialization();
         let mut mono = Monomorphizer::new();
         let variables = Variables::of(&function.arguments, &function.body);
-        let module = self.current_module_name.clone();
-        self.bind_pattern_variables(&mut mono, &variables, &module);
+        self.bind_pattern_variables(&mut mono, &variables, module);
         let local_functions = collect_local_functions(&variables, specialization, &mono);
         // Resolve Generic type vars (from inner lambdas) to Nil for valid WASM types.
         let function = mono.function(function);
-        self._function(
+        let id = self._function(
             function,
-            base_name,
-            export,
+            module,
+            base_name.clone(),
             specialization,
             local_functions,
             HashMap::new(),
-        )
+        );
+        if export {
+            let _ = self.wasm_module.exports.add(&base_name, id.func_id());
+        }
+        id
     }
 
     fn function_generic(
         &mut self,
         function: &TypedFunction,
+        module: &EcoString,
         required_type: &Arc<Type>,
         export: bool,
         base_name: EcoString,
@@ -277,18 +287,21 @@ impl<'a> Generator<'a> {
         let specialization = self.allocate_specialization();
         let mut mono = Monomorphizer::with_bound(&function_type(function), required_type);
         let variables = Variables::of(&function.arguments, &function.body);
-        let module = self.current_module_name.clone();
-        self.bind_pattern_variables(&mut mono, &variables, &module);
+        self.bind_pattern_variables(&mut mono, &variables, module);
         let local_functions = collect_local_functions(&variables, specialization, &mono);
         let function = mono.function(function);
-        self._function(
+        let id = self._function(
             function,
-            name,
-            export,
+            module,
+            name.clone(),
             specialization,
             local_functions,
             HashMap::new(),
-        )
+        );
+        if export {
+            let _ = self.wasm_module.exports.add(&name, id.func_id());
+        }
+        id
     }
 
     /// Binds the type variables of the variables of a function used with a
@@ -323,16 +336,12 @@ impl<'a> Generator<'a> {
         if function.external_webassembly.is_some() {
             return self.function_external(function, module_name, required_type);
         }
-        // Track which module we're compiling for correct diagnostics.
-        let prev_module = std::mem::replace(&mut self.current_module_name, module_name.clone());
         let base_name = imported_base_name(module_name, fn_name);
-        let id = if is_generic_type(&function_type(function)) {
-            self.function_generic(function, required_type, false, base_name)
+        if is_generic_type(&function_type(function)) {
+            self.function_generic(function, module_name, required_type, false, base_name)
         } else {
-            self.function(function, false, base_name)
-        };
-        self.current_module_name = prev_module;
-        id
+            self.function(function, module_name, false, base_name)
+        }
     }
 
     /// The definition of the function `name` of the module `module`.

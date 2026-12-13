@@ -114,3 +114,17 @@ fn wrong_start_function_signature() {
         "got {error:?}"
     );
 }
+
+/// A function of the main module that only the module of `start` calls is
+/// generated with the lines of its own module.
+#[test]
+fn failure_of_a_function_of_the_main_module_that_start_calls() {
+    let output = run(
+        "pub fn main() { Nil }\n\npub fn last() {\n  echo 1\n  panic as \"in last\"\n}",
+        "import my/mod\n\npub fn start(main: fn() -> a) -> Nil {\n  main()\n  mod.last()\n}",
+    );
+    assert!(!output.status.success());
+    for expected in ["src/my/mod.gleam:4", "src/my/mod.gleam:5\n  in last"] {
+        assert!(output.stderr.contains(expected), "{}", output.stderr);
+    }
+}
