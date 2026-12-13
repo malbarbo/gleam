@@ -22,14 +22,6 @@ pub(super) enum WasmConst {
     },
 }
 
-/// The value with which the global of a constant is created.
-enum ConstValue {
-    /// The value of the constant.
-    Final(ConstExpr),
-    /// A value that the start function replaces, see `WasmConst`.
-    SetAtStart(ConstExpr),
-}
-
 impl<'a> Generator<'a> {
     pub(super) fn constants(&mut self) {
         for module_constant in &self.program.module.definitions.constants {
@@ -104,75 +96,36 @@ impl<'a> Generator<'a> {
 
         let type_ = &module_constant.type_;
         if type_.fn_types().is_some() {
-            // A function constant names the global of the closure.
-            let function = self
-                .constant_function(&module_constant.value, type_)
-                .expect("function constant to name a function");
-            let global = self.closure_of(function, type_);
-            if export {
-                let _ = self.wasm_module.exports.add(const_name, global);
-            }
-            self.register_constant(const_name, global);
-            return global;
+            return self.function_constant(module_constant);
         }
 
         match &*module_constant.value {
             Constant::Int { int_value, .. } => self.add_const(
                 const_name,
                 self.repr.int.val_type(),
-                ConstValue::Final(self.repr.int.int_const(int_value)),
+                self.repr.int.int_const(int_value),
                 export,
             ),
             Constant::Float { value, .. } => self.add_const(
                 const_name,
                 self.repr.float.val_type(),
-                ConstValue::Final(self.repr.float.float_const(value)),
+                self.repr.float.float_const(value),
                 export,
             ),
             Constant::String { value, .. } => {
-                let id = self.add_const(
-                    const_name,
-                    self.repr.string.val_type_nullable(),
-                    ConstValue::SetAtStart(self.repr.string.null_const()),
-                    export,
-                );
+                let dest = self.add_const_at_start(const_name, self.repr.string.val_type(), export);
                 let src = self.string_index(value);
-                self.consts.push(WasmConst::Global { dest: id, src });
-                id
+                self.consts.push(WasmConst::Global { dest, src });
+                dest
             }
             Constant::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
                 let record = self.tuple_record(types);
-                let type_index = record.type_index;
-                let id = self.add_const(
-                    const_name,
-                    val_type_ref_nullable(type_index),
-                    ConstValue::SetAtStart(const_expr_ref_null(type_index)),
-                    export,
-                );
-                self.consts.push(WasmConst::Struct {
-                    global_index: id,
-                    type_index,
-                    tag: None,
-                    elements: record.stored(elements).cloned().collect(),
-                });
-                id
+                self.add_struct_const(const_name, &record, None, elements.iter(), export)
             }
             Constant::List { type_, .. } => {
-                let (custom_type, _) = self.definition_expect(type_);
-                let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                let val_type = val_type_ref_nullable(supertype_index);
-                let id = self.add_const(
-                    const_name,
-                    val_type,
-                    ConstValue::SetAtStart(const_expr_ref_null(supertype_index)),
-                    export,
-                );
-                self.consts.push(WasmConst::Constant {
-                    global_index: id,
-                    value: Box::new(module_constant.value.as_ref().clone()),
-                });
-                id
+                let val_type = self.val_type(type_);
+                self.add_evaluated_const(module_constant, val_type)
             }
             Constant::Record {
                 type_,
@@ -182,129 +135,29 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let name = record_constant_name(name, record_constructor);
-                let (custom_type, args) = self.custom_type_expect(type_);
-                match custom_type {
-                    CustomType::Enum { values } => {
-                        assert!(arguments.as_ref().is_none_or(Vec::is_empty));
-                        let value = Self::enum_value_index(&values, name);
-                        self.add_const(
-                            const_name,
-                            ValType::I32,
-                            ConstValue::Final(ConstExpr::Value(Value::I32(value as i32))),
-                            export,
-                        )
-                    }
-                    CustomType::Struct { custom_type } => {
-                        self.constructed(type_, 0);
-                        let record = self.struct_record(type_, &custom_type, &args);
-                        let type_index = record.type_index;
-                        let id = self.add_const(
-                            const_name,
-                            val_type_ref_nullable(type_index),
-                            ConstValue::SetAtStart(const_expr_ref_null(type_index)),
-                            export,
-                        );
-                        self.consts.push(WasmConst::Struct {
-                            global_index: id,
-                            type_index,
-                            tag: None,
-                            elements: record
-                                .stored(arguments.iter().flatten())
-                                .map(|argument| argument.value.clone())
-                                .collect(),
-                        });
-                        id
-                    }
-                    CustomType::Union { custom_type } => {
-                        let index = type_
-                            .custom_type_inferred_variant()
-                            .expect("inferred variant index")
-                            as usize;
-                        self.constructed(type_, index);
-                        let layout = self.union_layout(type_);
-                        if layout.null() == Some(index) {
-                            let supertype_index =
-                                self.mono_union_supertype_index(type_, &custom_type);
-                            return self.add_const(
-                                const_name,
-                                val_type_ref_nullable(supertype_index),
-                                ConstValue::Final(const_expr_ref_null(supertype_index)),
-                                export,
-                            );
-                        }
-                        let record = self.variant_record(type_, &custom_type, index, &args);
-                        let type_index = record.type_index;
-                        let id = self.add_const(
-                            const_name,
-                            val_type_ref_nullable(type_index),
-                            ConstValue::SetAtStart(const_expr_ref_null(type_index)),
-                            export,
-                        );
-                        self.consts.push(WasmConst::Struct {
-                            global_index: id,
-                            type_index,
-                            tag: layout.is_tagged().then_some(index as i32),
-                            elements: record
-                                .stored(arguments.iter().flatten())
-                                .map(|argument| argument.value.clone())
-                                .collect(),
-                        });
-                        id
-                    }
-                    CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
-                        panic!("external types should not reach code generation")
-                    }
-                }
+                let arguments = arguments.iter().flatten().map(|argument| &argument.value);
+                self.record_constant(const_name, type_, name, arguments, export)
             }
             Constant::Var { name, type_, .. } => {
-                let (expr, val_type) = if type_.is_int() {
-                    (self.repr.int.int_const(&0.into()), self.repr.int.val_type())
-                } else if type_.is_float() {
-                    (self.repr.float.float_const("0"), self.repr.float.val_type())
-                } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
-                    let val_type = self.wasm_external_val_type(external);
-                    const_expr_zero(val_type)
-                } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
-                    (ConstExpr::Value(Value::I32(0)), ValType::I32)
-                } else if type_.is_string() {
-                    (
-                        self.repr.string.null_const(),
-                        self.repr.string.val_type_nullable(),
-                    )
-                } else {
-                    let type_index = self.type_index(type_);
-                    (
-                        const_expr_ref_null(type_index),
-                        val_type_ref_nullable(type_index),
-                    )
-                };
-                let id = self.add_const(const_name, val_type, ConstValue::SetAtStart(expr), export);
+                let val_type = self.val_type(type_);
+                let dest = self.add_const_at_start(const_name, val_type, export);
                 let src = self.constant_global(name);
-                self.consts.push(WasmConst::Global { dest: id, src });
-                id
+                self.consts.push(WasmConst::Global { dest, src });
+                dest
             }
             Constant::BitArray { segments, .. } => {
-                let type_index = self.type_index(&type_::bit_array());
-                let id = self.add_const(
-                    const_name,
-                    val_type_ref_nullable(type_index),
-                    ConstValue::SetAtStart(const_expr_ref_null(type_index)),
-                    export,
-                );
+                let val_type = self.val_type(type_);
                 // A literal one is the global of its bits, and any other one
                 // is created by the start function.
-                let const_ = match Bits::of_literal(segments, self.repr.float) {
-                    Some(bits) => WasmConst::Global {
-                        dest: id,
-                        src: self.bit_array_global(bits),
-                    },
-                    None => WasmConst::Constant {
-                        global_index: id,
-                        value: Box::new(module_constant.value.as_ref().clone()),
-                    },
-                };
-                self.consts.push(const_);
-                id
+                match Bits::of_literal(segments, self.repr.float) {
+                    Some(bits) => {
+                        let dest = self.add_const_at_start(const_name, val_type, export);
+                        let src = self.bit_array_global(bits);
+                        self.consts.push(WasmConst::Global { dest, src });
+                        dest
+                    }
+                    None => self.add_evaluated_const(module_constant, val_type),
+                }
             }
             Constant::RecordUpdate { .. } => {
                 panic!("record update constants should not reach code generation")
@@ -313,23 +166,58 @@ impl<'a> Generator<'a> {
                 if *operator != BinOp::Concatenate {
                     unreachable!("invalid constant binop made it to code generation");
                 }
-                let id = self.add_const(
-                    const_name,
-                    self.repr.string.val_type_nullable(),
-                    ConstValue::SetAtStart(self.repr.string.null_const()),
-                    export,
-                );
-                self.consts.push(WasmConst::Constant {
-                    global_index: id,
-                    value: Box::new(module_constant.value.as_ref().clone()),
-                });
-                id
+                self.add_evaluated_const(module_constant, self.repr.string.val_type())
             }
             Constant::Todo { .. } => {
                 panic!("todo constants should not reach code generation")
             }
             Constant::Invalid { .. } => {
                 panic!("invalid constants should not reach code generation")
+            }
+        }
+    }
+
+    /// The global of the constant `module_constant` whose value is a function: the
+    /// one of its closure.
+    fn function_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
+        let type_ = &module_constant.type_;
+        let function = self
+            .constant_function(&module_constant.value, type_)
+            .expect("function constant to name a function");
+        let global = self.closure_of(function, type_);
+        if module_constant.publicity.is_public() {
+            let _ = self.wasm_module.exports.add(&module_constant.name, global);
+        }
+        self.register_constant(&module_constant.name, global);
+        global
+    }
+
+    /// The global of the constant `const_name` whose value is the constructor
+    /// `name` of `type_` with `arguments`.
+    fn record_constant<'c>(
+        &mut self,
+        const_name: &EcoString,
+        type_: &Arc<Type>,
+        name: &EcoString,
+        arguments: impl Iterator<Item = &'c TypedConstant>,
+        export: bool,
+    ) -> GlobalId {
+        if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
+            let value = Self::enum_value_index(&values, name);
+            let value = ConstExpr::Value(Value::I32(value as i32));
+            return self.add_const(const_name, ValType::I32, value, export);
+        }
+        let index = self.constructor_index(type_, name);
+        let (value, record) = self.constructed_value(type_, index);
+        match value {
+            ConstructedValue::Null => self.add_const(
+                const_name,
+                val_type_ref_nullable(record.type_index),
+                const_expr_ref_null(record.type_index),
+                export,
+            ),
+            ConstructedValue::Struct { tag } => {
+                self.add_struct_const(const_name, &record, tag, arguments, export)
             }
         }
     }
@@ -505,18 +393,75 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// The global of a constant with the value `value`.
     fn add_const(
         &mut self,
         name: &EcoString,
         val_type: ValType,
-        value: ConstValue,
+        value: ConstExpr,
         export: bool,
     ) -> GlobalId {
-        let (expr, mutable) = match value {
-            ConstValue::Final(expr) => (expr, false),
-            ConstValue::SetAtStart(expr) => (expr, true),
-        };
-        let global = self.add_global(name, val_type, expr, mutable);
+        self.add_const_global(name, val_type, value, false, export)
+    }
+
+    /// The global of a constant of type `val_type` whose value is set by the
+    /// start function, see `WasmConst`.
+    fn add_const_at_start(
+        &mut self,
+        name: &EcoString,
+        val_type: ValType,
+        export: bool,
+    ) -> GlobalId {
+        let (zero, val_type) = const_expr_zero(val_type);
+        self.add_const_global(name, val_type, zero, true, export)
+    }
+
+    /// The global of a constant that the start function sets to the struct of
+    /// `record` with `values`.
+    fn add_struct_const<'c>(
+        &mut self,
+        name: &EcoString,
+        record: &Record,
+        tag: Option<i32>,
+        values: impl Iterator<Item = &'c TypedConstant>,
+        export: bool,
+    ) -> GlobalId {
+        let type_index = record.type_index;
+        let global_index = self.add_const_at_start(name, val_type_ref(type_index), export);
+        self.consts.push(WasmConst::Struct {
+            global_index,
+            type_index,
+            tag,
+            elements: record.stored(values).cloned().collect(),
+        });
+        global_index
+    }
+
+    /// The global of `module_constant`, of type `val_type`, whose value the start
+    /// function evaluates.
+    fn add_evaluated_const(
+        &mut self,
+        module_constant: &TypedModuleConstant,
+        val_type: ValType,
+    ) -> GlobalId {
+        let export = module_constant.publicity.is_public();
+        let global_index = self.add_const_at_start(&module_constant.name, val_type, export);
+        self.consts.push(WasmConst::Constant {
+            global_index,
+            value: module_constant.value.clone(),
+        });
+        global_index
+    }
+
+    fn add_const_global(
+        &mut self,
+        name: &EcoString,
+        val_type: ValType,
+        value: ConstExpr,
+        mutable: bool,
+        export: bool,
+    ) -> GlobalId {
+        let global = self.add_global(name, val_type, value, mutable);
         if export {
             let _ = self.wasm_module.exports.add(name, global);
         }

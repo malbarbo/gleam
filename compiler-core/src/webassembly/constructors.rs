@@ -13,10 +13,13 @@ type PendingFunction<'a> = (
     Box<dyn FnOnce(&mut Generator<'a>) -> FunctionId + 'a>,
 );
 
-/// The value that the function of a constructor creates.
-enum ConstructedValue {
+/// What a value of a constructor is, see `constructed_value`.
+pub(super) enum ConstructedValue {
     Null,
-    Struct { tag: Option<i32> },
+    /// The struct of the record, with the fields that it stores after the tag.
+    Struct {
+        tag: Option<i32>,
+    },
 }
 
 /// Which constructors the program uses.
@@ -41,7 +44,7 @@ impl<'a> Generator<'a> {
         index: usize,
     ) -> FunctionId {
         self.constructed(&return_, index);
-        let (custom_type, args) = self.custom_type_expect(&return_);
+        let (custom_type, _) = self.custom_type_expect(&return_);
         let key = match &custom_type {
             CustomType::Union { custom_type } => {
                 TypeKey::variant(&return_, &constructor_at(custom_type, index).name)
@@ -58,9 +61,7 @@ impl<'a> Generator<'a> {
             key,
         );
 
-        self.get_function_builtin(builtin, |s| {
-            s.code_variant_constructor(&return_, &custom_type, &args, index)
-        })
+        self.get_function_builtin(builtin, |s| s.code_variant_constructor(&return_, index))
     }
 
     pub(super) fn ok_variant_constructor(&mut self, ok: Arc<Type>, error: Arc<Type>) -> FunctionId {
@@ -91,14 +92,16 @@ impl<'a> Generator<'a> {
         )
     }
 
-    fn code_variant_constructor(
+    /// What the value of the constructor at `index` of `type_` is, and its record.
+    /// The caller makes the value, so it is recorded as constructed.
+    pub(super) fn constructed_value(
         &mut self,
-        return_: &Arc<Type>,
-        custom_type: &CustomType,
-        args: &[Arc<Type>],
+        type_: &Arc<Type>,
         index: usize,
-    ) -> FunctionId {
-        let (value, record) = match custom_type {
+    ) -> (ConstructedValue, Record) {
+        self.constructed(type_, index);
+        let (custom_type, args) = self.custom_type_expect(type_);
+        match custom_type {
             CustomType::External(_)
             | CustomType::Runtime { .. }
             | CustomType::Array
@@ -106,12 +109,12 @@ impl<'a> Generator<'a> {
                 panic!("external/enum types should not reach code generation")
             }
             CustomType::Struct { custom_type } => {
-                let record = self.struct_record(return_, custom_type, args);
+                let record = self.struct_record(type_, &custom_type, &args);
                 (ConstructedValue::Struct { tag: None }, record)
             }
             CustomType::Union { custom_type } => {
-                let record = self.variant_record(return_, custom_type, index, args);
-                let layout = self.union_layout(return_);
+                let record = self.variant_record(type_, &custom_type, index, &args);
+                let layout = self.union_layout(type_);
                 let value = if layout.null() == Some(index) {
                     ConstructedValue::Null
                 } else {
@@ -121,7 +124,11 @@ impl<'a> Generator<'a> {
                 };
                 (value, record)
             }
-        };
+        }
+    }
+
+    fn code_variant_constructor(&mut self, return_: &Arc<Type>, index: usize) -> FunctionId {
+        let (value, record) = self.constructed_value(return_, index);
         let result_type = self.val_type(return_);
         // Params in Gleam (declaration) order — this is the function signature.
         let params = self.val_types(record.types().cloned());
@@ -182,7 +189,7 @@ impl<'a> Generator<'a> {
     /// Records that the program constructs values of the constructor at
     /// `index` of `type_`, and generates the bodies of its functions, see
     /// `get_function_constructor`.
-    pub(super) fn constructed(&mut self, type_: &Arc<Type>, index: usize) {
+    fn constructed(&mut self, type_: &Arc<Type>, index: usize) {
         let name = qualified_type_name(&self.represent(type_));
         if !self
             .constructors
