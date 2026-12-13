@@ -36,6 +36,7 @@ mod runtime;
 mod scope;
 mod specialization;
 mod stack;
+mod start;
 mod stdlib;
 mod string;
 mod string_operations;
@@ -2736,23 +2737,6 @@ impl<'a> Generator<'a> {
                 name: reference.name.clone(),
             });
         }
-    }
-
-    /// The function of `start`, used with `main`, whose type is `type_`, and
-    /// the closure of `main`, when the config has `start`.
-    fn main_start(
-        &mut self,
-        main: FunctionId,
-        type_: &Arc<Type>,
-    ) -> Option<(FunctionId, GlobalId)> {
-        let start = self.start.clone()?;
-        let (_, result) = type_.fn_types().expect("the type of main");
-        let start_type =
-            Monomorphizer::with_variables_bound(&start.type_, &result).type_(&start.type_);
-        let function = self
-            .function_imported(&start.module, &start.name, &start_type)
-            .func_id();
-        Some((function, self.closure_of(main, type_)))
     }
 
     fn function_imported(
