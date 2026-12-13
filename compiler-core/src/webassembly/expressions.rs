@@ -181,28 +181,17 @@ impl<'a> Generator<'a> {
                 left,
                 right,
                 ..
-            } => match self.checked_int_bin_op(operator, right) {
-                Some(operation) => {
-                    let _ = instructions
-                        .expression(self, scope.clone(), left)
-                        .expression(self, scope, right);
-                    self.checked_int_operation(instructions, operation, location.start);
-                }
-                None => {
-                    self.expression_bin_op(scope, instructions, operator, left, right);
-                }
-            },
+            } => {
+                let operands = [left.as_ref(), right.as_ref()].map(Operand::Expression);
+                self.binary_operation(&scope, instructions, operator, *location, operands);
+            }
             TypedExpr::NegateInt {
                 location, value, ..
             } => {
                 let _ = instructions
                     .int_const(&0.into())
                     .expression(self, scope, value);
-                if self.checks_int_overflow() {
-                    self.checked_int_operation(instructions, IntOperation::Sub, location.start);
-                } else {
-                    let _ = instructions.int_sub();
-                }
+                self.int_operation(instructions, IntOperation::Sub, location.start);
             }
             TypedExpr::NegateBool { value, .. } => {
                 let _ = instructions.expression(self, scope, value).bool_not();
@@ -498,92 +487,6 @@ impl<'a> Generator<'a> {
             expression.location().start,
             message.as_deref(),
         );
-    }
-
-    /// The locals for the operands of a division that checks its divisor, which
-    /// reads them again. An operand that is a local variable is read from its
-    /// local, and another one is stored in a new local.
-    fn div_operands(
-        &mut self,
-        scope: &Scope,
-        operator: &BinOp,
-        left: &TypedExpr,
-        right: &TypedExpr,
-    ) -> Option<(LocalId, LocalId)> {
-        if !matches!(
-            operator,
-            BinOp::DivInt | BinOp::RemainderInt | BinOp::DivFloat
-        ) || divisor_is_safe(operator, right)
-        {
-            return None;
-        }
-        let mut operand = |expression: &TypedExpr, prefix| match expression.var_name() {
-            Some(name) if expression.is_local_var() => scope.local(name),
-            _ => self.named_local(&expression.type_(), prefix, expression.location()),
-        };
-        Some((operand(left, "div_left"), operand(right, "div_right")))
-    }
-
-    fn expression_bin_op(
-        &mut self,
-        scope: Scope,
-        instructions: &mut Instructions<'_, '_>,
-        name: &BinOp,
-        left: &TypedExpr,
-        right: &TypedExpr,
-    ) {
-        let div_operands = self.div_operands(&scope, name, left, right);
-        let _ = instructions
-            .expression(self, scope.clone(), left)
-            .expression(self, scope.clone(), right);
-
-        let _ = match name {
-            BinOp::And | BinOp::Or => {
-                unreachable!("short-circuit operators are generated in _expression")
-            }
-            // Int
-            BinOp::AddInt => instructions.int_add(),
-            BinOp::SubInt => instructions.int_sub(),
-            BinOp::MultInt => instructions.int_mul(),
-            BinOp::DivInt => match div_operands {
-                Some((left, right)) => instructions.int_div(left, right),
-                None => instructions.int_div_s(),
-            },
-            BinOp::RemainderInt => match div_operands {
-                Some((left, right)) => instructions.int_rem(left, right),
-                None => instructions.int_rem_s(),
-            },
-            BinOp::LtInt => instructions.int_lt(),
-            BinOp::LtEqInt => instructions.int_le(),
-            BinOp::GtInt => instructions.int_gt(),
-            BinOp::GtEqInt => instructions.int_ge(),
-            // Float
-            BinOp::AddFloat => instructions.float_add(),
-            BinOp::SubFloat => instructions.float_sub(),
-            BinOp::MultFloat => instructions.float_mul(),
-            BinOp::DivFloat => match div_operands {
-                Some((left, right)) => instructions.float_div(left, right),
-                None => instructions.float_div_raw(),
-            },
-            BinOp::LtFloat => instructions.float_lt(),
-            BinOp::LtEqFloat => instructions.float_le(),
-            BinOp::GtFloat => instructions.float_gt(),
-            BinOp::GtEqFloat => instructions.float_ge(),
-            // String
-            BinOp::Concatenate => {
-                let concat = self.function_string_concat();
-                instructions.call(concat)
-            }
-            // Eq
-            BinOp::Eq | BinOp::NotEq => {
-                let eq = self.function_eq(&left.type_());
-                let _ = instructions.eq(eq);
-                if let BinOp::NotEq = name {
-                    let _ = instructions.bool_not();
-                }
-                instructions
-            }
-        };
     }
 
     /// The value of the local variable `name`, defined at `definition`.

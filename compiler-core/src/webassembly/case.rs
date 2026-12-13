@@ -166,24 +166,6 @@ impl<'a> Generator<'a> {
         scope
     }
 
-    /// The locals for the operands of a division in a guard, see
-    /// `Generator::div_operands`.
-    fn guard_div_operands(
-        &mut self,
-        scope: &Scope,
-        left: &TypedClauseGuard,
-        right: &TypedClauseGuard,
-    ) -> (LocalId, LocalId) {
-        let mut operand = |guard: &TypedClauseGuard, prefix| {
-            if let ClauseGuard::Var { name, .. } = guard {
-                scope.local(name)
-            } else {
-                self.named_local(&guard.type_(), prefix, guard.location())
-            }
-        };
-        (operand(left, "div_left"), operand(right, "div_right"))
-    }
-
     pub(super) fn _clause_guard(
         &mut self,
         scope: &Scope,
@@ -192,148 +174,47 @@ impl<'a> Generator<'a> {
     ) {
         match guard {
             ClauseGuard::BinaryOperator {
+                operator: BinOp::Or,
+                left,
+                right,
+                ..
+            } => {
+                let _ = instructions.clause_guard(self, scope, left).if_else(
+                    BOOL_VALTYPE,
+                    |then_s| {
+                        let _ = then_s.bool_const(true);
+                    },
+                    |else_s| {
+                        let _ = else_s.clause_guard(self, scope, right);
+                    },
+                );
+            }
+            ClauseGuard::BinaryOperator {
+                operator: BinOp::And,
+                left,
+                right,
+                ..
+            } => {
+                let _ = instructions.clause_guard(self, scope, left).if_else(
+                    BOOL_VALTYPE,
+                    |then_s| {
+                        let _ = then_s.clause_guard(self, scope, right);
+                    },
+                    |else_s| {
+                        let _ = else_s.bool_const(false);
+                    },
+                );
+            }
+            ClauseGuard::BinaryOperator {
+                location,
                 operator,
                 left,
                 right,
                 ..
-            } => match operator {
-                BinOp::Or => {
-                    let _ = instructions.clause_guard(self, scope, left).if_else(
-                        BOOL_VALTYPE,
-                        |then_s| {
-                            let _ = then_s.bool_const(true);
-                        },
-                        |else_s| {
-                            let _ = else_s.clause_guard(self, scope, right);
-                        },
-                    );
-                }
-                BinOp::And => {
-                    let _ = instructions.clause_guard(self, scope, left).if_else(
-                        BOOL_VALTYPE,
-                        |then_s| {
-                            let _ = then_s.clause_guard(self, scope, right);
-                        },
-                        |else_s| {
-                            let _ = else_s.bool_const(false);
-                        },
-                    );
-                }
-                BinOp::AddInt => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    self.guard_int_operation(instructions, IntOperation::Add, guard, |i| {
-                        let _ = i.int_add();
-                    });
-                }
-                BinOp::SubInt => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    self.guard_int_operation(instructions, IntOperation::Sub, guard, |i| {
-                        let _ = i.int_sub();
-                    });
-                }
-                BinOp::MultInt => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    self.guard_int_operation(instructions, IntOperation::Mul, guard, |i| {
-                        let _ = i.int_mul();
-                    });
-                }
-                BinOp::RemainderInt => {
-                    let (a, b) = self.guard_div_operands(scope, left, right);
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .int_rem(a, b);
-                }
-                BinOp::DivInt => {
-                    let (a, b) = self.guard_div_operands(scope, left, right);
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    self.guard_int_operation(instructions, IntOperation::Div, guard, |i| {
-                        let _ = i.int_div(a, b);
-                    });
-                }
-                BinOp::GtInt => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .int_gt();
-                }
-                BinOp::GtEqInt => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .int_ge();
-                }
-                BinOp::LtInt => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .int_lt();
-                }
-                BinOp::LtEqInt => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .int_le();
-                }
-                BinOp::AddFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_add();
-                }
-                BinOp::SubFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_sub();
-                }
-                BinOp::MultFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_mul();
-                }
-                BinOp::DivFloat => {
-                    let (a, b) = self.guard_div_operands(scope, left, right);
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_div(a, b);
-                }
-                BinOp::GtFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_gt();
-                }
-                BinOp::GtEqFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_ge();
-                }
-                BinOp::LtFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_lt();
-                }
-                BinOp::LtEqFloat => {
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .float_le();
-                }
-                BinOp::Eq => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    let eq = self.function_eq(&left.type_());
-                    let _ = instructions.eq(eq);
-                }
-                BinOp::NotEq => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    let eq = self.function_eq(&left.type_());
-                    let _ = instructions.eq(eq).bool_not();
-                }
-                BinOp::Concatenate => {
-                    let _ =
-                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
-                    let concat = self.function_string_concat();
-                    let _ = instructions.call(concat);
-                }
-            },
+            } => {
+                let operands = [left.as_ref(), right.as_ref()].map(Operand::Guard);
+                self.binary_operation(scope, instructions, operator, *location, operands);
+            }
             ClauseGuard::Not { expression, .. } => {
                 let _ = instructions
                     .clause_guard(self, scope, expression)

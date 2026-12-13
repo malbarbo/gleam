@@ -558,18 +558,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn clause_guards<'c>(
-        &mut self,
-        generator: &mut Generator<'_>,
-        scope: &Scope,
-        guards: impl IntoIterator<Item = &'c TypedClauseGuard>,
-    ) -> &mut Self {
-        for guard in guards {
-            generator._clause_guard(scope, self, guard);
-        }
-        self
-    }
-
     pub(super) fn ref_null(&mut self, ty: HeapType) -> &mut Self {
         let _ = self.seq.as_mut().ref_null(RefType {
             nullable: true,

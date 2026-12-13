@@ -653,26 +653,6 @@ impl Generator<'_> {
         let _ = instructions.int_sub();
     }
 
-    /// `[Int Int] -> [Int]`: `operation` in the size of a segment at
-    /// `location`, checked there when the module checks.
-    pub(super) fn size_operation(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        operation: IntOperation,
-        location: SrcSpan,
-    ) {
-        if self.checks_int_overflow() {
-            self.checked_int_operation(instructions, operation, location.start);
-        } else {
-            let _ = match operation {
-                IntOperation::Add => instructions.int_add(),
-                IntOperation::Sub => instructions.int_sub(),
-                IntOperation::Mul => instructions.int_mul(),
-                IntOperation::Div => unreachable!("a division in a size is not checked"),
-            };
-        }
-    }
-
     /// Replaces the `Bits` of the runtime on the stack by its field `label`.
     fn bits_field(&mut self, instructions: &mut Instructions<'_, '_>, label: &str) {
         let bits_type = bits_type();
@@ -720,7 +700,7 @@ impl Generator<'_> {
                     evaluate(self, instructions, size);
                     if unit != BigInt::from(1) {
                         let _ = instructions.int_const(&unit);
-                        self.size_operation(instructions, IntOperation::Mul, segment.location);
+                        self.int_operation(instructions, IntOperation::Mul, segment.location.start);
                     }
                     let _ = instructions.local_set(local);
                     Some(SizeOption::Local(local))

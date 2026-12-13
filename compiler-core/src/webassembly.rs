@@ -44,6 +44,7 @@ mod local_functions;
 mod memory;
 mod monomorphize;
 mod numbers;
+mod operators;
 mod overflow;
 mod panic;
 mod patterns;
@@ -94,7 +95,8 @@ use literals::validate_numeric_literals;
 use local_functions::*;
 use memory::*;
 use monomorphize::*;
-use overflow::{IntOperation, divisor_is_safe};
+use operators::Operand;
+use overflow::IntOperation;
 use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, Failures, STACK_OVERFLOW_TRY,
     run_error_type,
@@ -426,8 +428,6 @@ struct Generator<'a> {
     failures: Failures,
     /// The global of `global_get` and `global_set`, see `global`.
     state_global: Option<GlobalId>,
-    /// The functions that check the `Int` operations, see `overflow`.
-    checked_int: HashMap<IntOperation, FunctionId>,
     /// With `stack_overflow = "fail"`, see `stack`.
     stack_depth: Option<stack::StackDepth>,
     /// With `call_lines`, see `lines`.
@@ -496,7 +496,6 @@ impl<'a> Generator<'a> {
             context: FunctionContext::outside(&program.module.name),
             failures: Failures::default(),
             state_global: None,
-            checked_int: HashMap::new(),
             stack_depth: None,
             lines: call_lines.then(lines::LineRecords::default),
             javascript_host,

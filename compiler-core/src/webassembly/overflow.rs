@@ -12,22 +12,27 @@
 use super::*;
 
 /// An `Int` operation that can overflow.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum IntOperation {
     Add,
     Sub,
     Mul,
-    /// `MIN / -1`, as `x / 0` is 0.
-    Div,
+    /// The smallest `Int` divided by -1, as `x / 0` is 0. The modular division
+    /// stores its operands in the two locals.
+    Div {
+        dividend: LocalId,
+        divisor: LocalId,
+    },
 }
 
 impl IntOperation {
-    fn name(self) -> &'static str {
+    /// The name of the function that checks the operation.
+    fn checked_name(self) -> &'static str {
         match self {
             IntOperation::Add => "_int_add_checked",
             IntOperation::Sub => "_int_sub_checked",
             IntOperation::Mul => "_int_mul_checked",
-            IntOperation::Div => "_int_div_checked",
+            IntOperation::Div { .. } => "_int_div_checked",
         }
     }
 }
@@ -39,17 +44,28 @@ impl Generator<'_> {
         self.config.int_overflow == WasmIntOverflow::Fail && !self.in_runtime()
     }
 
-    /// `[Int Int] -> [Int]`: `operation` of the two `Int`s, which fails at
-    /// `start` when the result does not fit.
-    pub(super) fn checked_int_operation(
+    /// `[Int Int] -> [Int]`: `operation` of the two `Int`s. When the module
+    /// checks, it fails at `start` when the result does not fit, and otherwise
+    /// the result wraps.
+    pub(super) fn int_operation(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         operation: IntOperation,
         start: u32,
     ) {
-        self.push_failure_location(instructions, start);
-        let function = self.function_checked_int(operation);
-        let _ = instructions.call(function);
+        if self.checks_int_overflow() {
+            self.push_failure_location(instructions, start);
+            let name = operation.checked_name();
+            let function = self.function_once(name.into(), |s| s.code_checked_int(name, operation));
+            let _ = instructions.call(function);
+            return;
+        }
+        let _ = match operation {
+            IntOperation::Add => instructions.int_add(),
+            IntOperation::Sub => instructions.int_sub(),
+            IntOperation::Mul => instructions.int_mul(),
+            IntOperation::Div { dividend, divisor } => instructions.int_div(dividend, divisor),
+        };
     }
 
     /// The function of `builtin`, which is `float.truncate` or
@@ -104,10 +120,7 @@ impl Generator<'_> {
     }
 
     /// `name(a, b, location..)`, with the values of `push_failure_location`.
-    fn function_checked_int(&mut self, operation: IntOperation) -> FunctionId {
-        if let Some(function) = self.checked_int.get(&operation) {
-            return *function;
-        }
+    fn code_checked_int(&mut self, name: &str, operation: IntOperation) -> FunctionId {
         let int_vt = self.repr.int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
@@ -115,7 +128,7 @@ impl Generator<'_> {
         let result = self.wasm_local(int_vt);
         let mut params = vec![a, b];
         params.extend(&location);
-        let mut function = Function::new(self, operation.name(), &params, &[int_vt]);
+        let mut function = Function::new(self, name, &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let min = -(BigInt::from(1) << (instructions.int_bits() - 1));
         let fail = |generator: &mut Generator<'_>, instructions: &mut Instructions<'_, '_>| {
@@ -196,7 +209,7 @@ impl Generator<'_> {
                     fail(self, &mut instructions);
                 }
             },
-            IntOperation::Div => {
+            IntOperation::Div { .. } => {
                 let _ = instructions
                     .local_get(a)
                     .int_const(&min)
@@ -211,78 +224,6 @@ impl Generator<'_> {
             }
         }
         let _ = instructions.local_get(result);
-        let function = function.finish(self);
-        let _ = self.checked_int.insert(operation, function);
-        function
-    }
-
-    /// The checked operation of `operator` with the divisor `right`, or
-    /// `None` when it does not overflow or the module does not check.
-    pub(super) fn checked_int_bin_op(
-        &self,
-        operator: &BinOp,
-        right: &TypedExpr,
-    ) -> Option<IntOperation> {
-        if !self.checks_int_overflow() {
-            return None;
-        }
-        match operator {
-            BinOp::AddInt => Some(IntOperation::Add),
-            BinOp::SubInt => Some(IntOperation::Sub),
-            BinOp::MultInt => Some(IntOperation::Mul),
-            BinOp::DivInt if !divisor_is_safe(operator, right) => Some(IntOperation::Div),
-            BinOp::DivInt
-            | BinOp::RemainderInt
-            | BinOp::And
-            | BinOp::Or
-            | BinOp::Eq
-            | BinOp::NotEq
-            | BinOp::LtInt
-            | BinOp::LtEqInt
-            | BinOp::GtInt
-            | BinOp::GtEqInt
-            | BinOp::AddFloat
-            | BinOp::SubFloat
-            | BinOp::MultFloat
-            | BinOp::DivFloat
-            | BinOp::LtFloat
-            | BinOp::LtEqFloat
-            | BinOp::GtFloat
-            | BinOp::GtEqFloat
-            | BinOp::Concatenate => None,
-        }
-    }
-
-    /// `[Int Int] -> [Int]`: `operation` of a guard, checked at the guard
-    /// when the module checks, and `modular` otherwise.
-    pub(super) fn guard_int_operation(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        operation: IntOperation,
-        guard: &TypedClauseGuard,
-        modular: impl FnOnce(&mut Instructions<'_, '_>),
-    ) {
-        if self.checks_int_overflow() {
-            self.checked_int_operation(instructions, operation, guard.location().start);
-        } else {
-            modular(instructions);
-        }
-    }
-}
-
-/// Whether `divisor` is a literal for which the wasm instruction of
-/// `operator` gives the Gleam result: not 0, which gives 0 instead of
-/// trapping (or an infinity), nor -1 for `/`, as `MIN / -1` wraps.
-pub(super) fn divisor_is_safe(operator: &BinOp, divisor: &TypedExpr) -> bool {
-    match (operator, divisor) {
-        (BinOp::DivInt, TypedExpr::Int { int_value, .. }) => {
-            *int_value != 0.into() && *int_value != (-1).into()
-        }
-        (BinOp::RemainderInt, TypedExpr::Int { int_value, .. }) => *int_value != 0.into(),
-        // Also not 0 as an `f32`.
-        (BinOp::DivFloat, TypedExpr::Float { float_value, .. }) => {
-            float_value.value() as f32 != 0.0
-        }
-        _ => false,
+        function.finish(self)
     }
 }

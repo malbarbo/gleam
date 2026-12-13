@@ -349,7 +349,7 @@ impl Generator<'_> {
         self.bit_array_size(scope, instructions, size);
         if unit != 1 {
             let _ = instructions.int_const(&unit.into());
-            self.size_operation(instructions, IntOperation::Mul, size.location());
+            self.int_operation(instructions, IntOperation::Mul, size.location().start);
         }
         let _ = instructions
             .local_tee(local)
@@ -400,15 +400,15 @@ impl Generator<'_> {
                 self.bit_array_size(scope, instructions, right);
                 let _ = match operator {
                     IntOperator::Add => {
-                        self.size_operation(instructions, IntOperation::Add, *location);
+                        self.int_operation(instructions, IntOperation::Add, location.start);
                         instructions
                     }
                     IntOperator::Subtract => {
-                        self.size_operation(instructions, IntOperation::Sub, *location);
+                        self.int_operation(instructions, IntOperation::Sub, location.start);
                         instructions
                     }
                     IntOperator::Multiply => {
-                        self.size_operation(instructions, IntOperation::Mul, *location);
+                        self.int_operation(instructions, IntOperation::Mul, location.start);
                         instructions
                     }
                     IntOperator::Divide | IntOperator::Remainder => {
