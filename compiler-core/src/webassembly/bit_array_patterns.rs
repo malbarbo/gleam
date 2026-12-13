@@ -145,18 +145,8 @@ impl Generator<'_> {
         if let Pattern::Assign { name, pattern, .. } = value
             && let Pattern::String { value: string, .. } = pattern.as_ref()
         {
-            // The string of the literal is the value of the assignment.
-            let literal = BitArraySegment {
-                value: pattern.clone(),
-                ..segment.clone()
-            };
-            let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
-                .expect("literal string segment");
-            self.pattern_literal(instructions, matching, bits, last);
-            let local = self.pattern_local(value);
-            let index = self.string_index(string);
-            let _ = instructions.global_as_non_null(index).local_set(local);
-            matching.match_.bind(name, local);
+            let assigned = (name, pattern.as_ref(), string);
+            self.pattern_assigned_string(instructions, matching, segment, assigned, last);
             return;
         }
         if let Pattern::Int { int_value, .. } = value
@@ -183,79 +173,15 @@ impl Generator<'_> {
                 size
             }
             None => {
-                // The rest of the bit array, of whole bytes for `bytes`.
-                let local = self.wasm_local(self.repr.int.val_type());
-                let _ = instructions.local_get(matching.size);
-                push_position(instructions, &matching.position);
-                let _ = instructions.int_sub().local_tee(local);
-                if segment.has_bytes_option() {
-                    let _ = instructions
-                        .int_const(&7.into())
-                        .int_and()
-                        .int_eqz()
-                        .bool_not()
-                        .br_if(matching.match_.fail_target);
-                } else {
-                    let _ = instructions.drop();
-                }
-                SegmentSize::Local(local)
+                let whole_bytes = segment.has_bytes_option();
+                SegmentSize::Local(self.rest_size(instructions, matching, whole_bytes))
             }
         };
         // A float is read even when discarded, as it must be finite.
         if !value.is_discard() || matches!(kind, SegmentKind::Float(_)) {
-            let name = match kind {
-                SegmentKind::Int(_) => "bit_array_read_int",
-                SegmentKind::Float(_) => "bit_array_read_float",
-                SegmentKind::Bits => "bit_array_read_bits",
-                SegmentKind::String(_) | SegmentKind::Codepoint(_) => {
-                    panic!("invalid bit array segment {kind:?}")
-                }
-            };
-            if let SegmentKind::Int(endianness) = kind
-                && self.read_can_overflow(instructions.int_bits(), value, &size, segment.signed())
-            {
-                self.check_int_fits(instructions, matching, &size, endianness, segment);
-            }
-            self.push_read_arguments(instructions, matching, &size);
-            let mut arguments = vec![type_::bit_array(), type_::int(), type_::int()];
-            if let Some(endianness) = kind.endianness() {
-                arguments.push(type_::bool());
-                push_is_little(instructions, endianness);
-            }
-            if let SegmentKind::Int(_) = kind {
-                arguments.push(type_::bool());
-                let _ = instructions.bool_const(segment.signed());
-            }
-            let read =
-                self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
-            let _ = instructions.call(read);
-            if let SegmentKind::Float(_) = kind {
-                // It is finite when subtracting it from itself gives 0.
-                let float = self.wasm_local(self.repr.float.val_type());
-                let _ = instructions
-                    .local_tee(float)
-                    .local_get(float)
-                    .float_sub()
-                    .float_const("0.0")
-                    .float_ne()
-                    .br_if(matching.match_.fail_target)
-                    .local_get(float);
-            }
+            self.read_segment(instructions, matching, segment, kind, &size);
             if let Pattern::Float { value, .. } = value {
-                // A float is equal to the literal when its bits are, so 0.0
-                // and -0.0 are different.
-                let value = self.repr.float.literal_value(value);
-                let _ = match self.repr.float {
-                    WasmFloat::F32 => instructions
-                        .float_reinterpret()
-                        .i32_const((value as f32).to_bits() as i32)
-                        .i32_ne(),
-                    WasmFloat::F64 => instructions
-                        .float_reinterpret()
-                        .i64_const(value.to_bits() as i64)
-                        .i64_ne(),
-                };
-                let _ = instructions.br_if(matching.match_.fail_target);
+                self.pattern_float_bits(instructions, matching, value);
             } else {
                 self._pattern(matching.match_, instructions, value);
             }
@@ -263,6 +189,130 @@ impl Generator<'_> {
         if !last {
             self.advance(instructions, matching, size);
         }
+    }
+
+    /// Matches `segment`, the literal `string` of `pattern` with the name `name`.
+    fn pattern_assigned_string(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &mut BitArrayMatch<'_>,
+        segment: &TypedPatternBitArraySegment,
+        (name, pattern, string): (&EcoString, &TypedPattern, &EcoString),
+        last: bool,
+    ) {
+        let literal = BitArraySegment {
+            value: Box::new(pattern.clone()),
+            ..segment.clone()
+        };
+        let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
+            .expect("literal string segment");
+        self.pattern_literal(instructions, matching, bits, last);
+        let local = self.pattern_local(&segment.value);
+        let index = self.string_index(string);
+        let _ = instructions.global_as_non_null(index).local_set(local);
+        matching.match_.bind(name, local);
+    }
+
+    /// The size of the rest of the bit array, in a local that fails the match when
+    /// it is not of `whole_bytes`, if it has to be.
+    fn rest_size(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &BitArrayMatch<'_>,
+        whole_bytes: bool,
+    ) -> LocalId {
+        let local = self.wasm_local(self.repr.int.val_type());
+        let _ = instructions.local_get(matching.size);
+        push_position(instructions, &matching.position);
+        let _ = instructions.int_sub().local_tee(local);
+        let _ = if whole_bytes {
+            instructions
+                .int_const(&7.into())
+                .int_and()
+                .int_eqz()
+                .bool_not()
+                .br_if(matching.match_.fail_target)
+        } else {
+            instructions.drop()
+        };
+        local
+    }
+
+    /// Pushes the value of `segment`, of `size` bits from the position. Fails the
+    /// match when it is a float that is not finite.
+    fn read_segment(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &BitArrayMatch<'_>,
+        segment: &TypedPatternBitArraySegment,
+        kind: SegmentKind,
+        size: &SegmentSize,
+    ) {
+        let name = match kind {
+            SegmentKind::Int(_) => "bit_array_read_int",
+            SegmentKind::Float(_) => "bit_array_read_float",
+            SegmentKind::Bits => "bit_array_read_bits",
+            SegmentKind::String(_) | SegmentKind::Codepoint(_) => {
+                panic!("invalid bit array segment {kind:?}")
+            }
+        };
+        if let SegmentKind::Int(endianness) = kind
+            && self.read_can_overflow(
+                instructions.int_bits(),
+                &segment.value,
+                size,
+                segment.signed(),
+            )
+        {
+            self.check_int_fits(instructions, matching, size, endianness, segment);
+        }
+        self.push_read_arguments(instructions, matching, size);
+        let mut arguments = vec![type_::bit_array(), type_::int(), type_::int()];
+        if let Some(endianness) = kind.endianness() {
+            arguments.push(type_::bool());
+            push_is_little(instructions, endianness);
+        }
+        if let SegmentKind::Int(_) = kind {
+            arguments.push(type_::bool());
+            let _ = instructions.bool_const(segment.signed());
+        }
+        let read = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
+        let _ = instructions.call(read);
+        if let SegmentKind::Float(_) = kind {
+            // It is finite when subtracting it from itself gives 0.
+            let float = self.wasm_local(self.repr.float.val_type());
+            let _ = instructions
+                .local_tee(float)
+                .local_get(float)
+                .float_sub()
+                .float_const("0.0")
+                .float_ne()
+                .br_if(matching.match_.fail_target)
+                .local_get(float);
+        }
+    }
+
+    /// Fails the match when the float on the stack is not the literal `value`.
+    /// It is equal to the literal when its bits are, so 0.0 and -0.0 are
+    /// different.
+    fn pattern_float_bits(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &BitArrayMatch<'_>,
+        value: &EcoString,
+    ) {
+        let value = self.repr.float.literal_value(value);
+        let _ = match self.repr.float {
+            WasmFloat::F32 => instructions
+                .float_reinterpret()
+                .i32_const((value as f32).to_bits() as i32)
+                .i32_ne(),
+            WasmFloat::F64 => instructions
+                .float_reinterpret()
+                .i64_const(value.to_bits() as i64)
+                .i64_ne(),
+        };
+        let _ = instructions.br_if(matching.match_.fail_target);
     }
 
     /// Matches the code point `segment`, whose size is the size of the code
