@@ -29,7 +29,16 @@ pub(super) enum Hash {
 }
 
 pub(super) const SEED: i32 = 0x2545_F491;
-pub(super) const MULTIPLIER: i32 = 0x0100_0193;
+const MULTIPLIER: i32 = 0x0100_0193;
+
+impl Instructions<'_, '_> {
+    /// Combines into the local `h` the hash that `hash` pushes:
+    /// `h = (h ^ hash) * MULTIPLIER`.
+    pub(super) fn hash_combine(&mut self, h: LocalId, hash: impl FnOnce(&mut Self)) -> &mut Self {
+        hash(self.local_get(h));
+        self.i32_xor().i32_const(MULTIPLIER).i32_mul().local_set(h)
+    }
+}
 
 impl<'a> Generator<'a> {
     /// The `hash` external with the type `fn(T) -> Int`.
@@ -247,17 +256,13 @@ impl<'a> Generator<'a> {
         #[rustfmt::skip]
         let _ = instructions
             .for_index(i, end, |loop_s| {
-                let _ = loop_s.local_get(h);
-                let _ = if utf8 {
-                    loop_s.local_get(bytes).local_get(i).bytes_get()
-                } else {
-                    loop_s.local_get(s).local_get(i).string_get()
-                };
-                let _ = loop_s
-                    .i32_xor()
-                    .i32_const(MULTIPLIER)
-                    .i32_mul()
-                    .local_set(h);
+                let _ = loop_s.hash_combine(h, |unit| {
+                    let _ = if utf8 {
+                        unit.local_get(bytes).local_get(i).bytes_get()
+                    } else {
+                        unit.local_get(s).local_get(i).string_get()
+                    };
+                });
             })
             .local_get(h)
             .call(mix);
@@ -281,17 +286,12 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.i32_const(SEED).local_set(h);
         for (field, hash) in hashes {
-            // h = (h ^ hash(field)) * MULTIPLIER
-            let _ = instructions
-                .local_get(h)
-                .local_get(value)
-                .field_get(record.type_index, field);
-            self.hash_instructions(&mut instructions, hash);
-            let _ = instructions
-                .i32_xor()
-                .i32_const(MULTIPLIER)
-                .i32_mul()
-                .local_set(h);
+            let _ = instructions.hash_combine(h, |instructions| {
+                let _ = instructions
+                    .local_get(value)
+                    .field_get(record.type_index, field);
+                self.hash_instructions(instructions, hash);
+            });
         }
         let _ = instructions.local_get(h).call(mix);
         function.finish(self)
@@ -364,19 +364,14 @@ impl<'a> Generator<'a> {
                 .map(|type_| self.function_hash(type_))
                 .collect_vec();
             let _ = instructions.local_get(value).ref_is_null().if_(|body| {
-                // h = (h ^ (SEED ^ tag)) * MULTIPLIER
-                let _ = body
-                    .local_get(h)
-                    .i32_const(SEED ^ null_tag as i32)
-                    .i32_xor()
-                    .i32_const(MULTIPLIER)
-                    .i32_mul()
-                    .local_set(h);
+                let _ = body.hash_combine(h, |body| {
+                    let _ = body.i32_const(SEED ^ null_tag as i32);
+                });
                 for hash in hashes {
-                    // h = (h ^ hash(0)) * MULTIPLIER
-                    let _ = body.local_get(h).i32_const(0);
-                    self.hash_instructions(body, hash);
-                    let _ = body.i32_xor().i32_const(MULTIPLIER).i32_mul().local_set(h);
+                    let _ = body.hash_combine(h, |body| {
+                        let _ = body.i32_const(0);
+                        self.hash_instructions(body, hash);
+                    });
                 }
                 let _ = body.local_get(h).return_();
             });
@@ -443,26 +438,14 @@ impl<'a> Generator<'a> {
             .collect_vec();
         let mut function = Function::new(self, "_hash_into_variant", &[value, h], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        // h = (h ^ (SEED ^ tag)) * MULTIPLIER
-        let _ = instructions
-            .local_get(h)
-            .i32_const(SEED ^ tag)
-            .i32_xor()
-            .i32_const(MULTIPLIER)
-            .i32_mul()
-            .local_set(h);
+        let _ = instructions.hash_combine(h, |instructions| {
+            let _ = instructions.i32_const(SEED ^ tag);
+        });
         for (field, hash) in hashes {
-            // h = (h ^ hash(field)) * MULTIPLIER
-            let _ = instructions
-                .local_get(h)
-                .local_get(value)
-                .field_get(type_index, field);
-            self.hash_instructions(&mut instructions, hash);
-            let _ = instructions
-                .i32_xor()
-                .i32_const(MULTIPLIER)
-                .i32_mul()
-                .local_set(h);
+            let _ = instructions.hash_combine(h, |instructions| {
+                let _ = instructions.local_get(value).field_get(type_index, field);
+                self.hash_instructions(instructions, hash);
+            });
         }
         if let Some(last) = last.and_then(|last| fields.get(last)) {
             let hash_into = self.function_union_hash_into(parent);

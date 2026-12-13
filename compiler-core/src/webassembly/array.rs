@@ -545,17 +545,10 @@ impl<'a> Generator<'a> {
                 },
                 |loop_s| {
                     let _ = loop_s
-                        // h = (h ^ hash(array[i])) * MULTIPLIER
-                        .local_get(h)
-                        .local_get(array)
-                        .local_get(i)
-                        .array_get(array_index);
-                    self.hash_instructions(loop_s, hash);
-                    let _ = loop_s
-                        .i32_xor()
-                        .i32_const(MULTIPLIER)
-                        .i32_mul()
-                        .local_set(h)
+                        .hash_combine(h, |item| {
+                            let _ = item.local_get(array).local_get(i).array_get(array_index);
+                            self.hash_instructions(item, hash);
+                        })
                         .i32_inc(i);
                 },
             )
