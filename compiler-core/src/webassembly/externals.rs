@@ -194,12 +194,12 @@ const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "aren
 
 impl<'a> Generator<'a> {
     pub(super) fn functions_external(&mut self) -> Result<(), Error> {
-        let available: HashMap<EcoString, Signature> = self
+        let available: HashMap<EcoString, &'static Signature> = self
             .linker
             .exports()
             .map(|(name, id, signature)| {
                 let _ = self.rust_functions.insert(name.into(), id);
-                (name.into(), signature.clone())
+                (name.into(), signature)
             })
             .collect();
 
@@ -209,7 +209,7 @@ impl<'a> Generator<'a> {
 
     fn validate_externals(
         &mut self,
-        available: &HashMap<EcoString, Signature>,
+        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         for function in &self.program.module.definitions.functions {
             if let Some((module, name, location)) = &function.external_webassembly {
@@ -240,12 +240,12 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         location: SrcSpan,
     ) -> Result<(), Error> {
-        let Some(expected) = self.linker.import_type(WASI_MODULE, name).cloned() else {
+        let Some(expected) = self.linker.import_type(WASI_MODULE, name) else {
             return Ok(());
         };
         let got =
             self.environment_signature(&function_params_types(function), &function.return_type);
-        if got == expected {
+        if got == *expected {
             return Ok(());
         }
         let signature = |Signature { params, results }: &Signature| -> EcoString {
@@ -258,7 +258,7 @@ impl<'a> Generator<'a> {
         Err(Error::WrongWasiFunctionSignature {
             location,
             name: name.clone(),
-            expected: signature(&expected),
+            expected: signature(expected),
             got: signature(&got),
         })
     }
@@ -269,7 +269,7 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, Signature>,
+        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let wrong_signature = |expected: &str| Error::WrongBuiltinFunctionSignature {
             location: function.location,
@@ -412,7 +412,7 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, Signature>,
+        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let signature = available.get(name).expect("a function of builtins-wasm");
         let arguments = function
@@ -423,7 +423,7 @@ impl<'a> Generator<'a> {
         let return_ = &function.return_type;
         let is_external = arguments.iter().all(|type_| self.is_external_type(type_))
             && (return_.is_nil() || self.is_external_type(return_));
-        if is_external && self.environment_signature(&arguments, return_) == *signature {
+        if is_external && self.environment_signature(&arguments, return_) == **signature {
             return Ok(());
         }
         Err(Error::WrongBuiltinFunctionSignature {
@@ -438,7 +438,7 @@ impl<'a> Generator<'a> {
         &self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, Signature>,
+        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let params = function
             .arguments
@@ -461,7 +461,7 @@ impl<'a> Generator<'a> {
                 name: name.clone(),
             });
         };
-        if &expected != got {
+        if expected != **got {
             return Err(Error::WrongBuiltinFunctionSignature {
                 location: function.location,
                 name: name.clone(),

@@ -436,9 +436,9 @@ impl Linker {
         self.memory
     }
 
-    /// The type of the function `name` of the module `module`
-    /// that builtins-wasm imports, if it imports one.
-    pub(super) fn import_type(&self, module: &str, name: &str) -> Option<&Signature> {
+    /// The type of the function `name` of the module `module` that
+    /// builtins-wasm imports, if it imports one.
+    pub(super) fn import_type(&self, module: &str, name: &str) -> Option<&'static Signature> {
         let builtins = &*BUILTINS;
         builtins
             .imports
@@ -456,7 +456,7 @@ impl Linker {
     }
 
     /// The exported functions of builtins-wasm: their name, stub and type.
-    pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &Signature)> {
+    pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &'static Signature)> {
         let builtins = &*BUILTINS;
         self.stubs.iter().map(|&(index, id)| {
             let function = builtins.function(index).expect("defined function");
