@@ -578,6 +578,28 @@ pub const big = <<<<3.5e38:float>>:bits>>
 }
 
 #[test]
+fn type_too_large_compared_before_constructed() {
+    // The functions of `==` wait for the constructor, which is reached after
+    // the error.
+    assert_wasm_error!(
+        r#"
+pub type B(a) {
+  B(a)
+}
+
+pub fn main() {
+  let x = panic
+  case x == x {
+    True -> x
+    False -> B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(B(1)))))))))))))))))))))
+  }
+  Nil
+}
+"#,
+    );
+}
+
+#[test]
 fn type_too_large_polymorphic_recursion() {
     assert_wasm_error!(
         r#"

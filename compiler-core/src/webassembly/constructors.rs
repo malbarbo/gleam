@@ -225,6 +225,10 @@ impl<'a> Generator<'a> {
         {
             return;
         }
+        if self.error.is_some() {
+            // The code is not used, see `val_type`.
+            return;
+        }
         for (function, code_fn) in self
             .constructors
             .pending
