@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! `assert`, whose failure has the values of its operands, and
 //! `assert = { module, function }` in `[webassembly]`: each `assert` of the
 //! package of the program becomes a call of the function with the file, the
 //! function and the line of the `assert`, and the `assert` in an anonymous
@@ -8,19 +9,12 @@
 //! the next `assert`. A failure without a location, like a stack overflow,
 //! can use the location of the `assert`.
 
-use std::sync::Arc;
-
-use ecow::EcoString;
-use src_span::{LineNumbers, SrcSpan};
 use vec1::vec1;
 
+use super::*;
 use crate::{
-    ast::{
-        CallArg, FunctionLiteralKind, Import, Module, Statement, TypedAssert, TypedDefinitions,
-        TypedExpr, TypedModule, TypedStatement,
-    },
-    config::WasmFunction,
-    type_::{self, ModuleValueConstructor, Type, expression::Purity},
+    ast::{FunctionLiteralKind, Import, Module, TypedAssert, TypedDefinitions},
+    type_::expression::Purity,
 };
 
 /// The function of `assert = { module, function }`, found in its module.
@@ -138,7 +132,7 @@ fn statements<'a>(statements: impl Iterator<Item = &'a mut TypedStatement>, wrap
             Statement::Expression(expression) => expr(expression, wrap),
             Statement::Assignment(assignment) => {
                 expr(&mut assignment.value, wrap);
-                if let crate::ast::AssignmentKind::Assert {
+                if let AssignmentKind::Assert {
                     message: Some(message),
                     ..
                 } = &mut assignment.kind
@@ -317,4 +311,226 @@ fn call(assert: TypedAssert, wrap: &Wrap<'_>) -> TypedExpr {
             .collect(),
         open_parenthesis: None,
     }
+}
+
+impl<'a> Generator<'a> {
+    /// `assert value`, whose error has the values of the operands of `value`,
+    /// like on JavaScript: the arguments of a call and the operands of a
+    /// binary operator, which are stored in locals before the operation.
+    /// The operands of `&&` and `||` are known by the one that failed.
+    pub(super) fn assert(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
+        locals: &Locals,
+        assert: &crate::ast::Assert<TypedExpr>,
+    ) {
+        let value = &assert.value;
+        assert!(value.type_().is_bool());
+        let fail = |this: &mut Self, instructions: &mut Instructions<'_, '_>, kind| {
+            this.panic(
+                instructions,
+                locals,
+                scope.clone(),
+                Failure::Assert { value, kind },
+                assert.location.start,
+                assert.message.as_ref(),
+            );
+        };
+        let asserted = |expression, value| Asserted { expression, value };
+        let operand = |expression: &TypedExpr| {
+            if expression.is_var() {
+                AssertedValue::Var
+            } else {
+                AssertedValue::Local(locals.for_asserted(expression))
+            }
+        };
+        let kind = match value {
+            TypedExpr::BinOp {
+                operator: BinOp::And,
+                left,
+                right,
+                ..
+            } => {
+                // block outer
+                //   block short
+                //     left; br_if.eqz short
+                //     right; if { true; br outer }
+                //     fail, left true and right false
+                //   end
+                //   fail, left false and right unevaluated
+                // end
+                let _ = instructions.block_(BOOL_VALTYPE, |outer| {
+                    let outer_id = outer.id();
+                    let _ = outer.block_(InstrSeqType::Simple(None), |short| {
+                        let short_id = short.id();
+                        let _ = short
+                            .expression(self, locals, scope.clone(), left)
+                            .i32_eqz()
+                            .br_if(short_id)
+                            .expression(self, locals, scope.clone(), right)
+                            .if_(InstrSeqType::Simple(None), |then_s| {
+                                let _ = then_s.bool_const(true).br(outer_id);
+                            });
+                        let kind = AssertKind::BinaryOperator {
+                            operator: BinOp::And.name(),
+                            left: asserted(left, AssertedValue::Bool(true)),
+                            right: asserted(right, AssertedValue::Bool(false)),
+                        };
+                        fail(self, short, kind);
+                    });
+                    let kind = AssertKind::BinaryOperator {
+                        operator: BinOp::And.name(),
+                        left: asserted(left, AssertedValue::Bool(false)),
+                        right: asserted(right, AssertedValue::Unevaluated),
+                    };
+                    fail(self, outer, kind);
+                });
+                return;
+            }
+            TypedExpr::BinOp {
+                operator: BinOp::Or,
+                left,
+                right,
+                ..
+            } => {
+                let _ = instructions.expression(self, locals, scope.clone(), value);
+                AssertKind::BinaryOperator {
+                    operator: BinOp::Or.name(),
+                    left: asserted(left, AssertedValue::Bool(false)),
+                    right: asserted(right, AssertedValue::Bool(false)),
+                }
+            }
+            TypedExpr::BinOp {
+                location,
+                operator,
+                operator_start,
+                type_,
+                left,
+                right,
+            } => {
+                let mut scope = scope.clone();
+                let left_var = self.asserted_operand(instructions, locals, &mut scope, left);
+                let right_var = self.asserted_operand(instructions, locals, &mut scope, right);
+                let operation = TypedExpr::BinOp {
+                    location: *location,
+                    operator: *operator,
+                    operator_start: *operator_start,
+                    type_: type_.clone(),
+                    left: Box::new(left_var),
+                    right: Box::new(right_var),
+                };
+                let _ = instructions.expression(self, locals, scope, &operation);
+                AssertKind::BinaryOperator {
+                    operator: operator.name(),
+                    left: asserted(left, operand(left)),
+                    right: asserted(right, operand(right)),
+                }
+            }
+            TypedExpr::Call { fun, arguments, .. } => {
+                let mut scope = scope.clone();
+                let arguments_vars: Vec<_> = arguments
+                    .iter()
+                    .map(|argument| CallArg {
+                        label: argument.label.clone(),
+                        location: argument.location,
+                        value: self.asserted_operand(
+                            instructions,
+                            locals,
+                            &mut scope,
+                            &argument.value,
+                        ),
+                        implicit: argument.implicit,
+                    })
+                    .collect();
+                self.expression_call(locals, scope, instructions, fun, &arguments_vars, false);
+                AssertKind::FunctionCall(
+                    arguments
+                        .iter()
+                        .map(|argument| asserted(&argument.value, operand(&argument.value)))
+                        .collect(),
+                )
+            }
+            TypedExpr::Int { .. }
+            | TypedExpr::Float { .. }
+            | TypedExpr::String { .. }
+            | TypedExpr::Block { .. }
+            | TypedExpr::Pipeline { .. }
+            | TypedExpr::Var { .. }
+            | TypedExpr::Fn { .. }
+            | TypedExpr::List { .. }
+            | TypedExpr::Case { .. }
+            | TypedExpr::RecordAccess { .. }
+            | TypedExpr::PositionalAccess { .. }
+            | TypedExpr::ModuleSelect { .. }
+            | TypedExpr::Tuple { .. }
+            | TypedExpr::TupleIndex { .. }
+            | TypedExpr::Todo { .. }
+            | TypedExpr::Panic { .. }
+            | TypedExpr::Echo { .. }
+            | TypedExpr::BitArray { .. }
+            | TypedExpr::RecordUpdate { .. }
+            | TypedExpr::NegateBool { .. }
+            | TypedExpr::NegateInt { .. }
+            | TypedExpr::Invalid { .. } => {
+                let _ = instructions.expression(self, locals, scope.clone(), value);
+                AssertKind::Expression(asserted(value, AssertedValue::Bool(false)))
+            }
+        };
+        let _ = instructions.if_else(
+            BOOL_VALTYPE,
+            |then_s| {
+                let _ = then_s.bool_const(true);
+            },
+            |else_s| fail(self, else_s, kind),
+        );
+    }
+
+    /// Evaluates the operand `operand` of an asserted expression to its local,
+    /// see `Locals::for_asserted`, and gives a variable of it in `scope`. A
+    /// variable is its own.
+    fn asserted_operand(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        locals: &Locals,
+        scope: &mut Scope,
+        operand: &TypedExpr,
+    ) -> TypedExpr {
+        if operand.is_var() {
+            return operand.clone();
+        }
+        let local = locals.for_asserted(operand);
+        let _ = instructions
+            .expression(self, locals, scope.clone(), operand)
+            .local_set(local);
+        let name: EcoString = ecow::eco_format!("asserted@{}", operand.location().start);
+        *scope = scope.insert_local(name.clone(), local);
+        let location = operand.location();
+        TypedExpr::Var {
+            location,
+            constructor: ValueConstructor::local_variable(
+                location,
+                VariableOrigin {
+                    syntax: VariableSyntax::Generated,
+                    declaration: VariableDeclaration::Generated,
+                },
+                operand.type_(),
+            ),
+            name,
+        }
+    }
+}
+
+/// The function of `assert = { module, function }`, which must have the
+/// type `fn(String, String, Int, fn() -> Nil) -> Nil`.
+pub(super) fn assert_function(
+    assert: &WasmFunction,
+    all_modules: &HashMap<EcoString, &TypedModule>,
+    failure: WasmFailure,
+) -> Result<AssertFunction, Error> {
+    if failure != WasmFailure::Exception {
+        return Err(Error::AssertWithoutException);
+    }
+    let function = hook_function("assert", assert, all_modules, &assert_function_type())?;
+    Ok(AssertFunction::new(assert, function.location))
 }
