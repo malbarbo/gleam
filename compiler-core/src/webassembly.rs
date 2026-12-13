@@ -5,6 +5,7 @@
 mod array;
 mod asserts;
 mod bit_array;
+mod bit_array_patterns;
 mod builtins;
 mod captures;
 mod constructors;
@@ -42,6 +43,7 @@ mod tests;
 
 use array::*;
 use bit_array::*;
+use bit_array_patterns::*;
 use builtins::*;
 use captures::{Capture, Variables};
 use constructors::*;
