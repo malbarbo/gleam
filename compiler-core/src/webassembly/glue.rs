@@ -14,12 +14,32 @@ pub(super) const ARENA_MARK: &str = "arena_mark";
 pub(super) const ARENA_RELEASE: &str = "arena_release";
 pub(super) const CONFIG: &str = "_config";
 
-/// How a Gleam type crosses the boundary.
+/// How a param crosses to a Rust function.
+#[derive(Debug, Clone, Copy)]
+enum ParamAbi {
+    Int,
+    Float,
+    String,
+}
+
+/// How `type_` crosses as a param, `None` when it can't be one.
+fn param_abi(type_: &Arc<Type>) -> Option<ParamAbi> {
+    if type_.is_int() {
+        Some(ParamAbi::Int)
+    } else if type_.is_float() {
+        Some(ParamAbi::Float)
+    } else if type_.is_string() {
+        Some(ParamAbi::String)
+    } else {
+        None
+    }
+}
+
+/// How the result of a Rust function crosses back.
 #[derive(Debug, Clone)]
 enum Abi {
     Int,
     Float,
-    /// Only in a result.
     Nil,
     String,
     Result(Arc<Type>, Arc<Type>),
@@ -55,17 +75,6 @@ fn abi_expect(type_: &Arc<Type>) -> Abi {
     abi(type_).expect("type to be supported by the rust ABI")
 }
 
-/// The wasm params of a Rust function for a Gleam param, `None` when the
-/// type can't be a param.
-fn param_val_types(abi_: &Abi) -> Option<Vec<ValType>> {
-    match abi_ {
-        Abi::Int => Some(vec![ValType::I64]),
-        Abi::Float => Some(vec![ValType::F64]),
-        Abi::String => Some(vec![ValType::I32, ValType::I32]),
-        Abi::Nil | Abi::Result(_, _) => None,
-    }
-}
-
 /// The signature the Rust function must have for a Gleam function type.
 pub(super) fn rust_signature(
     params: &[Arc<Type>],
@@ -73,7 +82,11 @@ pub(super) fn rust_signature(
 ) -> Option<(Vec<ValType>, Vec<ValType>)> {
     let mut wasm_params = vec![];
     for param in params {
-        wasm_params.extend(param_val_types(&abi(param)?)?);
+        match param_abi(param)? {
+            ParamAbi::Int => wasm_params.push(ValType::I64),
+            ParamAbi::Float => wasm_params.push(ValType::F64),
+            ParamAbi::String => wasm_params.extend([ValType::I32, ValType::I32]),
+        }
     }
     let results = match abi(return_)? {
         Abi::Int => vec![ValType::I64],
@@ -154,13 +167,11 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.call(arena_mark).local_set(mark);
         for (type_, local) in params.iter().zip(&param_locals) {
-            let _ = match abi_expect(type_) {
-                Abi::Int => instructions.local_get(*local).int_to_i64(),
-                Abi::Float => instructions.local_get(*local).float_to_f64(),
-                Abi::String => instructions.local_get(*local).call(lower_string),
-                Abi::Nil | Abi::Result(_, _) => {
-                    panic!("unsupported rust param type should have been rejected")
-                }
+            let _ = instructions.local_get(*local);
+            let _ = match param_abi(type_).expect("a param supported by the rust ABI") {
+                ParamAbi::Int => instructions.int_to_i64(),
+                ParamAbi::Float => instructions.float_to_f64(),
+                ParamAbi::String => instructions.call(lower_string),
             };
         }
         let _ = match &return_abi {
