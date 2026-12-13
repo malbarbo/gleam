@@ -17,11 +17,11 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 import builtins/array.{array_to_list}
-import builtins/bit_array.{type Bits, type Cell, type Words, Bits}
+import builtins/bit_array.{type Bits, type Words, bit_array_never_extended}
 import builtins/dict.{type Dict, dict_fold, dict_insert, dict_new}
 import builtins/dynamic.{
   type Dynamic, DArray, DBitArray, DBool, DDict, DFloat, DInt, DList, DNil,
-  DString, DUtfCodepoint, dynamic_array, dynamic_bit_array, dynamic_bool,
+  DOther, DString, DUtfCodepoint, dynamic_array, dynamic_bit_array, dynamic_bool,
   dynamic_dict, dynamic_float, dynamic_int, dynamic_list, dynamic_nil,
   dynamic_string,
 }
@@ -123,17 +123,16 @@ pub fn js_bit_array(value: Bits) -> JsValue {
 }
 
 /// The bytes of the bit array `value`, copied through the linear memory.
-/// The bits after them are not known to be zero, so they are not written.
+/// The bits before and after them in those bytes can have any value.
 pub fn js_bit_array_from(value: JsValue) -> Bits {
   let address = arena_mark()
   let byte_size = i32_to_int(bit_array_into_memory(value, address))
   let offset = i32_to_int(bit_array_offset(value))
   let size = i32_to_int(bit_array_size(value))
-  Bits(
+  bit_array_never_extended(
     bytes_from_memory(address, byte_size),
     offset,
     offset + size,
-    cell_new(-1),
   )
 }
 
@@ -304,7 +303,7 @@ pub fn js_dynamic_with(
       array
     }
     DDict(entries) -> dict(entries)
-    _ -> other(value)
+    DOther(..) -> other(value)
   }
 }
 
@@ -525,9 +524,6 @@ fn bytes_to_memory(bytes: Words, start: Int, size: Int, address: I32) -> Nil
 
 @external(webassembly, "builtins", "bytes_from_memory")
 fn bytes_from_memory(address: I32, size: Int) -> Words
-
-@external(webassembly, "builtins", "cell_new")
-fn cell_new(value: Int) -> Cell
 
 @external(webassembly, "builtins", "i32_to_int")
 fn i32_to_int(value: I32) -> Int

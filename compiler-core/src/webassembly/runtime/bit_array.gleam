@@ -36,7 +36,8 @@ pub type Cell
 
 /// The bits of `bytes` from `start` to `end`, not included, and twice the
 /// end of the bits written to `bytes`, plus 1 when the bytes were created to
-/// extend a bit array.
+/// extend a bit array. It is negative, which is the end of no bit array, for
+/// the bytes that are never extended, see `bit_array_never_extended`.
 pub type Bits {
   Bits(bytes: Words, start: Int, end: Int, written: Cell)
 }
@@ -47,6 +48,13 @@ pub type Bits {
 /// compiler creates the bit arrays of the literals with it.
 pub fn bit_array_from_bytes(bytes: Words, size: Int) -> Bits {
   Bits(bytes, 0, size, cell_new(2 * size))
+}
+
+/// The bits of `bytes` from `start` to `end`, where the bits after `end` are
+/// not known to be zero, so a bit array that extends it is always written to
+/// new bytes.
+pub fn bit_array_never_extended(bytes: Words, start: Int, end: Int) -> Bits {
+  Bits(bytes, start, end, cell_new(-1))
 }
 
 /// `bits` followed by `size` bits, which are zero, to be written after
