@@ -402,6 +402,16 @@ pub(super) fn replace_function_body(
     src: FunctionId,
 ) {
     let dest_ty = module.funcs.get(dest).ty();
+    let signature = |id| {
+        let type_ = module.types.get(module.funcs.get(id).ty());
+        (type_.params(), type_.results())
+    };
+    debug_assert_eq!(
+        signature(src),
+        signature(dest),
+        "the body of {:?}",
+        module.funcs.get(dest).name
+    );
     let placeholder = walrus::FunctionKind::Uninitialized(dest_ty);
     let src_kind = std::mem::replace(&mut module.funcs.get_mut(src).kind, placeholder);
     let src_name = module.funcs.get_mut(src).name.take();
