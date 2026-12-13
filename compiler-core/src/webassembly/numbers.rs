@@ -18,6 +18,14 @@ impl WasmInt {
         self.number().val_type()
     }
 
+    /// The name of the type in the configuration.
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            WasmInt::I32 => "I32",
+            WasmInt::I64 => "I64",
+        }
+    }
+
     /// Whether `value` is an `Int`.
     pub(super) fn fits(&self, value: &BigInt) -> bool {
         match self {
@@ -292,23 +300,28 @@ impl WasmFloat {
         self.number().val_type()
     }
 
-    /// Whether the float literal `value` is a finite `Float`.
-    pub(super) fn fits(&self, value: &str) -> bool {
-        let value = value.replace("_", "");
+    /// The name of the type in the configuration.
+    pub(super) fn name(&self) -> &'static str {
         match self {
-            WasmFloat::F32 => value.parse::<f32>().is_ok_and(f32::is_finite),
-            WasmFloat::F64 => value.parse::<f64>().is_ok_and(f64::is_finite),
+            WasmFloat::F32 => "F32",
+            WasmFloat::F64 => "F64",
         }
     }
 
-    /// The value of the float literal `value` in this type, as an `f64`,
-    /// which is exact for `F32`.
-    pub(super) fn literal_value(self, value: &str) -> f64 {
+    /// The value of the float literal `value` in this type, if it is finite, as
+    /// an `f64`, which is exact for `F32`.
+    pub(super) fn literal(&self, value: &str) -> Option<f64> {
         let value = value.replace("_", "");
-        match self {
-            WasmFloat::F32 => f64::from(value.parse::<f32>().expect("float literal to fit in f32")),
-            WasmFloat::F64 => value.parse().expect("float literal to fit in f64"),
-        }
+        let value = match self {
+            WasmFloat::F32 => f64::from(value.parse::<f32>().ok()?),
+            WasmFloat::F64 => value.parse().ok()?,
+        };
+        value.is_finite().then_some(value)
+    }
+
+    /// The one of a literal of a program, see `validate_numeric_literals`.
+    pub(super) fn literal_value(&self, value: &str) -> f64 {
+        self.literal(value).expect("float literal to fit in Float")
     }
 
     pub(super) fn float_const(&self, value: &str) -> ConstExpr {
@@ -357,51 +370,24 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     pub(super) fn float_div(&mut self, dividend: LocalId, divisor: LocalId) -> &mut Self {
-        match self.repr.float {
-            WasmFloat::F32 => {
-                #[rustfmt::skip]
-                let _ = self
-                    .local_set(divisor)
-                    .local_set(dividend)
-                    .local_get(divisor)
-                    .f32_const(0.0)
-                    .float_ne()
-                    .if_else(
-                        ValType::F32,
-                        |then_s| {
-                            let _ = then_s
-                                .local_get(dividend)
-                                .local_get(divisor)
-                                .f32_div();
-                        },
-                        |else_s| {
-                            let _ = else_s.f32_const(0.0);
-                        },
-                    );
-            }
-            WasmFloat::F64 => {
-                #[rustfmt::skip]
-                let _ = self
-                    .local_set(divisor)
-                    .local_set(dividend)
-                    .local_get(divisor)
-                    .f64_const(0.0)
-                    .float_ne()
-                    .if_else(
-                        ValType::F64,
-                        |then_s| {
-                            let _ = then_s
-                                .local_get(dividend)
-                                .local_get(divisor)
-                                .f64_div();
-                        },
-                        |else_s| {
-                            let _ = else_s.f64_const(0.0);
-                        },
-                    );
-            }
-        }
-        self
+        let float_vt = self.repr.float.val_type();
+        self.local_set(divisor)
+            .local_set(dividend)
+            .local_get(divisor)
+            .float_const("0.0")
+            .float_ne()
+            .if_else(
+                float_vt,
+                |then_s| {
+                    let _ = then_s
+                        .local_get(dividend)
+                        .local_get(divisor)
+                        .float_div_raw();
+                },
+                |else_s| {
+                    let _ = else_s.float_const("0.0");
+                },
+            )
     }
 
     float_op!(float_add, F32Add, F64Add);

@@ -41,10 +41,7 @@ fn validate_module_numeric_literals(
                     module: self.module.clone(),
                     location: *location,
                     value: int_value.to_string().into(),
-                    target: match self.int {
-                        WasmInt::I32 => "I32".into(),
-                        WasmInt::I64 => "I64".into(),
-                    },
+                    target: self.int.name().into(),
                 });
             }
         }
@@ -53,15 +50,12 @@ fn validate_module_numeric_literals(
             if self.error.is_some() {
                 return;
             }
-            if !self.float.fits(value) {
+            if self.float.literal(value).is_none() {
                 self.error = Some(Error::FloatLiteralOutOfRange {
                     module: self.module.clone(),
                     location: *location,
                     value: value.clone(),
-                    target: match self.float {
-                        WasmFloat::F32 => "F32".into(),
-                        WasmFloat::F64 => "F64".into(),
-                    },
+                    target: self.float.name().into(),
                 });
             }
         }

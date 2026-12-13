@@ -655,8 +655,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     binop!(i64_shl, I64Shl);
     binop!(i64_and, I64And);
     binop!(i64_or, I64Or);
-    binop!(f32_div, F32Div);
-    binop!(f64_div, F64Div);
 
     unop!(i32_eqz, I32Eqz);
     unop!(i64_eqz, I64Eqz);
