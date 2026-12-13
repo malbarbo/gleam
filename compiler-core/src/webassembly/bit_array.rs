@@ -67,25 +67,13 @@ impl Bits {
         }
     }
 
-    /// Pushes `segment` when it is a literal.
+    /// Pushes `segment` when it is a literal, and returns whether it is.
     pub(super) fn push_literal<V: Literal>(
         &mut self,
         segment: &BitArraySegment<V, Arc<Type>>,
         float: WasmFloat,
     ) -> bool {
-        let (size, length) = (self.size, self.bytes.len());
-        let pushed = self.push_segment(segment, float).is_some();
-        if !pushed {
-            self.size = size;
-            self.bytes.truncate(length);
-            // The bits after `size` are zero.
-            if let Some(last) = self.bytes.last_mut()
-                && !size.is_multiple_of(8)
-            {
-                *last &= !(0xFF >> (size % 8));
-            }
-        }
-        pushed
+        self.push_segment(segment, float).is_some()
     }
 
     /// Whether `segment` is a literal, written from the value of its
@@ -123,6 +111,7 @@ impl Bits {
         Some(bits)
     }
 
+    /// Pushes `segment`, or nothing when it is not a literal.
     fn push_segment<V: Literal>(
         &mut self,
         segment: &BitArraySegment<V, Arc<Type>>,
