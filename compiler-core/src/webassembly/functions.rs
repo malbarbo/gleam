@@ -66,6 +66,21 @@ impl<'a> Generator<'a> {
         self.functions.get(name).copied()
     }
 
+    /// The function `name`, with the code that `code` generates on first use.
+    /// The code does not call the function, which is registered after it.
+    pub(super) fn function_once(
+        &mut self,
+        name: EcoString,
+        code: impl FnOnce(&mut Self) -> FunctionId,
+    ) -> FunctionId {
+        if let Some(id) = self.find_function(&name) {
+            return id;
+        }
+        let id = code(self);
+        self.register_function(name, id);
+        id
+    }
+
     pub(super) fn functions(&mut self) {
         for function in &self.program.module.definitions.functions {
             if !function.publicity.is_public() {

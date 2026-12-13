@@ -786,13 +786,11 @@ impl<'a> Generator<'a> {
         results: &[ValType],
     ) -> FunctionId {
         let import_name = ecow::eco_format!("{module}#{name}{params:?}{results:?}");
-        if let Some(id) = self.find_function(&import_name) {
-            return id;
-        }
-        let type_ = self.wasm_module.types.add(params, results);
-        let (import, _) = self.wasm_module.add_import_func(module, name, type_);
-        self.register_function(import_name, import);
-        import
+        self.function_once(import_name, |s| {
+            let type_ = s.wasm_module.types.add(params, results);
+            let (import, _) = s.wasm_module.add_import_func(module, name, type_);
+            import
+        })
     }
 
     /// Converts a function to a JavaScript function that calls its

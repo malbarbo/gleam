@@ -99,13 +99,10 @@ impl<'a> Generator<'a> {
     /// created on first use.
     pub(super) fn function_rust(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> FunctionId {
         let glue_name: EcoString = format!("{name}@glue").into();
-        if let Some(id) = self.find_function(&glue_name) {
-            return id;
-        }
-        let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
-        let index = self.code_rust_glue(name, &params, &return_);
-        self.register_function(glue_name, index);
-        index
+        self.function_once(glue_name, |s| {
+            let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
+            s.code_rust_glue(name, &params, &return_)
+        })
     }
 
     /// The Rust function `name`, which takes wasm numbers and returns one, or
@@ -121,12 +118,9 @@ impl<'a> Generator<'a> {
             return target;
         }
         let glue_name: EcoString = format!("{name}@glue").into();
-        if let Some(id) = self.find_function(&glue_name) {
-            return id;
-        }
-        let index = self.code_environment_call(&glue_name, target, &params, &return_);
-        self.register_function(glue_name, index);
-        index
+        self.function_once(glue_name.clone(), |s| {
+            s.code_environment_call(&glue_name, target, &params, &return_)
+        })
     }
 
     fn code_rust_glue(
@@ -204,23 +198,10 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn glue_function(
-        &mut self,
-        name: EcoString,
-        code: impl FnOnce(&mut Self) -> FunctionId,
-    ) -> FunctionId {
-        if let Some(id) = self.find_function(&name) {
-            return id;
-        }
-        let index = code(self);
-        self.register_function(name, index);
-        index
-    }
-
     /// `_lower_string(s) -> (ptr, len)`: copies the bytes of `s` to the
     /// arena.
     pub(super) fn function_lower_string(&mut self) -> FunctionId {
-        self.glue_function("_lower_string".into(), |s| s.code_lower_string())
+        self.function_once("_lower_string".into(), |s| s.code_lower_string())
     }
 
     /// `_lower_string(s) -> (ptr, len)`: copies the `len` UTF-8 bytes of `s`
@@ -280,7 +261,7 @@ impl<'a> Generator<'a> {
 
     /// `_lift_string(addr) -> String`: reads the `(ptr, len)` pair at `addr`.
     fn function_lift_string_at(&mut self) -> FunctionId {
-        self.glue_function("_lift_string".into(), |s| s.code_lift_string_at())
+        self.function_once("_lift_string".into(), |s| s.code_lift_string_at())
     }
 
     fn code_lift_string_at(&mut self) -> FunctionId {
@@ -335,7 +316,7 @@ impl<'a> Generator<'a> {
     fn function_lift_result_at(&mut self, ok: &Arc<Type>, error: &Arc<Type>) -> FunctionId {
         let result_type = type_::result(ok.clone(), error.clone());
         let name: EcoString = format!("_lift({})", self.type_pretty_name(&result_type)).into();
-        self.glue_function(name.clone(), |s| {
+        self.function_once(name.clone(), |s| {
             s.code_lift_result_at(&name, &result_type, ok, error)
         })
     }

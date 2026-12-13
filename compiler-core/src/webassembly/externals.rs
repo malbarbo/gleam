@@ -558,12 +558,9 @@ impl<'a> Generator<'a> {
         self.calls_host |= !self.program.is_runtime(module);
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
-        if let Some(id) = self.find_function(&import_name) {
-            return id;
-        }
-        let index = self.function_host_call(&host_module, name, type_);
-        self.register_function(import_name, index);
-        index
+        self.function_once(import_name, |s| {
+            s.function_host_call(&host_module, name, type_)
+        })
     }
 }
 

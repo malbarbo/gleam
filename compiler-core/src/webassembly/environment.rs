@@ -32,20 +32,16 @@ impl<'a> Generator<'a> {
         // different types.
         let type_ = qualified_function_type_name(&params, &return_);
         let global_name = ecow::eco_format!("{module}#{name}:{type_}");
-        if let Some(id) = self.find_function(&global_name) {
-            return id;
-        }
-        self.imports_environment = true;
-        let (import_params, results) = self.environment_signature(&params, &return_);
-        let import = self.host_import(module, name, &import_params, &results);
-        let index = if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string())
-        {
-            self.code_environment_call(&global_name, import, &params, &return_)
-        } else {
-            import
-        };
-        self.register_function(global_name, index);
-        index
+        self.function_once(global_name.clone(), |s| {
+            s.imports_environment = true;
+            let (import_params, results) = s.environment_signature(&params, &return_);
+            let import = s.host_import(module, name, &import_params, &results);
+            if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string()) {
+                s.code_environment_call(&global_name, import, &params, &return_)
+            } else {
+                import
+            }
+        })
     }
 
     /// The wasm types of the params and of the results of a function of the

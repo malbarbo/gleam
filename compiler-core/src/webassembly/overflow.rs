@@ -64,14 +64,23 @@ impl Generator<'_> {
         module: &EcoString,
     ) -> FunctionId {
         let name = ecow::eco_format!("{}_checked@{module}", builtin.name());
-        if let Some(id) = self.find_function(&name) {
-            return id;
-        }
+        self.function_once(name.clone(), |s| {
+            s.code_checked_float_to_int(&name, builtin, function, module)
+        })
+    }
+
+    fn code_checked_float_to_int(
+        &mut self,
+        name: &str,
+        builtin: BuiltinFunctionExternal,
+        function: &TypedFunction,
+        module: &EcoString,
+    ) -> FunctionId {
         let int_vt = self.repr.int.val_type();
         let float_vt = self.repr.float.val_type();
         let x = self.wasm_local(float_vt);
         let result = self.wasm_local(float_vt);
-        let mut code = Function::new(self, &name, &[x], &[int_vt]);
+        let mut code = Function::new(self, name, &[x], &[int_vt]);
         let mut instructions = code.extend_instructions(self);
         if builtin == BuiltinFunctionExternal::FloatRound {
             self.float_rounded(&mut instructions, x);
@@ -92,9 +101,7 @@ impl Generator<'_> {
                 self.int_overflow_failure_at(then_, function, module);
             });
         let _ = instructions.local_get(result).float_to_int_sat().end();
-        let index = code.finish(self);
-        self.register_function(name, index);
-        index
+        code.finish(self)
     }
 
     /// `name(a, b, location..)`, with the values of `push_failure_location`.
