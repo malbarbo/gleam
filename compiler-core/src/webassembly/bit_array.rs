@@ -492,42 +492,10 @@ impl Generator<'_> {
             evaluate(self, instructions, &segment.value);
             return;
         }
-        // A first segment that is a whole bit array is extended (see
-        // `bit_array_extend`).
-        let extended = match segments {
-            [first, ..]
-                if first.size().is_none() && first.value.literal(self.repr.float).is_none() =>
-            {
-                first.type_.is_bit_array().then(|| {
-                    let val_type = self.val_type(&type_::bit_array());
-                    let local = self.wasm_local(val_type);
-                    evaluate(self, instructions, &first.value);
-                    let _ = instructions.local_set(local);
-                    local
-                })
-            }
-            _ => None,
-        };
-        let mut literal = Bits::default();
-        let mut parts = vec![];
-        for segment in segments.iter().skip(usize::from(extended.is_some())) {
-            if literal.push_literal(segment, self.repr.float) {
-                continue;
-            }
-            if literal.size > 0 {
-                parts.push(self.literal_segment(std::mem::take(&mut literal)));
-            }
-            if let Some(part) = self.segment(instructions, segment, evaluate) {
-                parts.push(part);
-            }
-        }
-        if literal.size > 0 {
-            parts.push(self.literal_segment(literal));
-        }
-
-        let bytes_type = words_type();
-        let bytes = self.wasm_local(self.repr.words.val_type());
-        // The size of the segments, after the extended bit array if any.
+        let extended = self.extended_segment(instructions, segments, evaluate);
+        let segments = segments.iter().skip(usize::from(extended.is_some()));
+        let parts = self.bit_array_parts(instructions, segments, evaluate);
+        // The size of the parts.
         let constant: u64 = parts
             .iter()
             .filter_map(|part| match part.size {
@@ -541,56 +509,123 @@ impl Generator<'_> {
                 let _ = instructions.local_get(size).int_add();
             }
         }
-        // The bytes, and the position of the first segment on the stack.
-        let start = match extended {
-            None => {
-                let _ = instructions
-                    .int_const(&7.into())
-                    .int_add()
-                    .int_shift_by(Shift::Right, &3.into())
-                    .int_to_i32()
-                    .words_new()
-                    .local_set(bytes);
-                None
+        match extended {
+            None => self.new_bit_array(instructions, parts),
+            Some(first) => self.extend_bit_array(instructions, first, parts),
+        }
+    }
+
+    /// The value of the first one of `segments`, evaluated to a local, when it is
+    /// a whole bit array, which is extended (see `bit_array_extend`).
+    fn extended_segment<V: Literal>(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        segments: &[BitArraySegment<V, Arc<Type>>],
+        evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
+    ) -> Option<LocalId> {
+        let first = segments.first()?;
+        if !first.type_.is_bit_array()
+            || first.size().is_some()
+            || first.value.literal(self.repr.float).is_some()
+        {
+            return None;
+        }
+        let val_type = self.val_type(&type_::bit_array());
+        let local = self.wasm_local(val_type);
+        evaluate(self, instructions, &first.value);
+        let _ = instructions.local_set(local);
+        Some(local)
+    }
+
+    /// Evaluates `segments` to the parts that are written: the literals that are
+    /// together are a single one.
+    fn bit_array_parts<'s, V: Literal + 's>(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        segments: impl Iterator<Item = &'s BitArraySegment<V, Arc<Type>>>,
+        evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
+    ) -> Vec<Segment> {
+        let mut literal = Bits::default();
+        let mut parts = vec![];
+        for segment in segments {
+            if literal.push_literal(segment, self.repr.float) {
+                continue;
             }
-            Some(first) => {
-                let size = self.wasm_local(self.repr.int.val_type());
-                let val_type = self.val_type(&type_::bit_array());
-                let result = self.wasm_local(val_type);
-                let extend = self.runtime_function_id(
-                    BIT_ARRAY_MODULE,
-                    "bit_array_extend",
-                    vec![type_::bit_array(), type_::int()],
-                    type_::bit_array(),
-                );
-                let _ = instructions
-                    .local_set(size)
-                    .local_get(first)
-                    .local_get(size)
-                    .call(extend)
-                    .local_tee(result);
-                self.bits_field(instructions, "bytes");
-                let _ = instructions.local_set(bytes);
-                Some((size, result))
+            if literal.size > 0 {
+                parts.push(self.literal_segment(std::mem::take(&mut literal)));
             }
-        };
-        for _ in 0..parts.len() + usize::from(start.is_none()) {
+            if let Some(part) = self.segment(instructions, segment, evaluate) {
+                parts.push(part);
+            }
+        }
+        if literal.size > 0 {
+            parts.push(self.literal_segment(literal));
+        }
+        parts
+    }
+
+    /// Replaces the size of `parts` on the stack by a new bit array with them.
+    fn new_bit_array(&mut self, instructions: &mut Instructions<'_, '_>, parts: Vec<Segment>) {
+        let bytes = self.wasm_local(self.repr.words.val_type());
+        let _ = instructions
+            .int_const(&7.into())
+            .int_add()
+            .int_shift_by(Shift::Right, &3.into())
+            .int_to_i32()
+            .words_new()
+            .local_set(bytes)
+            .local_get(bytes);
+        for _ in &parts {
             let _ = instructions.local_get(bytes);
         }
-        match start {
-            None => {
-                let _ = instructions.int_const(&0.into());
-            }
-            Some((size, result)) => {
-                let _ = instructions.local_get(result);
-                self.bits_field(instructions, "end");
-                let _ = instructions.local_get(size).int_sub();
-            }
+        let _ = instructions.int_const(&0.into());
+        self.write_segments(instructions, parts);
+        let from_bytes = self.bit_array_from_bytes_id();
+        let _ = instructions.call(from_bytes);
+    }
+
+    /// Replaces the size of `parts` on the stack by the bit array `first` with
+    /// them after it.
+    fn extend_bit_array(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        first: LocalId,
+        parts: Vec<Segment>,
+    ) {
+        let bytes = self.wasm_local(self.repr.words.val_type());
+        let size = self.wasm_local(self.repr.int.val_type());
+        let val_type = self.val_type(&type_::bit_array());
+        let result = self.wasm_local(val_type);
+        let extend = self.runtime_function_id(
+            BIT_ARRAY_MODULE,
+            "bit_array_extend",
+            vec![type_::bit_array(), type_::int()],
+            type_::bit_array(),
+        );
+        let _ = instructions
+            .local_set(size)
+            .local_get(first)
+            .local_get(size)
+            .call(extend)
+            .local_tee(result);
+        self.bits_field(instructions, "bytes");
+        let _ = instructions.local_set(bytes);
+        for _ in &parts {
+            let _ = instructions.local_get(bytes);
         }
+        let _ = instructions.local_get(result);
+        self.bits_field(instructions, "end");
+        let _ = instructions.local_get(size).int_sub();
+        self.write_segments(instructions, parts);
+        let _ = instructions.drop().local_get(result);
+    }
+
+    /// `[bytes, ..., bytes, position] -> [end]`: writes `parts`, each one to the
+    /// `bytes` on the stack for it, the first one at the bit `position`.
+    fn write_segments(&mut self, instructions: &mut Instructions<'_, '_>, parts: Vec<Segment>) {
         for part in parts {
             let (name, takes_size) = part.kind.write_function();
-            let value_type = part.kind.value_type();
-            let mut arguments = vec![bytes_type.clone(), type_::int(), value_type];
+            let mut arguments = vec![words_type(), type_::int(), part.kind.value_type()];
             let _ = match part.value {
                 SegmentValue::Local(local) => instructions.local_get(local),
                 SegmentValue::Global(global) => instructions.global_as_non_null(global),
@@ -605,15 +640,6 @@ impl Generator<'_> {
             }
             let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
             let _ = instructions.call(id);
-        }
-        match start {
-            None => {
-                let from_bytes = self.bit_array_from_bytes_id();
-                let _ = instructions.call(from_bytes);
-            }
-            Some((_, result)) => {
-                let _ = instructions.drop().local_get(result);
-            }
         }
     }
 
@@ -677,23 +703,7 @@ impl Generator<'_> {
         let value = self.wasm_local(val_type);
         evaluate(self, instructions, &segment.value);
         let _ = instructions.local_set(value);
-        let unit = BigInt::from(segment.unit());
-        let size = match segment.size() {
-            None => None,
-            Some(size) => match size.literal(self.repr.float) {
-                Some(LiteralValue::Int(size)) => Some(SizeOption::Literal(size * &unit)),
-                _ => {
-                    let local = self.wasm_local(self.repr.int.val_type());
-                    evaluate(self, instructions, size);
-                    if unit != BigInt::from(1) {
-                        let _ = instructions.int_const(&unit);
-                        self.int_operation(instructions, IntOperation::Mul, segment.location.start);
-                    }
-                    let _ = instructions.local_set(local);
-                    Some(SizeOption::Local(local))
-                }
-            },
-        };
+        let size = self.segment_size_option(instructions, segment, evaluate);
         let kind = SegmentKind::of(segment);
         // The size is computed in place when it is simple, and otherwise by a
         // function of the runtime, from the value and the size option, if
@@ -753,24 +763,8 @@ impl Generator<'_> {
             (SegmentKind::String(Encoding::Utf32(_)), _) => Some(("bit_array_utf32_size", true)),
         };
         if let Some((name, with_value)) = runtime {
-            let mut arguments = vec![];
-            if with_value {
-                arguments.push(kind.value_type());
-                let _ = instructions.local_get(value);
-            }
-            match size {
-                None => {}
-                Some(SizeOption::Literal(size)) => {
-                    arguments.push(type_::int());
-                    let _ = instructions.int_const(&size);
-                }
-                Some(SizeOption::Local(local)) => {
-                    arguments.push(type_::int());
-                    let _ = instructions.local_get(local);
-                }
-            }
-            let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
-            let _ = instructions.call(id);
+            let value = with_value.then_some((value, kind));
+            self.runtime_segment_size(instructions, name, value, size);
         }
         let local = self.wasm_local(self.repr.int.val_type());
         let _ = instructions.local_set(local);
@@ -779,6 +773,53 @@ impl Generator<'_> {
             size: SegmentSize::Local(local),
             kind,
         })
+    }
+
+    /// The size option of `segment`, if any, multiplied by its unit.
+    fn segment_size_option<V: Literal>(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        segment: &BitArraySegment<V, Arc<Type>>,
+        evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
+    ) -> Option<SizeOption> {
+        let unit = BigInt::from(segment.unit());
+        let size = segment.size()?;
+        if let Some(LiteralValue::Int(size)) = size.literal(self.repr.float) {
+            return Some(SizeOption::Literal(size * &unit));
+        }
+        let local = self.wasm_local(self.repr.int.val_type());
+        evaluate(self, instructions, size);
+        if unit != BigInt::from(1) {
+            let _ = instructions.int_const(&unit);
+            self.int_operation(instructions, IntOperation::Mul, segment.location.start);
+        }
+        let _ = instructions.local_set(local);
+        Some(SizeOption::Local(local))
+    }
+
+    /// Pushes the size in bits of a segment, computed by the function `name` of
+    /// the runtime from its `value`, if it takes it, and its size option.
+    fn runtime_segment_size(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        name: &str,
+        value: Option<(LocalId, SegmentKind)>,
+        size: Option<SizeOption>,
+    ) {
+        let mut arguments = vec![];
+        if let Some((value, kind)) = value {
+            arguments.push(kind.value_type());
+            let _ = instructions.local_get(value);
+        }
+        if let Some(size) = size {
+            arguments.push(type_::int());
+            let _ = match size {
+                SizeOption::Literal(size) => instructions.int_const(&size),
+                SizeOption::Local(local) => instructions.local_get(local),
+            };
+        }
+        let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
+        let _ = instructions.call(id);
     }
 
     /// The global with the bit array of `bits`, which the start function
