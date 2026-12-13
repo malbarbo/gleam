@@ -32,6 +32,10 @@ impl std::fmt::Display for TypeKey {
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
 pub(super) enum BuiltinFunction {
     Equal(ValType, TypeKey),
+    IntRepr(ValType),
+    FloatRepr(ValType),
+    StringRepr(ValType),
+    UtfCodepointRepr,
     ListRepr(ValType, TypeKey),
     TupleRepr(ValType, TypeKey),
     FunctionRepr(ValType, TypeKey),
@@ -88,6 +92,10 @@ impl BuiltinFunction {
     pub(super) fn name(&self) -> EcoString {
         match self {
             BuiltinFunction::Equal(_, name) => format!("_equal({name})").into(),
+            BuiltinFunction::IntRepr(_) => "_repr(Int)".into(),
+            BuiltinFunction::FloatRepr(_) => "_repr(Float)".into(),
+            BuiltinFunction::StringRepr(_) => "_repr(String)".into(),
+            BuiltinFunction::UtfCodepointRepr => "_repr(UtfCodepoint)".into(),
             BuiltinFunction::ListRepr(_, name) => format!("_repr({name})").into(),
             BuiltinFunction::TupleRepr(_, name) => format!("_repr({name})").into(),
             BuiltinFunction::FunctionRepr(_, name) => format!("_repr({name})").into(),
@@ -178,14 +186,6 @@ pub(super) enum BuiltinFunctionExternal {
     I64ShiftRight,
     #[strum(serialize = "_i64_shift_right_unsigned")]
     I64ShiftRightUnsigned,
-    #[strum(serialize = "_repr_int")]
-    IntRepr,
-    #[strum(serialize = "_repr_float")]
-    FloatRepr,
-    #[strum(serialize = "_repr_utf_code_point")]
-    UtfCodepointRepr,
-    #[strum(serialize = "_repr_string")]
-    StringRepr,
     #[strum(serialize = "_string_to_memory")]
     StringToMemory,
     #[strum(serialize = "_memory_to_string")]
@@ -324,10 +324,7 @@ impl BuiltinFunctionExternal {
             B::I64ShiftLeft | B::I64ShiftRight | B::I64ShiftRightUnsigned => {
                 return (vec![ext("I64"), int().into()], ext("I64"));
             }
-            B::IntRepr => return (vec![int().into(), ext("I32")], ext("I32")),
-            B::FloatRepr => return (vec![float().into(), ext("I32")], ext("I32")),
-            B::UtfCodepointRepr => return (vec![utf_codepoint().into(), ext("I32")], ext("I32")),
-            B::StringRepr | B::StringToMemory => {
+            B::StringToMemory => {
                 return (vec![string().into(), ext("I32")], ext("I32"));
             }
             B::MemoryToString => return (vec![ext("I32"), ext("I32")], string().into()),
@@ -1096,16 +1093,20 @@ impl<'a> Generator<'a> {
             });
         }
         if type_.is_int() {
-            return self.get_function_builtin_external(BuiltinFunctionExternal::IntRepr);
+            let builtin = BuiltinFunction::IntRepr(self.int.val_type());
+            return self.get_function_builtin(builtin, Self::code_int_repr);
         }
         if type_.is_float() {
-            return self.get_function_builtin_external(BuiltinFunctionExternal::FloatRepr);
+            let builtin = BuiltinFunction::FloatRepr(self.float.val_type());
+            return self.get_function_builtin(builtin, Self::code_float_repr);
         }
         if type_.is_string() {
-            return self.get_function_builtin_external(BuiltinFunctionExternal::StringRepr);
+            let builtin = BuiltinFunction::StringRepr(self.string.val_type());
+            return self.get_function_builtin(builtin, Self::code_string_repr);
         }
         if type_.is_utf_codepoint() {
-            return self.get_function_builtin_external(BuiltinFunctionExternal::UtfCodepointRepr);
+            let builtin = BuiltinFunction::UtfCodepointRepr;
+            return self.get_function_builtin(builtin, Self::code_utf_codepoint_repr);
         }
 
         let val_type = self.val_type(type_);
@@ -1131,7 +1132,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn code_int_repr(&mut self) -> FunctionId {
+    fn code_int_repr(&mut self) -> FunctionId {
         let int_vt = self.int.val_type();
         let value = self.wasm_local(int_vt);
         let ptr = self.wasm_local(ValType::I32);
@@ -1189,7 +1190,7 @@ impl<'a> Generator<'a> {
         (type_index, repr_index)
     }
 
-    pub(super) fn code_float_repr(&mut self) -> FunctionId {
+    fn code_float_repr(&mut self) -> FunctionId {
         let float_vt = self.float.val_type();
         let value = self.wasm_local(float_vt);
         let ptr = self.wasm_local(ValType::I32);
@@ -1213,7 +1214,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    pub(super) fn code_string_repr(&mut self) -> FunctionId {
+    fn code_string_repr(&mut self) -> FunctionId {
         let string_vt = self.string.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
@@ -1805,7 +1806,7 @@ impl<'a> Generator<'a> {
         self.code_constant_repr(fn_vt, &format!("//fn({names}) {{ ... }}"))
     }
 
-    pub(super) fn code_utf_codepoint_repr(&mut self) -> FunctionId {
+    fn code_utf_codepoint_repr(&mut self) -> FunctionId {
         // params
         let codepoint = self.wasm_local(ValType::I32);
         let ptr = self.wasm_local(ValType::I32);

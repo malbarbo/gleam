@@ -1671,17 +1671,17 @@ impl<'a> Generator<'a> {
     fn builtin_type(&self, function: &BuiltinFunction) -> (Vec<ValType>, Vec<ValType>) {
         match function {
             BuiltinFunction::Equal(val_type, _) => (vec![*val_type, *val_type], vec![BOOL_VALTYPE]),
-            BuiltinFunction::ListRepr(val_type, _) => {
+            BuiltinFunction::IntRepr(val_type)
+            | BuiltinFunction::FloatRepr(val_type)
+            | BuiltinFunction::StringRepr(val_type)
+            | BuiltinFunction::ListRepr(val_type, _)
+            | BuiltinFunction::TupleRepr(val_type, _)
+            | BuiltinFunction::FunctionRepr(val_type, _)
+            | BuiltinFunction::CustomTypeRepr(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
-            BuiltinFunction::TupleRepr(val_type, _) => {
-                (vec![*val_type, ValType::I32], vec![ValType::I32])
-            }
-            BuiltinFunction::FunctionRepr(val_type, _) => {
-                (vec![*val_type, ValType::I32], vec![ValType::I32])
-            }
-            BuiltinFunction::CustomTypeRepr(val_type, _) => {
-                (vec![*val_type, ValType::I32], vec![ValType::I32])
+            BuiltinFunction::UtfCodepointRepr => {
+                (vec![ValType::I32, ValType::I32], vec![ValType::I32])
             }
             BuiltinFunction::VariantConstructor(params, return_, _) => {
                 (params.clone(), vec![*return_])
@@ -6810,10 +6810,6 @@ impl<'a> Generator<'a> {
 
         let index = match builtin {
             BuiltinFunctionExternal::StringConcat => self.code_string_concat(),
-            BuiltinFunctionExternal::IntRepr => self.code_int_repr(),
-            BuiltinFunctionExternal::FloatRepr => self.code_float_repr(),
-            BuiltinFunctionExternal::UtfCodepointRepr => self.code_utf_codepoint_repr(),
-            BuiltinFunctionExternal::StringRepr => self.code_string_repr(),
             BuiltinFunctionExternal::StringToMemory => self.code_string_to_memory(),
             BuiltinFunctionExternal::MemoryToString => self.code_memory_to_string(),
             BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(true),

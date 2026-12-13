@@ -65,10 +65,6 @@ impl Instructions<'_, '_> {
             B::CellGet => self.struct_get(self.repr.cell, 0).i64_to_int(),
             B::CellSet => self.struct_set(self.repr.cell, 0).i32_const(0),
             B::StringConcat
-            | B::IntRepr
-            | B::FloatRepr
-            | B::UtfCodepointRepr
-            | B::StringRepr
             | B::StringToMemory
             | B::MemoryToString
             | B::IntBitwiseShiftLeft
