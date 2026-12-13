@@ -503,16 +503,6 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// Pushes a new array with `bytes`, which are put in a data segment.
-    pub(super) fn push_bytes(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
-        let length = bytes.len() as i32;
-        let data = self.wasm_module.data.add(walrus::DataKind::Passive, bytes);
-        let _ = instructions
-            .i32_const(0)
-            .i32_const(length)
-            .array_new_data(self.bytes.index, data);
-    }
-
     /// Creates the constants of the module. It is generated before the start
     /// function, which creates the strings and the literal bit arrays and then
     /// calls it, because the

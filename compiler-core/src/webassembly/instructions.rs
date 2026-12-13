@@ -401,21 +401,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .local_set(local)
     }
 
-    /// `[len] -> [bytes]`: a zeroed byte array to build a string.
-    pub(super) fn bytes_new(&mut self) -> &mut Self {
-        self.array_new_default(self.repr.bytes.index)
-    }
-
-    /// `[bytes, i, byte] -> []`.
-    pub(super) fn bytes_set(&mut self) -> &mut Self {
-        self.array_set(self.repr.bytes.index)
-    }
-
-    /// `[bytes, i] -> [byte]`.
-    pub(super) fn bytes_get(&mut self) -> &mut Self {
-        self.array_get_u(self.repr.bytes.index)
-    }
-
     pub(super) fn global_as_non_null(&mut self, index: GlobalId) -> &mut Self {
         self.global_get(index).ref_as_non_null()
     }
@@ -687,32 +672,4 @@ impl<'a, 'b> Instructions<'a, 'b> {
     unop!(i64_extend_i32_u, I64ExtendUI32);
     unop!(f64_reinterpret_i64, F64ReinterpretI64);
     unop!(f32_reinterpret_i32, F32ReinterpretI32);
-}
-
-/// The byte array of strings.
-#[derive(Clone, Copy)]
-pub(super) struct BytesType {
-    pub(super) index: TypeId,
-}
-
-impl BytesType {
-    pub(super) fn new(module: &mut walrus::Module) -> BytesType {
-        let index = module.types.add_array(FieldType {
-            element_type: StorageType::I8,
-            mutable: true,
-        });
-        module.types.get_mut(index).name = Some("Bytes".into());
-        BytesType { index }
-    }
-
-    pub(super) fn wasm_type() -> WasmType {
-        WasmType::array(StorageType::I8)
-    }
-
-    pub(super) fn val_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(self.index),
-            nullable: false,
-        })
-    }
 }

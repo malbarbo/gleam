@@ -9,6 +9,34 @@ use super::*;
 /// the original string.
 pub(super) const STRING_SLICE_COPY_MAX: i32 = 64;
 
+/// The byte array of strings.
+#[derive(Clone, Copy)]
+pub(super) struct BytesType {
+    pub(super) index: TypeId,
+}
+
+impl BytesType {
+    pub(super) fn new(module: &mut walrus::Module) -> BytesType {
+        let index = module.types.add_array(FieldType {
+            element_type: StorageType::I8,
+            mutable: true,
+        });
+        module.types.get_mut(index).name = Some("Bytes".into());
+        BytesType { index }
+    }
+
+    pub(super) fn wasm_type() -> WasmType {
+        WasmType::array(StorageType::I8)
+    }
+
+    pub(super) fn val_type(&self) -> ValType {
+        ValType::Ref(RefType {
+            heap_type: HeapType::Concrete(self.index),
+            nullable: false,
+        })
+    }
+}
+
 /// How a `String` is represented, see `WasmString`.
 #[derive(Clone, Copy)]
 pub(super) enum StringType {
@@ -262,7 +290,7 @@ impl Utf8String {
     }
 }
 
-impl Instructions<'_, '_> {
+impl<'a, 'b> Instructions<'a, 'b> {
     /// `[dst: bytes, dst_off, src: String, src_off, len] -> []`.
     pub(super) fn bytes_copy_from_string(&mut self) -> &mut Self {
         match self.repr.string {
@@ -492,6 +520,21 @@ impl Instructions<'_, '_> {
             .if_(InstrSeqType::Simple(None), |then_s| body(then_s))
             .i32_const(1)
             .local_set(seen)
+    }
+
+    /// `[len] -> [bytes]`: a zeroed byte array to build a string.
+    pub(super) fn bytes_new(&mut self) -> &mut Self {
+        self.array_new_default(self.repr.bytes.index)
+    }
+
+    /// `[bytes, i, byte] -> []`.
+    pub(super) fn bytes_set(&mut self) -> &mut Self {
+        self.array_set(self.repr.bytes.index)
+    }
+
+    /// `[bytes, i] -> [byte]`.
+    pub(super) fn bytes_get(&mut self) -> &mut Self {
+        self.array_get_u(self.repr.bytes.index)
     }
 }
 
@@ -1367,5 +1410,15 @@ impl<'a> Generator<'a> {
         });
         let _ = instructions.local_get(r).string_from_bytes().end();
         function.finish(self)
+    }
+
+    /// Pushes a new array with `bytes`, which are put in a data segment.
+    pub(super) fn push_bytes(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
+        let length = bytes.len() as i32;
+        let data = self.wasm_module.data.add(walrus::DataKind::Passive, bytes);
+        let _ = instructions
+            .i32_const(0)
+            .i32_const(length)
+            .array_new_data(self.bytes.index, data);
     }
 }
