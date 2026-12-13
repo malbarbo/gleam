@@ -38,6 +38,7 @@ mod js_string;
 mod kinds;
 mod lines;
 mod link;
+mod lists;
 mod literals;
 mod liveness;
 mod local_functions;

@@ -272,8 +272,8 @@ impl<'a> Generator<'a> {
         elements: &[TypedPattern],
         tail: Option<&TypedPattern>,
     ) {
-        let cons_index = self.list_cons_type(type_);
-        let (rest_field, first_field) = self.list_cons_fields(type_);
+        let cons = self.list_cons(type_);
+        self.constructed(type_, CONS_INDEX);
         let right = self.pattern_local(pattern);
         let _ = instructions.local_set(right);
         // The rest after the last element is needed only to check or bind it.
@@ -284,17 +284,11 @@ impl<'a> Generator<'a> {
                 .ref_is_null()
                 .br_if(match_.fail_target);
             if !element.is_discard() {
-                let _ = instructions
-                    .local_get(right)
-                    .variant_field_get(cons_index, first_field);
+                let _ = instructions.list_first(cons, right);
                 self._pattern(match_, instructions, element);
             }
             if rest || i + 1 < elements.len() {
-                let _ = instructions
-                    .local_get(right)
-                    .ref_cast_non_null(HeapType::Concrete(cons_index))
-                    .struct_get(cons_index, rest_field)
-                    .local_set(right);
+                let _ = instructions.list_rest(cons, right).local_set(right);
             }
         }
         if let Some(tail) = tail {

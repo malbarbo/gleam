@@ -398,29 +398,16 @@ impl<'a> Generator<'a> {
 
     fn code_array_from_list(&mut self, element: &Arc<Type>, array_index: TypeId) -> FunctionId {
         let list_type = type_::list(element.clone());
-        let cons_index = self.list_cons_type(&list_type);
-        let (rest_field, first_field) = self.list_cons_fields(&list_type);
-        let list_vt = self.val_type(&list_type);
+        let cons = self.list_cons(&list_type);
+        self.constructed(&list_type, CONS_INDEX);
         let array_vt = val_type_ref(array_index);
         // params
-        let list = self.wasm_local(list_vt);
+        let list = self.wasm_local(cons.list_vt);
         // locals
-        let current = self.wasm_local(list_vt);
+        let current = self.wasm_local(cons.list_vt);
         let len = self.wasm_local(ValType::I32);
         let i = self.wasm_local(ValType::I32);
         let result = self.wasm_local(array_vt);
-        let first = |instructions: &mut Instructions<'_, '_>, list: LocalId| {
-            let _ = instructions
-                .local_get(list)
-                .variant_field_get(cons_index, first_field);
-        };
-        let rest = |instructions: &mut Instructions<'_, '_>, list: LocalId| {
-            let _ = instructions
-                .local_get(list)
-                .ref_cast_non_null(HeapType::Concrete(cons_index))
-                .struct_get(cons_index, rest_field)
-                .local_set(list);
-        };
         let mut function = Function::new(self, "_array_from_list", &[list], &[array_vt]);
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
@@ -433,41 +420,21 @@ impl<'a> Generator<'a> {
             // len = the length of the list
             .local_get(list)
             .local_set(current)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(current)
-                        .ref_is_null()
-                        .br_if(block_id)
-                        .i32_inc(len);
-                    rest(loop_s, current);
-                    let _ = loop_s.br(loop_id);
-                });
-            });
-        // result = [first] * len
-        first(&mut instructions, list);
-        #[rustfmt::skip]
-        let _ = instructions
+            .list_for_each(cons, current, |item| {
+                let _ = item.i32_inc(len);
+            })
+            // result = [first] * len
+            .list_first(cons, list)
             .local_get(len)
             .array_new(array_index)
             .local_set(result)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(list)
-                        .ref_is_null()
-                        .br_if(block_id)
-                        .local_get(result)
-                        .local_get(i);
-                    first(loop_s, list);
-                    let _ = loop_s.array_set(array_index).i32_inc(i);
-                    rest(loop_s, list);
-                    let _ = loop_s.br(loop_id);
-                });
+            .list_for_each(cons, list, |item| {
+                let _ = item
+                    .local_get(result)
+                    .local_get(i)
+                    .list_first(cons, list)
+                    .array_set(array_index)
+                    .i32_inc(i);
             })
             .local_get(result);
         function.finish(self)

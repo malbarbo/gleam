@@ -268,20 +268,15 @@ impl<'a> Generator<'a> {
     /// printable ASCII codes is shown as `charlist.from_string("...")`.
     fn code_charlist_repr(&mut self) -> FunctionId {
         let list_type = type_::list(type_::int());
-        let (custom_type, args) = self.definition_expect(&list_type);
-        let struct_index = self
-            .variant_record(&list_type, &custom_type, CONS_INDEX, &args)
-            .type_index;
-        let (rest_field, first_field) = self.list_cons_fields(&list_type);
+        let cons = self.list_cons(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
-        let list_vt = self.val_type(&list_type);
         let int_vt = self.repr.int.val_type();
         let prefix = b"charlist.from_string(\"";
         // params
-        let list = self.wasm_local(list_vt); // List(Int)
+        let list = self.wasm_local(cons.list_vt); // List(Int)
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
-        let current = self.wasm_local(list_vt); // List(Int)
+        let current = self.wasm_local(cons.list_vt); // List(Int)
         let item = self.wasm_local(int_vt); // Int
         let count = self.wasm_local(ValType::I32); // I32
         let dest = self.wasm_local(ValType::I32); // I32
@@ -289,17 +284,6 @@ impl<'a> Generator<'a> {
         // return I32 - number of written bytes
         let mut function = Function::new(self, "_repr_charlist", &[list, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        let first = |s: &mut Instructions<'_, '_>, list: LocalId| {
-            let _ = s
-                .local_get(list)
-                .variant_field_get(struct_index, first_field);
-        };
-        let rest = |s: &mut Instructions<'_, '_>, list: LocalId| {
-            let _ = s
-                .local_get(list)
-                .ref_cast_non_null(HeapType::Concrete(struct_index))
-                .struct_get(struct_index, rest_field);
-        };
         #[rustfmt::skip]
         let _ = instructions
             // an empty list is `[]`
@@ -315,30 +299,23 @@ impl<'a> Generator<'a> {
             // that is not printable
             .local_get(list)
             .local_set(current)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s.local_get(current).ref_is_null().br_if(block_id);
-                    first(loop_s, current);
-                    let _ = loop_s
-                        .local_tee(item)
-                        .int_const(&32.into())
-                        .int_lt()
-                        .local_get(item)
-                        .int_const(&126.into())
-                        .int_gt()
-                        .i32_or()
-                        .if_(|then_s| {
-                            let _ = then_s
-                                .local_get(list)
-                                .local_get(ptr)
-                                .return_call(list_repr);
-                        })
-                        .i32_inc(count);
-                    rest(loop_s, current);
-                    let _ = loop_s.local_set(current).br(loop_id);
-                });
+            .list_for_each(cons, current, |loop_s| {
+                let _ = loop_s
+                    .list_first(cons, current)
+                    .local_tee(item)
+                    .int_const(&32.into())
+                    .int_lt()
+                    .local_get(item)
+                    .int_const(&126.into())
+                    .int_gt()
+                    .i32_or()
+                    .if_(|then_s| {
+                        let _ = then_s
+                            .local_get(list)
+                            .local_get(ptr)
+                            .return_call(list_repr);
+                    })
+                    .i32_inc(count);
             })
             // ptr + prefix + count + `")`
             .local_get(ptr)
@@ -356,23 +333,13 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .local_get(list)
             .local_set(current)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(current)
-                        .ref_is_null()
-                        .br_if(block_id)
-                        .local_get(dest);
-                    first(loop_s, current);
-                    let _ = loop_s
-                        .int_to_i32()
-                        .i32_store8(mem_arg(0))
-                        .i32_inc(dest);
-                    rest(loop_s, current);
-                    let _ = loop_s.local_set(current).br(loop_id);
-                });
+            .list_for_each(cons, current, |loop_s| {
+                let _ = loop_s
+                    .local_get(dest)
+                    .list_first(cons, current)
+                    .int_to_i32()
+                    .i32_store8(mem_arg(0))
+                    .i32_inc(dest);
             })
             .write_byte(dest, b'"')
             .write_byte(dest, b')')
@@ -384,15 +351,10 @@ impl<'a> Generator<'a> {
 
     fn code_list_repr(&mut self, item_type: &Arc<Type>) -> FunctionId {
         let list_type = type_::list(item_type.clone());
-        let (custom_type, args) = self.definition_expect(&list_type);
-        let struct_index = self
-            .variant_record(&list_type, &custom_type, CONS_INDEX, &args)
-            .type_index;
-        let (rest_field, first_field) = self.list_cons_fields(&list_type);
+        let cons = self.list_cons(&list_type);
         let item_repr = self.function_repr(item_type);
-        let list_vt = self.val_type(&list_type);
         // params
-        let lst = self.wasm_local(list_vt); // List(a)
+        let lst = self.wasm_local(cons.list_vt); // List(a)
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
         let dest = self.wasm_local(ValType::I32); // I32
@@ -413,8 +375,7 @@ impl<'a> Generator<'a> {
                 },
                 |else_s| {
                     let _ = else_s
-                        .local_get(lst)
-                        .variant_field_get(struct_index, first_field)
+                        .list_first(cons, lst)
                         .local_get(dest)
                         .call(item_repr)
                         .advance(dest);
@@ -423,9 +384,7 @@ impl<'a> Generator<'a> {
             .loop_(InstrSeqType::Simple(None), |loop_s| {
                 let loop_id = loop_s.id();
                 let _ = loop_s
-                    .local_get(lst)
-                    .ref_cast_non_null(HeapType::Concrete(struct_index))
-                    .struct_get(struct_index, rest_field)
+                    .list_rest(cons, lst)
                     .local_tee(lst)
                     .ref_is_null()
                     .if_else(
@@ -438,8 +397,7 @@ impl<'a> Generator<'a> {
                             let _ = else_s
                                 .write_byte(dest, b',')
                                 .write_byte(dest, b' ')
-                                .local_get(lst)
-                                .variant_field_get(struct_index, first_field)
+                                .list_first(cons, lst)
                                 .local_get(dest)
                                 .call(item_repr)
                                 .advance(dest)

@@ -476,15 +476,6 @@ impl<'a> Generator<'a> {
             .unwrap_or_else(|| panic!("custom type to be registered for {type_:?}"))
     }
 
-    /// The struct of the `Cons` of `list_type`. Records that the program
-    /// constructs values of it, see `constructed`.
-    pub(super) fn list_cons_type(&mut self, list_type: &Arc<Type>) -> TypeId {
-        let (custom_type, args) = self.definition_expect(list_type);
-        let record = self.variant_record(list_type, &custom_type, CONS_INDEX, &args);
-        self.constructed(list_type, CONS_INDEX);
-        record.type_index
-    }
-
     /// The definition of `type_`, whose constructors have fields, and the
     /// arguments of `type_`.
     pub(super) fn definition_expect(
@@ -497,17 +488,6 @@ impl<'a> Generator<'a> {
             panic!("a type of constructors with fields: {type_:?}")
         };
         (custom_type, args)
-    }
-
-    /// The indices of the fields `rest` and `first` in the struct of the
-    /// `Cons` of `list_type`. `first` is not stored when the elements are of a
-    /// unit type.
-    pub(super) fn list_cons_fields(&self, list_type: &Arc<Type>) -> (u32, Option<u32>) {
-        let layout = self.union_layout(list_type);
-        let [Some(rest), first] = layout.fields(CONS_INDEX) else {
-            panic!("Cons to have two fields")
-        };
-        (*rest, *first)
     }
 
     /// The index of the constructor `name` of `type_`, which has fields.

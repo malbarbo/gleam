@@ -7,50 +7,7 @@
 
 use super::*;
 
-/// The cons of `List(String)`, which `string_join` walks.
-#[derive(Clone, Copy)]
-pub(super) struct StringListCons {
-    pub(super) list_vt: ValType,
-    index: TypeId,
-    rest_field: u32,
-    first_field: Option<u32>,
-}
-
 impl Instructions<'_, '_> {
-    /// `[] -> []`: runs `body` for each element of the list `strings`, in
-    /// `item`, walking it with `l`.
-    pub(super) fn string_list_for_each(
-        &mut self,
-        cons: StringListCons,
-        strings: LocalId,
-        l: LocalId,
-        item: LocalId,
-        body: &dyn Fn(&mut Instructions<'_, '_>),
-    ) -> &mut Self {
-        self.local_get(strings)
-            .local_set(l)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(l)
-                        .ref_is_null()
-                        .br_if(block_id)
-                        .local_get(l)
-                        .variant_field_get(cons.index, cons.first_field)
-                        .local_set(item);
-                    body(loop_s);
-                    let _ = loop_s
-                        .local_get(l)
-                        .ref_cast_non_null(HeapType::Concrete(cons.index))
-                        .struct_get(cons.index, cons.rest_field)
-                        .local_set(l)
-                        .br(loop_id);
-                });
-            })
-    }
-
     /// `[] -> []`: runs `body` when an element was `seen`, so that the
     /// separator goes before every element but the first.
     pub(super) fn separator_before(
@@ -750,28 +707,18 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    pub(super) fn string_list_cons(&mut self) -> StringListCons {
-        let list_type = type_::list(type_::string());
-        let list_vt = self.val_type(&list_type);
-        let index = self.list_cons_type(&list_type);
-        let (rest_field, first_field) = self.list_cons_fields(&list_type);
-        StringListCons {
-            list_vt,
-            index,
-            rest_field,
-            first_field,
-        }
-    }
-
     /// `string_join(strings, separator)`: one pass to size the result and
-    /// another to copy, so the cost is linear in the total size instead of quadratic as with repeated `<>`.
+    /// another to copy, so the cost is linear in the total size instead of
+    /// quadratic as with repeated `<>`.
     pub(super) fn code_string_join(&mut self) -> FunctionId {
         let utf8 = match self.repr.string {
             StringType::Utf8(utf8) => utf8,
             StringType::Js(js) => return self.code_js_string_join(js),
         };
         let string_vt = self.repr.string.val_type();
-        let cons = self.string_list_cons();
+        let list_type = type_::list(type_::string());
+        let cons = self.list_cons(&list_type);
+        self.constructed(&list_type, CONS_INDEX);
         // params
         let strings = self.wasm_local(cons.list_vt); // List(String)
         let separator = self.wasm_local(string_vt); // String
@@ -784,58 +731,70 @@ impl<'a> Generator<'a> {
         let r = self.wasm_local(self.repr.bytes.val_type());
         let mut function = Function::new(self, "_string_join", &[strings, separator], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
-        let _ = instructions.string_list_for_each(cons, strings, l, item, &|s| {
-            let _ = s.separator_before(seen, &|s| {
+        let _ = instructions
+            .local_get(strings)
+            .local_set(l)
+            .list_for_each(cons, l, |s| {
+                let _ = s
+                    .list_first(cons, l)
+                    .local_set(item)
+                    .separator_before(seen, &|s| {
+                        let _ = s
+                            .local_get(total)
+                            .local_get(separator)
+                            .string_len()
+                            .i32_add()
+                            .local_set(total);
+                    });
                 let _ = s
                     .local_get(total)
-                    .local_get(separator)
+                    .local_get(item)
                     .string_len()
                     .i32_add()
                     .local_set(total);
             });
-            let _ = s
-                .local_get(total)
-                .local_get(item)
-                .string_len()
-                .i32_add()
-                .local_set(total);
-        });
         let _ = instructions
             .local_get(total)
             .bytes_new()
             .local_set(r)
             .i32_const(0)
             .local_set(seen);
-        let _ = instructions.string_list_for_each(cons, strings, l, item, &|s| {
-            let _ = s.separator_before(seen, &|s| {
+        let _ = instructions
+            .local_get(strings)
+            .local_set(l)
+            .list_for_each(cons, l, |s| {
+                let _ = s
+                    .list_first(cons, l)
+                    .local_set(item)
+                    .separator_before(seen, &|s| {
+                        let _ = s
+                            .local_get(r)
+                            .local_get(pos)
+                            .local_get(separator)
+                            .i32_const(0)
+                            .local_get(separator)
+                            .string_len()
+                            .bytes_copy_from_string(utf8)
+                            .local_get(pos)
+                            .local_get(separator)
+                            .string_len()
+                            .i32_add()
+                            .local_set(pos);
+                    });
                 let _ = s
                     .local_get(r)
                     .local_get(pos)
-                    .local_get(separator)
+                    .local_get(item)
                     .i32_const(0)
-                    .local_get(separator)
+                    .local_get(item)
                     .string_len()
                     .bytes_copy_from_string(utf8)
                     .local_get(pos)
-                    .local_get(separator)
+                    .local_get(item)
                     .string_len()
                     .i32_add()
                     .local_set(pos);
             });
-            let _ = s
-                .local_get(r)
-                .local_get(pos)
-                .local_get(item)
-                .i32_const(0)
-                .local_get(item)
-                .string_len()
-                .bytes_copy_from_string(utf8)
-                .local_get(pos)
-                .local_get(item)
-                .string_len()
-                .i32_add()
-                .local_set(pos);
-        });
         let _ = instructions.local_get(r).string_from_bytes();
         function.finish(self)
     }

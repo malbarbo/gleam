@@ -655,7 +655,9 @@ impl<'a> Generator<'a> {
     /// a JavaScript string is a rope, so the strings are concatenated one
     /// after the other.
     pub(super) fn code_js_string_join(&mut self, js: JsString) -> FunctionId {
-        let cons = self.string_list_cons();
+        let list_type = type_::list(type_::string());
+        let cons = self.list_cons(&list_type);
+        self.constructed(&list_type, CONS_INDEX);
         let empty = self.string_index(&"".into());
         // params
         let strings = self.wasm_local(cons.list_vt);
@@ -670,8 +672,12 @@ impl<'a> Generator<'a> {
             .extend_instructions(self)
             .global_as_non_null(empty)
             .local_set(joined)
-            .string_list_for_each(cons, strings, l, item, &|s| {
+            .local_get(strings)
+            .local_set(l)
+            .list_for_each(cons, l, |s| {
                 let _ = s
+                    .list_first(cons, l)
+                    .local_set(item)
                     .separator_before(seen, &|s| {
                         let _ = s
                             .local_get(joined)
