@@ -239,9 +239,18 @@ fn exit(code: Float) -> Nil
 pub fn main() { exit(3.0) }
 "#,
     );
-    assert!(
-        matches!(&error, Error::WrongWasiFunctionSignature { name, .. } if name == "proc_exit"),
-        "{error:?}"
+    let Error::WrongWasiFunctionSignature {
+        name,
+        expected,
+        got,
+        ..
+    } = &error
+    else {
+        panic!("{error:?}")
+    };
+    assert_eq!(
+        (name.as_str(), expected.as_str(), got.as_str()),
+        ("proc_exit", "fn(I32) -> Nil", "fn(F64) -> Nil")
     );
 }
 

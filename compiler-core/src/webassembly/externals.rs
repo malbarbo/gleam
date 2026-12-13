@@ -248,18 +248,11 @@ impl<'a> Generator<'a> {
         if got == *expected {
             return Ok(());
         }
-        let signature = |Signature { params, results }: &Signature| -> EcoString {
-            ecow::eco_format!(
-                "({}) -> ({})",
-                params.iter().map(|p| format!("{p:?}")).join(", "),
-                results.iter().map(|r| format!("{r:?}")).join(", "),
-            )
-        };
         Err(Error::WrongWasiFunctionSignature {
             location,
             name: name.clone(),
-            expected: signature(expected),
-            got: signature(&got),
+            expected: wasm_signature(expected),
+            got: wasm_signature(&got),
         })
     }
 
@@ -271,12 +264,6 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
-        let wrong_signature = |expected: &str| Error::WrongBuiltinFunctionSignature {
-            location: function.location,
-            name: name.clone(),
-            expected: expected.into(),
-            got: self.type_pretty_name(&function_type(function)),
-        };
         // `fn(a) -> b`, whatever `b` is.
         let takes_any = match function.arguments.as_slice() {
             [argument] => is_generic_type(&argument.type_),
@@ -326,11 +313,27 @@ impl<'a> Generator<'a> {
                 "fn(fn() -> a) -> Result(a, Nil)",
             ),
         };
+        self.check_signature(function, name, is_valid, || expected.into())
+    }
+
+    /// The error of the external `function`, with the name `name`, when its type
+    /// is not valid for its implementation, whose type is `expected`.
+    pub(super) fn check_signature(
+        &self,
+        function: &TypedFunction,
+        name: &EcoString,
+        is_valid: bool,
+        expected: impl FnOnce() -> EcoString,
+    ) -> Result<(), Error> {
         if is_valid {
-            Ok(())
-        } else {
-            Err(wrong_signature(expected))
+            return Ok(());
         }
+        Err(Error::WrongBuiltinFunctionSignature {
+            location: function.location,
+            name: name.clone(),
+            expected: expected(),
+            got: self.type_pretty_name(&function_type(function)),
+        })
     }
 
     /// Checks that the type of the external `function` is the type of
@@ -362,23 +365,13 @@ impl<'a> Generator<'a> {
                             == Some(self.wasm_external_val_type(*external))
                     }
                 });
-        if is_valid {
-            return Ok(());
-        }
         let show = |type_: &BuiltinType| match type_ {
             BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
             BuiltinType::External(external) => external.name().into(),
         };
-        Err(Error::WrongBuiltinFunctionSignature {
-            location: function.location,
-            name: name.clone(),
-            expected: format!(
-                "fn({}) -> {}",
-                params.iter().map(show).join(", "),
-                show(&result)
-            )
-            .into(),
-            got: self.type_pretty_name(&function_type(function)),
+        self.check_signature(function, name, is_valid, || {
+            let params = params.iter().map(show).join(", ");
+            ecow::eco_format!("fn({params}) -> {}", show(&result))
         })
     }
 
@@ -393,16 +386,8 @@ impl<'a> Generator<'a> {
     ) -> Result<(), Error> {
         let external = self.represent(&function_type(function));
         let runtime = function_type(runtime_function);
-        if is_instance(&runtime, &external, &mut HashMap::new()) {
-            Ok(())
-        } else {
-            Err(Error::WrongBuiltinFunctionSignature {
-                location: function.location,
-                name: name.clone(),
-                expected: self.type_pretty_name(&runtime),
-                got: self.type_pretty_name(&function_type(function)),
-            })
-        }
+        let is_valid = is_instance(&runtime, &external, &mut HashMap::new());
+        self.check_signature(function, name, is_valid, || self.type_pretty_name(&runtime))
     }
 
     /// Checks that the external `function` takes and returns the wasm numbers
@@ -415,23 +400,12 @@ impl<'a> Generator<'a> {
         available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let signature = available.get(name).expect("a function of builtins-wasm");
-        let arguments = function
-            .arguments
-            .iter()
-            .map(|argument| argument.type_.clone())
-            .collect_vec();
+        let arguments = function_params_types(function);
         let return_ = &function.return_type;
-        let is_external = arguments.iter().all(|type_| self.is_external_type(type_))
-            && (return_.is_nil() || self.is_external_type(return_));
-        if is_external && self.environment_signature(&arguments, return_) == **signature {
-            return Ok(());
-        }
-        Err(Error::WrongBuiltinFunctionSignature {
-            location: function.location,
-            name: name.clone(),
-            expected: wasm_signature(signature),
-            got: self.type_pretty_name(&function_type(function)),
-        })
+        let is_valid = arguments.iter().all(|type_| self.is_external_type(type_))
+            && (return_.is_nil() || self.is_external_type(return_))
+            && self.environment_signature(&arguments, return_) == **signature;
+        self.check_signature(function, name, is_valid, || wasm_signature(signature))
     }
 
     fn validate_rust_external(
@@ -440,11 +414,7 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
-        let params = function
-            .arguments
-            .iter()
-            .map(|arg| arg.type_.clone())
-            .collect_vec();
+        let params = function_params_types(function);
         let Some(expected) = rust_signature(&params, &function.return_type) else {
             return Err(Error::UnsupportedFeature {
                 location: function.location,

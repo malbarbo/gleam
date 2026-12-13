@@ -167,20 +167,13 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         array_function: ArrayFunction,
     ) -> Result<(), Error> {
-        let arguments = function
-            .arguments
-            .iter()
-            .map(|argument| argument.type_.clone())
-            .collect_vec();
-        match self.array_function_element(array_function, &arguments, &function.return_type) {
-            Some(_) => Ok(()),
-            None => Err(Error::WrongBuiltinFunctionSignature {
-                location: function.location,
-                name: name.clone(),
-                expected: array_function.signature().into(),
-                got: self.type_pretty_name(&function_type(function)),
-            }),
-        }
+        let arguments = function_params_types(function);
+        let is_valid = self
+            .array_function_element(array_function, &arguments, &function.return_type)
+            .is_some();
+        self.check_signature(function, name, is_valid, || {
+            array_function.signature().into()
+        })
     }
 
     /// The function of `Array` with the type `fn_type`.
