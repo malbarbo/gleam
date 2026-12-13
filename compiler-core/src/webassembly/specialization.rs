@@ -95,20 +95,33 @@ impl std::fmt::Display for SpecializationId {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-struct SpecializationKey {
+/// A function used with a type.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct TypedFunctionKey {
     base_name: EcoString,
     type_name: EcoString,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct SpecializationKey {
+    function: TypedFunctionKey,
+    /// The identity of each argument, for the ones that specialize.
     knowns: Vec<Option<Known>>,
+}
+
+/// A specialization being generated.
+struct Generating {
+    base_name: EcoString,
+    /// The identities of its parameters.
+    knowns: Vec<Known>,
 }
 
 #[derive(Default)]
 pub(super) struct Specializations {
     /// The number of functions that have a `SpecializationId`.
     allocated: u32,
-    /// The base names of the specializations being generated, with the
-    /// identities of their parameters.
-    generating: Vec<(EcoString, Vec<Known>)>,
+    /// The specializations being generated, from the outermost.
+    generating: Vec<Generating>,
     /// The codes made by the functions: literals and local functions. An
     /// identity that is not one of them is a module function or constructor.
     created: HashSet<FunctionId>,
@@ -116,7 +129,7 @@ pub(super) struct Specializations {
     /// a recursive call finds its placeholder.
     names: HashMap<SpecializationKey, EcoString>,
     /// The number of specializations of each function and type.
-    counts: HashMap<(EcoString, EcoString), usize>,
+    counts: HashMap<TypedFunctionKey, usize>,
     /// Which parameters of each function are specialized, by base name.
     parameters: HashMap<EcoString, Rc<[bool]>>,
     /// The identity of the value that each generated function returns. A
@@ -168,7 +181,7 @@ impl<'a> Generator<'a> {
             .specializations
             .generating
             .iter()
-            .any(|(name, _)| *name == callee.base_name);
+            .any(|generating| generating.base_name == callee.base_name);
         let knowns = arguments
             .iter()
             .zip(parameters.iter())
@@ -185,8 +198,10 @@ impl<'a> Generator<'a> {
         }
         let type_ = fun.type_();
         let key = SpecializationKey {
-            base_name: callee.base_name.clone(),
-            type_name: qualified_type_name(&type_),
+            function: TypedFunctionKey {
+                base_name: callee.base_name.clone(),
+                type_name: qualified_type_name(&type_),
+            },
             knowns,
         };
         if let Some(name) = self.specializations.names.get(&key) {
@@ -196,7 +211,7 @@ impl<'a> Generator<'a> {
         let count = self
             .specializations
             .counts
-            .entry((key.base_name.clone(), key.type_name.clone()))
+            .entry(key.function.clone())
             .or_default();
         if *count >= MAX_SPECIALIZATIONS {
             return None;
@@ -269,10 +284,9 @@ impl<'a> Generator<'a> {
         if !self.specializations.created.contains(&known.id()) {
             return true;
         }
-        self.specializations
-            .generating
-            .iter()
-            .any(|(name, knowns)| name == base_name && knowns.contains(&known))
+        self.specializations.generating.iter().any(|generating| {
+            generating.base_name == *base_name && generating.knowns.contains(&known)
+        })
     }
 
     /// The identity of the value of `expr`, if a single one reaches it.
@@ -521,10 +535,10 @@ impl<'a> Generator<'a> {
             .zip(knowns)
             .filter_map(|(argument, known)| Some((parameter_location(argument)?, (*known)?)))
             .collect();
-        self.specializations.generating.push((
-            callee.base_name.clone(),
-            knowns.iter().flatten().copied().collect(),
-        ));
+        self.specializations.generating.push(Generating {
+            base_name: callee.base_name.clone(),
+            knowns: knowns.iter().flatten().copied().collect(),
+        });
         let id = self.function_instance(
             callee.function,
             &callee.module,
