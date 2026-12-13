@@ -17,7 +17,7 @@ use crate::{
     },
     type_::{Type, TypeVar, collapse_links},
     webassembly::{
-        LocalFunction,
+        LocalFunction, any_variable,
         captures::{Reference, Variables},
         never_type,
     },
@@ -221,39 +221,17 @@ impl Monomorphizer {
     /// Adds to `ids` the type variables of `type_` not bound by this
     /// monomorphizer.
     fn free_variables(&self, type_: &Arc<Type>, ids: &mut HashSet<u64>) {
-        match type_.as_ref() {
-            Type::Var { type_ } => match &*type_.borrow() {
-                TypeVar::Unbound { id } | TypeVar::Generic { id } => {
-                    if !self.map.contains_key(id) {
-                        let _ = ids.insert(*id);
-                    }
-                }
-                TypeVar::Link { type_ } => self.free_variables(type_, ids),
-            },
-            Type::Named { arguments, .. } => {
-                for argument in arguments {
-                    self.free_variables(argument, ids);
-                }
+        let _ = any_variable(type_, &mut |id| {
+            if !self.map.contains_key(&id) {
+                let _ = ids.insert(id);
             }
-            Type::Fn { arguments, return_ } => {
-                for argument in arguments {
-                    self.free_variables(argument, ids);
-                }
-                self.free_variables(return_, ids);
-            }
-            Type::Tuple { elements } => {
-                for element in elements {
-                    self.free_variables(element, ids);
-                }
-            }
-        }
+            false
+        });
     }
 
     /// Whether `type_` has type variables not bound by this monomorphizer.
     pub(super) fn has_free_variables(&self, type_: &Arc<Type>) -> bool {
-        let mut ids = HashSet::new();
-        self.free_variables(type_, &mut ids);
-        !ids.is_empty()
+        any_variable(type_, &mut |id| !self.map.contains_key(&id))
     }
 
     pub(super) fn function_local(

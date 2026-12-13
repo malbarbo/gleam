@@ -281,15 +281,28 @@ fn write_qualified_type_names(name: &mut EcoString, type_vars: &mut Vec<u64>, ty
 }
 
 pub(super) fn is_generic_type(type_: &Arc<Type>) -> bool {
+    any_variable(type_, &mut |_| true)
+}
+
+/// Whether `predicate` is true for the id of a type variable of `type_`. The
+/// walk stops at the first one.
+pub(super) fn any_variable(type_: &Arc<Type>, predicate: &mut dyn FnMut(u64) -> bool) -> bool {
     match &**type_ {
-        Type::Named { arguments, .. } => arguments.iter().any(is_generic_type),
+        Type::Named { arguments, .. } => arguments
+            .iter()
+            .any(|argument| any_variable(argument, predicate)),
         Type::Fn { arguments, return_ } => {
-            arguments.iter().any(is_generic_type) || is_generic_type(return_)
+            arguments
+                .iter()
+                .any(|argument| any_variable(argument, predicate))
+                || any_variable(return_, predicate)
         }
         Type::Var { type_ } => match type_.borrow().deref() {
-            TypeVar::Unbound { .. } | TypeVar::Generic { .. } => true,
-            TypeVar::Link { type_ } => is_generic_type(type_),
+            TypeVar::Unbound { id } | TypeVar::Generic { id } => predicate(*id),
+            TypeVar::Link { type_ } => any_variable(type_, predicate),
         },
-        Type::Tuple { elements } => elements.iter().any(is_generic_type),
+        Type::Tuple { elements } => elements
+            .iter()
+            .any(|element| any_variable(element, predicate)),
     }
 }
