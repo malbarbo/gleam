@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use super::{TEST_PACKAGE, run_ok, run_wasm};
+use std::fmt::Write;
 
 #[test]
 fn int_const() {
@@ -204,7 +205,8 @@ fn division_in_guard_and_in_expression() {
     let mut main = String::new();
     let mut check = |type_: &str, value: &str, operator: &str, divisor: &str| {
         let n = src.len();
-        src.push_str(&format!(
+        let _ = write!(
+            src,
             "fn check{n}(a: {type_}) {{
   let result = a {operator} {divisor}
   case a {{
@@ -213,8 +215,8 @@ fn division_in_guard_and_in_expression() {
   }}
 }}
 "
-        ));
-        main.push_str(&format!("  check{n}(id({value}))\n"));
+        );
+        let _ = writeln!(main, "  check{n}(id({value}))");
     };
     for divisor in ["2", "-2", "0", "-1", "two", "zero", "minus_one"] {
         for operator in ["/", "%"] {
