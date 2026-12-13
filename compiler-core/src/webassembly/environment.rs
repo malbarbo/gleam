@@ -135,3 +135,45 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 }
+
+/// Returns `true` if a function imported from the environment can take a
+/// value of `type_`, `false` otherwise. A `String` crosses as the address
+/// and the size of a copy of its bytes, and the others as wasm values. A
+/// type named as a wasm number also has to be without constructors, which
+/// the caller checks.
+pub fn is_environment_param(type_: &Type) -> bool {
+    is_environment_value(type_) || type_.is_string()
+}
+
+/// Returns `true` if a function imported from the environment can return a
+/// value of `type_`, `false` otherwise. `Nil` is no result.
+pub fn is_environment_result(type_: &Type) -> bool {
+    is_environment_value(type_) || type_.is_nil()
+}
+
+/// Returns `true` if a value of `type_` crosses to the environment and back
+/// as a wasm value, `false` otherwise.
+fn is_environment_value(type_: &Type) -> bool {
+    type_.is_int() || type_.is_float() || type_.is_bool() || is_wasm_number(type_)
+}
+
+/// Returns `true` if `type_` is `I32`, `I64`, `F32` or `F64`, the types
+/// without constructors whose values are wasm numbers, `false` otherwise.
+/// It looks only at the name of the type.
+pub fn is_wasm_number(type_: &Type) -> bool {
+    type_
+        .named_type_information()
+        .is_some_and(|(_, name, arguments)| {
+            arguments.is_empty() && matches!(name.as_str(), "I32" | "I64" | "F32" | "F64")
+        })
+}
+
+/// Returns `true` if `module` is a plain name, like `env` or
+/// `wasi_snapshot_preview1`, `false` otherwise.
+pub(super) fn is_environment_module(module: &str) -> bool {
+    let mut chars = module.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
