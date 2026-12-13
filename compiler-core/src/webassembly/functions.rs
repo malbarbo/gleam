@@ -235,7 +235,7 @@ impl<'a> Generator<'a> {
             return index;
         }
         let local_names = std::mem::take(&mut self.context.local_names);
-        let param_ids = self.params_locals(arguments);
+        let (param_ids, mut scope) = self.params(arguments);
         let first_locals = self.wasm_locals(&first_params);
         let all_param_ids = first_locals.iter().chain(&param_ids).copied().collect_vec();
         let mut code = Function::new(self, &name, &all_param_ids, &results);
@@ -262,13 +262,11 @@ impl<'a> Generator<'a> {
             }
             (Some(_), _) => panic!("the code of a closure has one param before its own"),
         };
-        // The variables bound in the body shadow the captures
-        let mut scope = Scope::default();
+        // No capture has the name of a param, which would hide it.
         for (capture, local) in captures.iter().zip(captures_locals) {
             scope = scope.insert_local(capture.name.clone(), local);
             self.wasm_module.locals.get_mut(local).name = Some(capture.name.to_string());
         }
-        let scope = scope.with_params(arguments, &param_ids);
         let line = self.set_call_line(None);
         if counts_stack_depth {
             self.enter_stack_depth(&mut instructions, scope.clone(), location.start);

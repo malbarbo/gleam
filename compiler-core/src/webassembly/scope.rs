@@ -17,16 +17,6 @@ struct Variable {
 }
 
 impl Scope {
-    /// The scope extended with the params.
-    pub(super) fn with_params(mut self, args: &[TypedArg], param_ids: &[LocalId]) -> Scope {
-        for (arg, &local) in args.iter().zip(param_ids) {
-            if let Some(name) = arg.get_variable_name() {
-                self = self.insert_local(name.clone(), local);
-            }
-        }
-        self
-    }
-
     pub(super) fn insert_local(&self, name: EcoString, local: LocalId) -> Scope {
         Scope(Some(Rc::new(Variable {
             name,
@@ -57,18 +47,23 @@ impl Scope {
 }
 
 impl Generator<'_> {
-    /// A new local for each of the params `arguments`, with its name.
-    pub(super) fn params_locals(&mut self, arguments: &[TypedArg]) -> Vec<LocalId> {
-        arguments
+    /// A new local for each of the params `arguments`, and a scope with the ones
+    /// that have a name.
+    pub(super) fn params(&mut self, arguments: &[TypedArg]) -> (Vec<LocalId>, Scope) {
+        let mut scope = Scope::default();
+        let locals = arguments
             .iter()
-            .map(|arg| {
-                let val_type = self.val_type(&arg.type_);
+            .map(|argument| {
+                let val_type = self.val_type(&argument.type_);
                 let local = self.wasm_local(val_type);
-                self.wasm_module.locals.get_mut(local).name =
-                    arg.get_variable_name().map(|name| name.to_string());
+                if let Some(name) = argument.get_variable_name() {
+                    self.wasm_module.locals.get_mut(local).name = Some(name.to_string());
+                    scope = scope.insert_local(name.clone(), local);
+                }
                 local
             })
-            .collect()
+            .collect();
+        (locals, scope)
     }
 
     /// A new local for a value of `type_`, with a name for debuggers: `prefix`
