@@ -28,6 +28,17 @@ pub(super) enum Hash {
     Hook(FunctionId),
 }
 
+impl Hash {
+    fn number(number: WasmNumber) -> Self {
+        match number {
+            WasmNumber::I32 => Hash::I32,
+            WasmNumber::I64 => Hash::I64,
+            WasmNumber::F32 => Hash::F32,
+            WasmNumber::F64 => Hash::F64,
+        }
+    }
+}
+
 pub(super) const SEED: i32 = 0x2545_F491;
 const MULTIPLIER: i32 = 0x0100_0193;
 
@@ -118,54 +129,51 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn function_hash(&mut self, type_: &Arc<Type>) -> Hash {
-        if let Some(representation) = self.representation(type_) {
-            return self.function_hash(&representation);
-        } else if let Some(runtime_type) = self.hooked_type(type_) {
-            let fn_type = type_::fn_(vec![type_.clone()], type_::int());
-            return Hash::Hook(self.function_hook(
-                runtime_type,
-                runtime_type.hooks().hash,
-                fn_type,
-            ));
-        } else if type_.fn_types().is_some() {
-            return Hash::Constant;
-        } else if type_.is_int() {
-            return match self.repr.int {
-                WasmInt::I32 => Hash::I32,
-                WasmInt::I64 => Hash::I64,
-            };
-        } else if type_.is_float() {
-            return match self.repr.float {
-                WasmFloat::F32 => Hash::F32,
-                WasmFloat::F64 => Hash::F64,
-            };
-        } else if type_.is_utf_codepoint() {
-            return Hash::I32;
-        } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
-            return Hash::I32;
-        } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
-            return match external {
-                WasmExternal::I32 => Hash::I32,
-                WasmExternal::I64 => Hash::I64,
-                WasmExternal::F32 => Hash::F32,
-                WasmExternal::F64 => Hash::F64,
-                WasmExternal::AnyRef
-                | WasmExternal::Words
-                | WasmExternal::Cell
-                | WasmExternal::JsValue => {
-                    panic!("values of type {external:?} can't be hashed")
-                }
-            };
-        }
-        let builtin = BuiltinFunction::Hash(self.val_type(type_), TypeKey::new(type_));
-        let index = if self.is_struct(type_) {
-            let struct_type = type_.clone();
-            self.get_function_constructor(builtin, type_, 0, move |s| s.code_hash(&struct_type))
-        } else {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_hash(&type_))
+        let (type_, kind) = self.value_kind(type_);
+        let function = match kind {
+            ValueKind::Int => return Hash::number(self.repr.int.number()),
+            ValueKind::Float => return Hash::number(self.repr.float.number()),
+            ValueKind::Number(number) => return Hash::number(number),
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Hash::I32,
+            ValueKind::Function { .. } => return Hash::Constant,
+            ValueKind::Runtime(runtime_type) => {
+                let fn_type = type_::fn_(vec![type_], type_::int());
+                let name = runtime_type.hooks().hash;
+                return Hash::Hook(self.function_hook(runtime_type, name, fn_type));
+            }
+            ValueKind::String => self.function_hash_of(&type_, Self::code_string_hash),
+            ValueKind::Tuple(types) => self.function_hash_of(&type_, |s| {
+                let record = s.tuple_record(types);
+                s.code_record_hash(record)
+            }),
+            ValueKind::Array(element) => {
+                self.function_hash_of(&type_, |s| s.code_array_hash(&element))
+            }
+            ValueKind::Struct { custom_type, args } => {
+                let builtin = BuiltinFunction::Hash(self.val_type(&type_), TypeKey::new(&type_));
+                let struct_type = type_.clone();
+                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                    let record = s.struct_record(&struct_type, &custom_type, &args);
+                    s.code_record_hash(record)
+                })
+            }
+            ValueKind::Union { .. } => self.function_hash_of(&type_, |s| s.code_union_hash(&type_)),
+            ValueKind::Never => self.function_hash_of(&type_, |s| {
+                let val_type = s.val_type(&type_);
+                s.code_never(&[val_type], &[ValType::I32])
+            }),
         };
-        Hash::Call(index)
+        Hash::Call(function)
+    }
+
+    /// The function that hashes a value of `type_`, with the body of `code`.
+    fn function_hash_of(
+        &mut self,
+        type_: &Arc<Type>,
+        code: impl FnOnce(&mut Self) -> FunctionId,
+    ) -> FunctionId {
+        let builtin = BuiltinFunction::Hash(self.val_type(type_), TypeKey::new(type_));
+        self.get_function_builtin(builtin, code)
     }
 
     /// The finalizer of MurmurHash3, `(i32) -> i32`.
@@ -196,35 +204,6 @@ impl<'a> Generator<'a> {
             .i32_shr_u()
             .i32_xor();
         function.finish(self)
-    }
-
-    fn code_hash(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if type_.is_string() {
-            self.code_string_hash()
-        } else if let Some(types) = type_.tuple_types() {
-            let record = self.tuple_record(types);
-            self.code_composite_hash(record)
-        } else if is_never_type(type_) {
-            let val_type = self.val_type(type_);
-            self.code_never(&[val_type], &[ValType::I32])
-        } else if let Some((custom_type, args)) = self.custom_type(type_) {
-            match custom_type {
-                CustomType::Struct { custom_type } => {
-                    let record = self.struct_record(type_, &custom_type, &args);
-                    self.code_composite_hash(record)
-                }
-                CustomType::Union { .. } => self.code_union_hash(type_),
-                CustomType::Array => {
-                    let element = args.first().expect("array element type");
-                    self.code_array_hash(element)
-                }
-                CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
-                    panic!("external/enum types should not reach hash code generation")
-                }
-            }
-        } else {
-            panic!("unexpected type should not reach hash code generation")
-        }
     }
 
     /// FNV-1a over the code units, then mixed: over the bytes of the view
@@ -270,7 +249,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Combines the hashes of the fields in order.
-    fn code_composite_hash(&mut self, record: Record) -> FunctionId {
+    fn code_record_hash(&mut self, record: Record) -> FunctionId {
         let composite_vt = val_type_ref(record.type_index);
         let mix = self.function_hash_mix();
         // params

@@ -42,10 +42,8 @@ pub(super) enum CustomType {
 /// The external types of the builtins module whose values are wasm values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, IntoStaticStr)]
 pub(super) enum WasmExternal {
-    I32,
-    I64,
-    F32,
-    F64,
+    #[strum(disabled)]
+    Number(WasmNumber),
     AnyRef,
     Words,
     Cell,
@@ -53,29 +51,40 @@ pub(super) enum WasmExternal {
     JsValue,
 }
 
+/// The external types of the numbers of wasm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, IntoStaticStr)]
+pub(super) enum WasmNumber {
+    I32,
+    I64,
+    F32,
+    F64,
+}
+
 impl WasmExternal {
-    /// Whether its values are numbers.
-    pub(super) fn is_number(self) -> bool {
-        match self {
-            WasmExternal::I32 | WasmExternal::I64 | WasmExternal::F32 | WasmExternal::F64 => true,
-            WasmExternal::AnyRef
-            | WasmExternal::Words
-            | WasmExternal::Cell
-            | WasmExternal::JsValue => false,
-        }
+    /// The type with the name `name`.
+    fn named(name: &str) -> Option<Self> {
+        let number = name.parse().map(WasmExternal::Number);
+        number.or_else(|_| name.parse()).ok()
     }
 
-    /// The builtin that writes the text of a value, when it has one.
-    pub(super) fn to_str(self) -> Option<&'static str> {
+    pub(super) fn name(self) -> &'static str {
         match self {
-            WasmExternal::I32 => Some(I32_TO_STR),
-            WasmExternal::I64 => Some(I64_TO_STR),
-            WasmExternal::F32 => Some(F32_TO_STR),
-            WasmExternal::F64 => Some(F64_TO_STR),
+            WasmExternal::Number(number) => number.into(),
             WasmExternal::AnyRef
             | WasmExternal::Words
             | WasmExternal::Cell
-            | WasmExternal::JsValue => None,
+            | WasmExternal::JsValue => self.into(),
+        }
+    }
+}
+
+impl WasmNumber {
+    pub(super) fn val_type(self) -> ValType {
+        match self {
+            WasmNumber::I32 => ValType::I32,
+            WasmNumber::I64 => ValType::I64,
+            WasmNumber::F32 => ValType::F32,
+            WasmNumber::F64 => ValType::F64,
         }
     }
 }
@@ -228,10 +237,7 @@ impl<'a> Generator<'a> {
 
     pub(super) fn wasm_external_val_type(&self, external: WasmExternal) -> ValType {
         match external {
-            WasmExternal::I32 => ValType::I32,
-            WasmExternal::I64 => ValType::I64,
-            WasmExternal::F32 => ValType::F32,
-            WasmExternal::F64 => ValType::F64,
+            WasmExternal::Number(number) => number.val_type(),
             WasmExternal::AnyRef => ANYREF,
             WasmExternal::Words => self.repr.words.val_type(),
             WasmExternal::Cell => val_type_ref(self.repr.cell),
@@ -516,13 +522,6 @@ impl<'a> Generator<'a> {
             .position(|v| v == name)
             .expect("enum value to exist")
     }
-
-    pub(super) fn is_struct(&self, type_: &Arc<Type>) -> bool {
-        matches!(
-            self.custom_type(type_),
-            Some((CustomType::Struct { .. }, _))
-        )
-    }
 }
 
 /// The representation of the external type `name` of `package` whose values
@@ -531,9 +530,10 @@ impl<'a> Generator<'a> {
 /// bytes it creates, shares a cell by the bit arrays of the same bytes, and
 /// converts the values of the host.
 fn wasm_external_type(package: &str, name: &str) -> Option<CustomType> {
-    name.parse::<WasmExternal>()
-        .ok()
-        .filter(|external| package == RUNTIME_PACKAGE || external.is_number())
+    WasmExternal::named(name)
+        .filter(|external| {
+            package == RUNTIME_PACKAGE || matches!(external, WasmExternal::Number(_))
+        })
         .map(CustomType::External)
 }
 

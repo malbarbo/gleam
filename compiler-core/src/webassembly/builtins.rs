@@ -11,14 +11,8 @@ use strum::{EnumIter, IntoStaticStr};
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
 pub(super) enum BuiltinFunction {
     Equal(ValType, TypeKey),
-    IntRepr(ValType),
-    FloatRepr(ValType),
-    StringRepr(ValType),
-    UtfCodepointRepr,
-    ListRepr(ValType, TypeKey),
-    TupleRepr(ValType, TypeKey),
-    FunctionRepr(ValType, TypeKey),
-    CustomTypeRepr(ValType, TypeKey),
+    /// Writes the text of a value to the memory.
+    Repr(ValType, TypeKey),
     VariantConstructor(Vec<ValType>, ValType, TypeKey),
     Inspect(ValType, TypeKey),
     InspectHook(ValType, TypeKey),
@@ -71,14 +65,7 @@ impl BuiltinFunction {
     pub(super) fn name(&self) -> EcoString {
         match self {
             BuiltinFunction::Equal(_, name) => format!("_equal({name})").into(),
-            BuiltinFunction::IntRepr(_) => "_repr(Int)".into(),
-            BuiltinFunction::FloatRepr(_) => "_repr(Float)".into(),
-            BuiltinFunction::StringRepr(_) => "_repr(String)".into(),
-            BuiltinFunction::UtfCodepointRepr => "_repr(UtfCodepoint)".into(),
-            BuiltinFunction::ListRepr(_, name) => format!("_repr({name})").into(),
-            BuiltinFunction::TupleRepr(_, name) => format!("_repr({name})").into(),
-            BuiltinFunction::FunctionRepr(_, name) => format!("_repr({name})").into(),
-            BuiltinFunction::CustomTypeRepr(_, name) => format!("_repr({name})").into(),
+            BuiltinFunction::Repr(_, name) => format!("_repr({name})").into(),
             BuiltinFunction::VariantConstructor(_, _, name) => format!("_create({name})").into(),
             BuiltinFunction::Inspect(_, name) => format!("_inspect({name})").into(),
             BuiltinFunction::InspectHook(_, name) => format!("_inspect_hook({name})").into(),
@@ -279,37 +266,39 @@ impl BuiltinFunctionExternal {
     pub(super) fn type_(&self) -> (Vec<BuiltinType>, BuiltinType) {
         use BuiltinFunctionExternal as B;
         use WasmExternal as W;
+        use WasmNumber as N;
         use type_::{bit_array, bool, float, int, list, nil, string, utf_codepoint};
         let ext = BuiltinType::External;
+        let number = |number| ext(W::Number(number));
         let (params, result) = match self {
-            B::I32ToInt => return (vec![ext(W::I32)], int().into()),
-            B::IntToI32 => return (vec![int().into()], ext(W::I32)),
-            B::I64ToInt => return (vec![ext(W::I64)], int().into()),
-            B::IntToI64 => return (vec![int().into()], ext(W::I64)),
-            B::F32ToFloat => return (vec![ext(W::F32)], float().into()),
-            B::FloatToF32 => return (vec![float().into()], ext(W::F32)),
-            B::F64ToFloat => return (vec![ext(W::F64)], float().into()),
-            B::FloatToF64 => return (vec![float().into()], ext(W::F64)),
+            B::I32ToInt => return (vec![number(N::I32)], int().into()),
+            B::IntToI32 => return (vec![int().into()], number(N::I32)),
+            B::I64ToInt => return (vec![number(N::I64)], int().into()),
+            B::IntToI64 => return (vec![int().into()], number(N::I64)),
+            B::F32ToFloat => return (vec![number(N::F32)], float().into()),
+            B::FloatToF32 => return (vec![float().into()], number(N::F32)),
+            B::F64ToFloat => return (vec![number(N::F64)], float().into()),
+            B::FloatToF64 => return (vec![float().into()], number(N::F64)),
             B::I32Add | B::I32Sub | B::I32Mul | B::I32And | B::I32Or | B::I32Xor => {
-                return (vec![ext(W::I32), ext(W::I32)], ext(W::I32));
+                return (vec![number(N::I32), number(N::I32)], number(N::I32));
             }
             B::I32ShiftLeft | B::I32ShiftRight | B::I32ShiftRightUnsigned => {
-                return (vec![ext(W::I32), int().into()], ext(W::I32));
+                return (vec![number(N::I32), int().into()], number(N::I32));
             }
             B::I64Add | B::I64Sub | B::I64Mul | B::I64And | B::I64Or | B::I64Xor => {
-                return (vec![ext(W::I64), ext(W::I64)], ext(W::I64));
+                return (vec![number(N::I64), number(N::I64)], number(N::I64));
             }
             B::I64ShiftLeft | B::I64ShiftRight | B::I64ShiftRightUnsigned => {
-                return (vec![ext(W::I64), int().into()], ext(W::I64));
+                return (vec![number(N::I64), int().into()], number(N::I64));
             }
             B::StringToMemory => {
-                return (vec![string().into(), ext(W::I32)], ext(W::I32));
+                return (vec![string().into(), number(N::I32)], number(N::I32));
             }
-            B::MemoryToString => return (vec![ext(W::I32), ext(W::I32)], string().into()),
-            B::MemoryLoadU32 => return (vec![ext(W::I32)], ext(W::I32)),
-            B::MemoryLoadI64 => return (vec![ext(W::I32)], ext(W::I64)),
-            B::MemoryStoreU32 => return (vec![ext(W::I32), ext(W::I32)], nil().into()),
-            B::MemoryStoreI64 => return (vec![ext(W::I32), ext(W::I64)], nil().into()),
+            B::MemoryToString => return (vec![number(N::I32), number(N::I32)], string().into()),
+            B::MemoryLoadU32 => return (vec![number(N::I32)], number(N::I32)),
+            B::MemoryLoadI64 => return (vec![number(N::I32)], number(N::I64)),
+            B::MemoryStoreU32 => return (vec![number(N::I32), number(N::I32)], nil().into()),
+            B::MemoryStoreI64 => return (vec![number(N::I32), number(N::I64)], nil().into()),
             B::IntBitwiseAnd
             | B::IntBitwiseOr
             | B::IntBitwiseExclusiveOr
@@ -364,10 +353,10 @@ impl BuiltinFunctionExternal {
                 );
             }
             B::BytesToMemory => {
-                let params = vec![ext(W::Words), int().into(), int().into(), ext(W::I32)];
+                let params = vec![ext(W::Words), int().into(), int().into(), number(N::I32)];
                 return (params, nil().into());
             }
-            B::BytesFromMemory => return (vec![ext(W::I32), int().into()], ext(W::Words)),
+            B::BytesFromMemory => return (vec![number(N::I32), int().into()], ext(W::Words)),
             B::StringToBits => (vec![string()], bit_array()),
             B::BytesToString => {
                 return (
@@ -470,17 +459,8 @@ impl<'a> Generator<'a> {
     fn builtin_type(&self, function: &BuiltinFunction) -> (Vec<ValType>, Vec<ValType>) {
         match function {
             BuiltinFunction::Equal(val_type, _) => (vec![*val_type, *val_type], vec![BOOL_VALTYPE]),
-            BuiltinFunction::IntRepr(val_type)
-            | BuiltinFunction::FloatRepr(val_type)
-            | BuiltinFunction::StringRepr(val_type)
-            | BuiltinFunction::ListRepr(val_type, _)
-            | BuiltinFunction::TupleRepr(val_type, _)
-            | BuiltinFunction::FunctionRepr(val_type, _)
-            | BuiltinFunction::CustomTypeRepr(val_type, _) => {
+            BuiltinFunction::Repr(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
-            }
-            BuiltinFunction::UtfCodepointRepr => {
-                (vec![ValType::I32, ValType::I32], vec![ValType::I32])
             }
             BuiltinFunction::VariantConstructor(params, return_, _) => {
                 (params.clone(), vec![*return_])

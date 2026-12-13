@@ -55,46 +55,58 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
 impl<'a> Generator<'a> {
     pub(super) fn function_eq(&mut self, type_: &Arc<Type>) -> Eq {
-        if let Some(representation) = self.representation(type_) {
-            return self.function_eq(&representation);
-        } else if let Some(runtime_type) = self.hooked_type(type_) {
-            let fn_type = type_::fn_(vec![type_.clone(), type_.clone()], type_::bool());
-            return Eq::Call(self.function_hook(runtime_type, runtime_type.hooks().equal, fn_type));
-        } else if type_.fn_types().is_some() {
-            // Functions are equal when they are the same closure
-            return Eq::Ref;
-        } else if type_.is_int() {
-            return Eq::Int;
-        } else if type_.is_float() {
-            return Eq::Float;
-        } else if type_.is_utf_codepoint() {
-            return Eq::I32;
-        } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
-            return Eq::I32;
-        } else if let Some((CustomType::External(external), _)) = self.custom_type(type_) {
-            return match external {
-                WasmExternal::I32 => Eq::I32,
-                WasmExternal::I64 => Eq::I64,
-                WasmExternal::F32 => Eq::F32,
-                WasmExternal::F64 => Eq::F64,
-                WasmExternal::AnyRef
-                | WasmExternal::Words
-                | WasmExternal::Cell
-                | WasmExternal::JsValue => {
-                    panic!("values of type {external:?} can't be compared")
-                }
-            };
-        }
-
-        let builtin = BuiltinFunction::Equal(self.val_type(type_), TypeKey::new(type_));
-        let index = if self.is_struct(type_) {
-            let struct_type = type_.clone();
-            self.get_function_constructor(builtin, type_, 0, move |s| s.code_eq(&struct_type))
-        } else {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_eq(&type_))
+        let (type_, kind) = self.value_kind(type_);
+        let function = match kind {
+            ValueKind::Int => return Eq::Int,
+            ValueKind::Float => return Eq::Float,
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Eq::I32,
+            ValueKind::Number(number) => {
+                return match number {
+                    WasmNumber::I32 => Eq::I32,
+                    WasmNumber::I64 => Eq::I64,
+                    WasmNumber::F32 => Eq::F32,
+                    WasmNumber::F64 => Eq::F64,
+                };
+            }
+            // Functions are equal when they are the same closure.
+            ValueKind::Function { .. } => return Eq::Ref,
+            ValueKind::Runtime(runtime_type) => {
+                let fn_type = type_::fn_(vec![type_.clone(), type_], type_::bool());
+                self.function_hook(runtime_type, runtime_type.hooks().equal, fn_type)
+            }
+            ValueKind::String => self.function_equal(&type_, Self::code_string_eq),
+            ValueKind::Tuple(types) => self.function_equal(&type_, |s| {
+                let record = s.tuple_record(types);
+                s.code_record_eq(record, None)
+            }),
+            ValueKind::Array(element) => self.function_equal(&type_, |s| s.code_array_eq(&element)),
+            ValueKind::Struct { custom_type, args } => {
+                let builtin = BuiltinFunction::Equal(self.val_type(&type_), TypeKey::new(&type_));
+                let parent = type_.clone();
+                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                    let record = s.struct_record(&parent, &custom_type, &args);
+                    s.code_record_eq(record, Some(&parent))
+                })
+            }
+            ValueKind::Union { custom_type, args } => {
+                self.function_equal(&type_, |s| s.code_union_eq(&type_, &custom_type, &args))
+            }
+            ValueKind::Never => self.function_equal(&type_, |s| {
+                let val_type = s.val_type(&type_);
+                s.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
+            }),
         };
-        Eq::Call(index)
+        Eq::Call(function)
+    }
+
+    /// The function that compares values of `type_`, with the body of `code`.
+    fn function_equal(
+        &mut self,
+        type_: &Arc<Type>,
+        code: impl FnOnce(&mut Self) -> FunctionId,
+    ) -> FunctionId {
+        let builtin = BuiltinFunction::Equal(self.val_type(type_), TypeKey::new(type_));
+        self.get_function_builtin(builtin, code)
     }
 
     fn function_variant_eq(
@@ -110,41 +122,9 @@ impl<'a> Generator<'a> {
         let builtin = BuiltinFunction::Equal(val_type_ref(type_index), key);
         let union_type = type_.clone();
         let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_or_union_eq(record, Some(&union_type))
+            s.code_record_eq(record, Some(&union_type))
         });
         (type_index, eq_index)
-    }
-
-    fn code_eq(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if type_.is_string() {
-            self.code_string_eq()
-        } else if let Some(types) = type_.tuple_types() {
-            let record = self.tuple_record(types);
-            self.code_composite_or_union_eq(record, None)
-        } else if is_never_type(type_) {
-            let val_type = self.val_type(type_);
-            self.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
-        } else if let Some((custom_type, args)) = self.custom_type(type_) {
-            match custom_type {
-                CustomType::Struct { custom_type } => {
-                    let record = self.struct_record(type_, &custom_type, &args);
-                    self.code_composite_or_union_eq(record, Some(type_))
-                }
-                CustomType::Union { custom_type } => {
-                    let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                    self.code_union_eq(type_, supertype_index, &custom_type, &args)
-                }
-                CustomType::Array => {
-                    let element = args.first().expect("array element type");
-                    self.code_array_eq(element)
-                }
-                CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
-                    panic!("external/enum types should not reach code generation")
-                }
-            }
-        } else {
-            panic!("unexpected type should not reach equality code generation")
-        }
     }
 
     /// The equality of the fields of a struct, a tuple or a variant of the
@@ -152,11 +132,7 @@ impl<'a> Generator<'a> {
     /// `parent` when there is one (the rest of a list), otherwise the last
     /// field, and it is compared with a tail call, so comparing a long list
     /// doesn't grow the stack.
-    fn code_composite_or_union_eq(
-        &mut self,
-        record: Record,
-        parent: Option<&Arc<Type>>,
-    ) -> FunctionId {
+    fn code_record_eq(&mut self, record: Record, parent: Option<&Arc<Type>>) -> FunctionId {
         // The fields of unit types are not stored, and are always equal.
         let Record { type_index, fields } = record;
         let fields = fields
@@ -209,10 +185,10 @@ impl<'a> Generator<'a> {
     fn code_union_eq(
         &mut self,
         type_: &Arc<Type>,
-        supertype_index: TypeId,
         custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> FunctionId {
+        let supertype_index = self.mono_union_supertype_index(type_, custom_type);
         let layout = self.union_layout(type_);
         let null_tag = layout.null();
         let tagged = layout.is_tagged();

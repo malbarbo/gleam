@@ -7,11 +7,15 @@
 use super::*;
 
 impl WasmInt {
-    pub(super) fn val_type(&self) -> ValType {
+    pub(super) fn number(&self) -> WasmNumber {
         match self {
-            WasmInt::I32 => ValType::I32,
-            WasmInt::I64 => ValType::I64,
+            WasmInt::I32 => WasmNumber::I32,
+            WasmInt::I64 => WasmNumber::I64,
         }
+    }
+
+    pub(super) fn val_type(&self) -> ValType {
+        self.number().val_type()
     }
 
     /// Whether `value` is an `Int`.
@@ -277,11 +281,15 @@ impl<'a, 'b> Instructions<'a, 'b> {
 }
 
 impl WasmFloat {
-    pub(super) fn val_type(&self) -> ValType {
+    pub(super) fn number(&self) -> WasmNumber {
         match self {
-            WasmFloat::F32 => ValType::F32,
-            WasmFloat::F64 => ValType::F64,
+            WasmFloat::F32 => WasmNumber::F32,
+            WasmFloat::F64 => WasmNumber::F64,
         }
+    }
+
+    pub(super) fn val_type(&self) -> ValType {
+        self.number().val_type()
     }
 
     /// Whether the float literal `value` is a finite `Float`.

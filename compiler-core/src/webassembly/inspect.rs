@@ -66,57 +66,57 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
+    /// The function that writes the text of a value of `type_` to the memory.
+    /// It takes the value and the address, and gives the number of bytes.
     pub(super) fn function_repr(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if let Some(representation) = self.representation(type_) {
-            return self.function_repr(&representation);
-        }
-        if let Some(runtime_type) = self.hooked_type(type_) {
-            let builtin =
-                BuiltinFunction::CustomTypeRepr(self.val_type(type_), TypeKey::new(type_));
-            let fn_type = type_::fn_(vec![type_.clone()], type_::string());
-            let type_ = type_.clone();
-            return self.get_function_builtin(builtin, |s| {
+        let (type_, kind) = self.value_kind(type_);
+        let builtin = BuiltinFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
+        match kind {
+            ValueKind::Int => self.get_function_builtin(builtin, Self::code_int_repr),
+            ValueKind::Float => self.get_function_builtin(builtin, Self::code_float_repr),
+            ValueKind::String => self.get_function_builtin(builtin, Self::code_string_repr),
+            ValueKind::UtfCodepoint => {
+                self.get_function_builtin(builtin, Self::code_utf_codepoint_repr)
+            }
+            ValueKind::Function { params } => {
+                self.get_function_builtin(builtin, |s| s.code_function_repr(&type_, params))
+            }
+            ValueKind::Tuple(types) => {
+                self.get_function_builtin(builtin, |s| s.code_tuple_repr(types))
+            }
+            ValueKind::Array(element) => {
+                self.get_function_builtin(builtin, |s| s.code_array_repr(&element))
+            }
+            ValueKind::Number(number) => {
+                self.get_function_builtin(builtin, |s| s.code_number_repr(number))
+            }
+            ValueKind::Enum(values) => {
+                self.get_function_builtin(builtin, |s| s.code_enum_repr(&values))
+            }
+            ValueKind::Struct { custom_type, args } => {
+                let struct_type = type_.clone();
+                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                    let constructor = constructor_at(&custom_type, 0);
+                    let record = s.struct_record(&struct_type, &custom_type, &args);
+                    s.code_record_repr(&constructor.name, &labels(constructor), record)
+                })
+            }
+            ValueKind::Union { custom_type, args } => {
+                self.get_function_builtin(builtin, |s| match type_.list_type() {
+                    Some(item) if item.is_int() => s.code_charlist_repr(),
+                    Some(item) => s.code_list_repr(&item),
+                    None => s.code_union_repr(&type_, &custom_type, &args),
+                })
+            }
+            ValueKind::Runtime(runtime_type) => self.get_function_builtin(builtin, |s| {
+                let fn_type = type_::fn_(vec![type_.clone()], type_::string());
                 let inspect = s.function_hook(runtime_type, runtime_type.hooks().inspect, fn_type);
                 s.code_repr_hook(&type_, inspect)
-            });
-        }
-        if type_.is_int() {
-            let builtin = BuiltinFunction::IntRepr(self.repr.int.val_type());
-            return self.get_function_builtin(builtin, Self::code_int_repr);
-        }
-        if type_.is_float() {
-            let builtin = BuiltinFunction::FloatRepr(self.repr.float.val_type());
-            return self.get_function_builtin(builtin, Self::code_float_repr);
-        }
-        if type_.is_string() {
-            let builtin = BuiltinFunction::StringRepr(self.repr.string.val_type());
-            return self.get_function_builtin(builtin, Self::code_string_repr);
-        }
-        if type_.is_utf_codepoint() {
-            let builtin = BuiltinFunction::UtfCodepointRepr;
-            return self.get_function_builtin(builtin, Self::code_utf_codepoint_repr);
-        }
-
-        let val_type = self.val_type(type_);
-        let key = TypeKey::new(type_);
-        let repr = if type_.is_list() {
-            BuiltinFunction::ListRepr(val_type, key)
-        } else if type_.is_tuple() {
-            BuiltinFunction::TupleRepr(val_type, key)
-        } else if type_.fn_types().is_some() {
-            BuiltinFunction::FunctionRepr(val_type, key)
-        } else {
-            // A type without representation has no code, as `val_type` recorded
-            // its error.
-            BuiltinFunction::CustomTypeRepr(val_type, key)
-        };
-
-        if self.is_struct(type_) {
-            let struct_type = type_.clone();
-            self.get_function_constructor(repr, type_, 0, move |s| s.code_repr(&struct_type))
-        } else {
-            let type_ = type_.clone();
-            self.get_function_builtin(repr, |s| s.code_repr(&type_))
+            }),
+            ValueKind::Never => self.get_function_builtin(builtin, |s| {
+                let val_type = s.val_type(&type_);
+                s.code_never(&[val_type, ValType::I32], &[ValType::I32])
+            }),
         }
     }
 
@@ -436,27 +436,6 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn code_repr(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if let Some(item_type) = type_.list_type()
-            && item_type.is_int()
-        {
-            self.code_charlist_repr()
-        } else if let Some(item_type) = type_.list_type() {
-            self.code_list_repr(&item_type)
-        } else if let Some(types) = type_.tuple_types() {
-            self.code_tuple_repr(&types)
-        } else if type_.fn_types().is_some() {
-            self.code_function_repr(type_)
-        } else if is_never_type(type_) {
-            let val_type = self.val_type(type_);
-            self.code_never(&[val_type, ValType::I32], &[ValType::I32])
-        } else if let Some((custom_type, args)) = self.custom_type(type_) {
-            self.code_custom_type_repr(type_, &custom_type, &args)
-        } else {
-            panic!("unexpected type should not reach repr: {type_:#?}");
-        }
-    }
-
     /// The repr of a `List(Int)`. As on Erlang and JavaScript, a list of
     /// printable ASCII codes is shown as `charlist.from_string("...")`.
     fn code_charlist_repr(&mut self) -> FunctionId {
@@ -646,13 +625,13 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn code_tuple_repr(&mut self, types: &[Arc<Type>]) -> FunctionId {
-        let record = self.tuple_record(types.to_vec());
-        if types.is_empty() {
+    fn code_tuple_repr(&mut self, types: Vec<Arc<Type>>) -> FunctionId {
+        let record = self.tuple_record(types);
+        if record.fields.is_empty() {
             let value_vt = val_type_ref(record.type_index);
             return self.code_constant_repr(value_vt, "#()");
         }
-        self.code_composite_repr(&"#".into(), &[], record)
+        self.code_record_repr(&"#".into(), &[], record)
     }
 
     /// A repr that writes `text` for any value.
@@ -675,7 +654,7 @@ impl<'a> Generator<'a> {
 
     /// The repr of a record or a tuple, `name(value, ...)`. A value with a label
     /// in `labels` is written `label: value`, as on JavaScript.
-    fn code_composite_repr(
+    fn code_record_repr(
         &mut self,
         name: &EcoString,
         labels: &[Option<EcoString>],
@@ -730,11 +709,10 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn code_function_repr(&mut self, type_: &Arc<Type>) -> FunctionId {
+    fn code_function_repr(&mut self, type_: &Arc<Type>, params: usize) -> FunctionId {
         // As on Erlang and JavaScript, only the arity is shown, with the
         // parameters named by the characters from `a` on.
-        let (arguments, _) = type_.fn_types().expect("function type");
-        let names = (0..arguments.len() as u32)
+        let names = (0..params as u32)
             .map(|index| char::from_u32(u32::from('a') + index).expect("a character"))
             .join(", ");
         let fn_vt = self.val_type(type_);
@@ -767,180 +745,175 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn code_custom_type_repr(
+    fn code_number_repr(&mut self, number: WasmNumber) -> FunctionId {
+        // params
+        let value = self.wasm_local(number.val_type());
+        let ptr = self.wasm_local(ValType::I32);
+        // return I32 - number of written bytes
+        let to_str = match number {
+            WasmNumber::I32 => I32_TO_STR,
+            WasmNumber::I64 => I64_TO_STR,
+            WasmNumber::F32 => F32_TO_STR,
+            WasmNumber::F64 => F64_TO_STR,
+        };
+        let to_str_fn = self.rust_function(to_str);
+        let needed = self.wasm_local(ValType::I32);
+        let mut function = Function::new(self, "_repr_external", &[value, ptr], &[ValType::I32]);
+        let _ = function
+            .extend_instructions(self)
+            // the longest text of a number is shorter than 64 bytes
+            .local_get(ptr)
+            .i32_const(64)
+            .i32_add()
+            .ensure_memory(needed)
+            .local_get(value)
+            .local_get(ptr)
+            .call(to_str_fn);
+        function.finish(self)
+    }
+
+    fn code_enum_repr(&mut self, values: &[EcoString]) -> FunctionId {
+        // params
+        let value = self.wasm_local(ValType::I32);
+        let ptr = self.wasm_local(ValType::I32);
+        // return I32 - number of written bytes
+        let string_to_memory =
+            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_vt = self.repr.string.val_type();
+        let string_indices: Vec<GlobalId> =
+            values.iter().map(|name| self.string_index(name)).collect();
+        let mut function = Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
+        let mut instructions = function.extend_instructions(self);
+        #[rustfmt::skip]
+        let _ = instructions
+            .block_(InstrSeqType::Simple(Some(string_vt)), |block_b| {
+                let block_id = block_b.id();
+                for (enum_value, string_index) in string_indices.iter().enumerate() {
+                    let _ = block_b
+                        .local_get(value)
+                        .i32_const(enum_value as i32)
+                        .i32_eq()
+                        .if_(|body| {
+                            let _ = body
+                                .global_as_non_null(*string_index)
+                                .br(block_id);
+                        });
+                }
+                let _ = block_b.unreachable();
+            })
+            .local_get(ptr)
+            .call(string_to_memory);
+        function.finish(self)
+    }
+
+    fn code_union_repr(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &CustomType,
+        custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> FunctionId {
         let value_vt = self.val_type(type_);
         // params
-        let value = self.wasm_local(value_vt); // value
-        let ptr = self.wasm_local(ValType::I32); // I32
+        let value = self.wasm_local(value_vt);
+        let ptr = self.wasm_local(ValType::I32);
         // return I32 - number of written bytes
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-        match custom_type {
-            CustomType::Runtime { .. } => {
-                panic!("runtime types should be replaced by their representation")
-            }
-            CustomType::Array => {
-                let element = args.first().expect("array element type");
-                self.code_array_repr(element)
-            }
-            CustomType::External(external) => {
-                let to_str = external.to_str().expect("external type with a text");
-                let to_str_fn = self.rust_function(to_str);
-                let needed = self.wasm_local(ValType::I32);
-                let mut function =
-                    Function::new(self, "_repr_external", &[value, ptr], &[ValType::I32]);
-                let _ = function
-                    .extend_instructions(self)
-                    // the longest text of a number is shorter than 64 bytes
-                    .local_get(ptr)
-                    .i32_const(64)
-                    .i32_add()
-                    .ensure_memory(needed)
-                    .local_get(value)
-                    .local_get(ptr)
-                    .call(to_str_fn);
-                function.finish(self)
-            }
-            CustomType::Enum { values } => {
-                let string_vt = self.repr.string.val_type();
-                let string_indices: Vec<GlobalId> =
-                    values.iter().map(|name| self.string_index(name)).collect();
-                let mut function =
-                    Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
-                let mut instructions = function.extend_instructions(self);
-                #[rustfmt::skip]
-                let _ = instructions
-                    .block_(InstrSeqType::Simple(Some(string_vt)), |block_b| {
-                        let block_id = block_b.id();
-                        for (enum_value, string_index) in string_indices.iter().enumerate() {
-                            let _ = block_b
-                                .local_get(value)
-                                .i32_const(enum_value as i32)
-                                .i32_eq()
-                                .if_(|body| {
-                                    let _ = body
-                                        .global_as_non_null(*string_index)
-                                        .br(block_id);
-                                });
+        let supertype_index = self.mono_union_supertype_index(type_, custom_type);
+        let layout = self.union_layout(type_);
+        let null_tag = layout.null();
+        let tagged = layout.is_tagged();
+
+        // The text of the null variant, whose fields have unit types,
+        // is a constant.
+        let null_name_and_index = null_tag.map(|null_tag| {
+            let constructor = constructor_at(custom_type, null_tag);
+            let mut text = constructor.name.clone();
+            let record = self.variant_record(type_, custom_type, null_tag, args);
+            if !record.fields.is_empty() {
+                let mut values = record
+                    .types()
+                    .zip(labels(constructor))
+                    .map(|(type_, label)| {
+                        let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) else {
+                            panic!("unit type expected")
+                        };
+                        let value = values.first().expect("unit value");
+                        match label {
+                            Some(label) => ecow::eco_format!("{label}: {value}"),
+                            None => value.clone(),
                         }
-                        let _ = block_b.unreachable();
-                    })
-                    .local_get(ptr)
-                    .call(string_to_memory);
-                function.finish(self)
-            }
-            CustomType::Struct { custom_type } => {
-                let constructor = constructor_at(custom_type, 0);
-                let record = self.struct_record(type_, custom_type, args);
-                self.code_composite_repr(&constructor.name, &labels(constructor), record)
-            }
-            CustomType::Union { custom_type } => {
-                let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-                let layout = self.union_layout(type_);
-                let null_tag = layout.null();
-                let tagged = layout.is_tagged();
-
-                // The text of the null variant, whose fields have unit types,
-                // is a constant.
-                let null_name_and_index = null_tag.map(|null_tag| {
-                    let constructor = constructor_at(custom_type, null_tag);
-                    let mut text = constructor.name.clone();
-                    let record = self.variant_record(type_, custom_type, null_tag, args);
-                    if !record.fields.is_empty() {
-                        let mut values =
-                            record
-                                .types()
-                                .zip(labels(constructor))
-                                .map(|(type_, label)| {
-                                    let Some((CustomType::Enum { values }, _)) =
-                                        self.custom_type(type_)
-                                    else {
-                                        panic!("unit type expected")
-                                    };
-                                    let value = values.first().expect("unit value");
-                                    match label {
-                                        Some(label) => ecow::eco_format!("{label}: {value}"),
-                                        None => value.clone(),
-                                    }
-                                });
-                        text += "(";
-                        text += values.join(", ").as_str();
-                        text += ")";
-                    }
-                    self.string_index(&text)
-                });
-
-                let mut variant_reprs: Vec<Option<(TypeId, FunctionId)>> =
-                    Vec::with_capacity(custom_type.constructors.len());
-                for i in 0..custom_type.constructors.len() {
-                    if null_tag == Some(i) {
-                        variant_reprs.push(None);
-                    } else {
-                        let (type_index, repr_index) =
-                            self.function_variant_repr(type_, custom_type, i, args);
-                        variant_reprs.push(Some((type_index, repr_index)));
-                    }
-                }
-
-                let tag_local = self.wasm_local(ValType::I32);
-                let mut function =
-                    Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
-                let mut instructions = function.extend_instructions(self);
-                if let Some(string_index) = null_name_and_index {
-                    let _ = instructions.local_get(value).ref_is_null().if_(|body| {
-                        let _ = body
-                            .global_as_non_null(string_index)
-                            .local_get(ptr)
-                            .call(string_to_memory)
-                            .return_();
                     });
-                }
-                if !tagged {
-                    // The value is of the only variant that is not null.
-                    let (type_index, repr_index) = variant_reprs
-                        .into_iter()
-                        .flatten()
-                        .exactly_one()
-                        .expect("one variant that is not null");
-                    let _ = instructions
-                        .local_get(value)
-                        .ref_cast_non_null(HeapType::Concrete(type_index))
-                        .local_get(ptr)
-                        .return_call(repr_index);
-                    return function.finish(self);
-                }
-                let _ = instructions
-                    .local_get(value)
-                    .ref_as_non_null()
-                    .struct_get(supertype_index, 0)
-                    .local_set(tag_local);
-                for (i, info) in variant_reprs.iter().enumerate() {
-                    if let Some((type_index, repr_index)) = info {
-                        let type_index = *type_index;
-                        let repr_index = *repr_index;
-                        let _ = instructions
-                            .local_get(tag_local)
-                            .i32_const(i as i32)
-                            .i32_eq()
-                            .if_(|body| {
-                                let _ = body
-                                    .local_get(value)
-                                    .ref_cast_non_null(HeapType::Concrete(type_index))
-                                    .local_get(ptr)
-                                    .call(repr_index)
-                                    .return_();
-                            });
-                    }
-                }
-                let _ = instructions.unreachable();
-                function.finish(self)
+                text += "(";
+                text += values.join(", ").as_str();
+                text += ")";
+            }
+            self.string_index(&text)
+        });
+
+        let mut variant_reprs: Vec<Option<(TypeId, FunctionId)>> =
+            Vec::with_capacity(custom_type.constructors.len());
+        for i in 0..custom_type.constructors.len() {
+            if null_tag == Some(i) {
+                variant_reprs.push(None);
+            } else {
+                let (type_index, repr_index) =
+                    self.function_variant_repr(type_, custom_type, i, args);
+                variant_reprs.push(Some((type_index, repr_index)));
             }
         }
+
+        let tag_local = self.wasm_local(ValType::I32);
+        let mut function = Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
+        let mut instructions = function.extend_instructions(self);
+        if let Some(string_index) = null_name_and_index {
+            let _ = instructions.local_get(value).ref_is_null().if_(|body| {
+                let _ = body
+                    .global_as_non_null(string_index)
+                    .local_get(ptr)
+                    .call(string_to_memory)
+                    .return_();
+            });
+        }
+        if !tagged {
+            // The value is of the only variant that is not null.
+            let (type_index, repr_index) = variant_reprs
+                .into_iter()
+                .flatten()
+                .exactly_one()
+                .expect("one variant that is not null");
+            let _ = instructions
+                .local_get(value)
+                .ref_cast_non_null(HeapType::Concrete(type_index))
+                .local_get(ptr)
+                .return_call(repr_index);
+            return function.finish(self);
+        }
+        let _ = instructions
+            .local_get(value)
+            .ref_as_non_null()
+            .struct_get(supertype_index, 0)
+            .local_set(tag_local);
+        for (i, info) in variant_reprs.iter().enumerate() {
+            if let Some((type_index, repr_index)) = info {
+                let type_index = *type_index;
+                let repr_index = *repr_index;
+                let _ = instructions
+                    .local_get(tag_local)
+                    .i32_const(i as i32)
+                    .i32_eq()
+                    .if_(|body| {
+                        let _ = body
+                            .local_get(value)
+                            .ref_cast_non_null(HeapType::Concrete(type_index))
+                            .local_get(ptr)
+                            .call(repr_index)
+                            .return_();
+                    });
+            }
+        }
+        let _ = instructions.unreachable();
+        function.finish(self)
     }
 
     fn function_variant_repr(
@@ -954,13 +927,13 @@ impl<'a> Generator<'a> {
         let type_index = record.type_index;
         let constructor = constructor_at(custom_type, index);
         let constructor_name = constructor.name.clone();
-        let builtin = BuiltinFunction::CustomTypeRepr(
+        let builtin = BuiltinFunction::Repr(
             val_type_ref(type_index),
             TypeKey::variant(type_, &constructor_name),
         );
         let labels = labels(constructor);
         let repr_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_repr(&constructor_name, &labels, record)
+            s.code_record_repr(&constructor_name, &labels, record)
         });
         (type_index, repr_index)
     }
