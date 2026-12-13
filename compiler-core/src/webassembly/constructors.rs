@@ -43,7 +43,6 @@ impl<'a> Generator<'a> {
         return_: Arc<Type>,
         index: usize,
     ) -> FunctionId {
-        self.constructed(&return_, index);
         let (custom_type, _) = self.custom_type_expect(&return_);
         let key = match &custom_type {
             CustomType::Union { custom_type } => {
