@@ -551,25 +551,18 @@ impl<'a> Generator<'a> {
                                 .local_get(src).local_get(j).array_get(words_index)
                                 .local_set(current);
                         })
-                        .block_(InstrSeqType::Simple(None), |block_s| {
-                            let block_id = block_s.id();
-                            let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                                let loop_id = loop_s.id();
-                                let _ = loop_s
-                                    .local_get(k).local_get(last).i32_ge_u().br_if(block_id)
-                                    .i32_inc(j)
-                                    .local_get(src).local_get(j).array_get(words_index)
-                                    .local_set(next)
-                                    .local_get(dst).local_get(k)
-                                    .local_get(current).local_get(shift).i64_shl()
-                                    .local_get(next)
-                                    .i64_const(64).local_get(shift).i64_sub().i64_shr_u()
-                                    .i64_or()
-                                    .array_set(words_index)
-                                    .local_get(next).local_set(current)
-                                    .i32_inc(k)
-                                    .br(loop_id);
-                            });
+                        .for_index(k, last, |loop_s| {
+                            let _ = loop_s
+                                .i32_inc(j)
+                                .local_get(src).local_get(j).array_get(words_index)
+                                .local_set(next)
+                                .local_get(dst).local_get(k)
+                                .local_get(current).local_get(shift).i64_shl()
+                                .local_get(next)
+                                .i64_const(64).local_get(shift).i64_sub().i64_shr_u()
+                                .i64_or()
+                                .array_set(words_index)
+                                .local_get(next).local_set(current);
                         });
                 },
                 |else_| {
@@ -619,12 +612,13 @@ impl<'a> Generator<'a> {
             .i32_const(0).local_set(k)
             .local_get(at).local_set(j)
             .i64_const(0).local_set(word)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
+            .loop_until(
+                |done| {
+                    let _ = done.local_get(k).local_get(len).i32_ge_u();
+                },
+                |loop_s| {
                     let loop_id = loop_s.id();
                     let _ = loop_s
-                        .local_get(k).local_get(len).i32_ge_u().br_if(block_id)
                         // a whole word
                         .local_get(j).i32_const(7).i32_and().i32_eqz()
                         .local_get(len).local_get(k).i32_sub().i32_const(8).i32_ge_u()
@@ -663,10 +657,9 @@ impl<'a> Generator<'a> {
                                 .i32_const(1).i32_sub().local_set(index);
                             or_word(then);
                             let _ = then.i64_const(0).local_set(word);
-                        })
-                        .br(loop_id);
-                });
-            })
+                        });
+                },
+            )
             // The bytes of a last word that is not full, to its start.
             .local_get(j).i32_const(7).i32_and().i32_const(0).i32_ne()
             .local_get(len).i32_const(0).i32_ne()
@@ -723,12 +716,13 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0).local_set(k)
             .local_get(start).local_set(i)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
+            .loop_until(
+                |done| {
+                    let _ = done.local_get(k).local_get(len).i32_ge_u();
+                },
+                |loop_s| {
                     let loop_id = loop_s.id();
                     let _ = loop_s
-                        .local_get(k).local_get(len).i32_ge_u().br_if(block_id)
                         // a whole word
                         .local_get(i).i32_const(7).i32_and().i32_eqz()
                         .local_get(len).local_get(k).i32_sub().i32_const(8).i32_ge_u()
@@ -766,9 +760,8 @@ impl<'a> Generator<'a> {
                     consume(loop_s, k, byte);
                     let _ = loop_s
                         .i32_inc(k)
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
-            });
+                        .i32_inc(i);
+                },
+            );
     }
 }

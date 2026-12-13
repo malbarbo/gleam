@@ -244,29 +244,18 @@ impl<'a> Generator<'a> {
         };
         #[rustfmt::skip]
         let _ = instructions
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(i)
-                        .local_get(end)
-                        .i32_ge_u()
-                        .br_if(block_id)
-                        .local_get(h);
-                    let _ = if utf8 {
-                        loop_s.local_get(bytes).local_get(i).bytes_get()
-                    } else {
-                        loop_s.local_get(s).local_get(i).string_get()
-                    };
-                    let _ = loop_s
-                        .i32_xor()
-                        .i32_const(MULTIPLIER)
-                        .i32_mul()
-                        .local_set(h)
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
+            .for_index(i, end, |loop_s| {
+                let _ = loop_s.local_get(h);
+                let _ = if utf8 {
+                    loop_s.local_get(bytes).local_get(i).bytes_get()
+                } else {
+                    loop_s.local_get(s).local_get(i).string_get()
+                };
+                let _ = loop_s
+                    .i32_xor()
+                    .i32_const(MULTIPLIER)
+                    .i32_mul()
+                    .local_set(h);
             })
             .local_get(h)
             .call(mix);

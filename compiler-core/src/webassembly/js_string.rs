@@ -136,6 +136,20 @@ fn import(
     module.add_import_func(BUILTINS_MODULE, name, type_).0
 }
 
+/// Adds `number` to `local`.
+fn add(seq: &mut InstrSeqBuilder<'_>, local: LocalId, number: i32) {
+    let _ = seq
+        .local_get(local)
+        .i32_const(number)
+        .binop(BinaryOp::I32Add)
+        .local_set(local);
+}
+
+/// Pushes whether the index `i` is the end `n` or after it.
+fn at_end(seq: &mut InstrSeqBuilder<'_>, i: LocalId, n: LocalId) {
+    let _ = seq.local_get(i).local_get(n).binop(BinaryOp::I32GeU);
+}
+
 /// Pushes the number of UTF-8 bytes of the code point in `c`, 3 for a lone
 /// surrogate, which becomes U+FFFD.
 fn utf8_width(seq: &mut InstrSeqBuilder<'_>, c: LocalId) {
@@ -163,11 +177,8 @@ fn ascii_prefix(
         let block_id = block_s.id();
         let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
             let loop_id = loop_s.id();
-            let _ = loop_s
-                .local_get(i)
-                .local_get(n)
-                .binop(BinaryOp::I32GeU)
-                .br_if(block_id);
+            at_end(loop_s, i, n);
+            let _ = loop_s.br_if(block_id);
             unit(loop_s);
             let _ = loop_s
                 .local_tee(c)
@@ -175,12 +186,8 @@ fn ascii_prefix(
                 .binop(BinaryOp::I32GeU)
                 .br_if(block_id);
             each(loop_s);
-            let _ = loop_s
-                .local_get(i)
-                .i32_const(1)
-                .binop(BinaryOp::I32Add)
-                .local_set(i)
-                .br(loop_id);
+            add(loop_s, i, 1);
+            let _ = loop_s.br(loop_id);
         });
     });
 }
@@ -201,15 +208,10 @@ fn utf8_count(
     let prev = locals.add(ValType::I32);
     ascii_prefix(seq, n, i, c, &unit, |_| {});
     let _ = seq.local_get(i).local_set(total);
-    let _ = seq.block(InstrSeqType::Simple(None), |block_s| {
-        let block_id = block_s.id();
-        let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-            let loop_id = loop_s.id();
-            let _ = loop_s
-                .local_get(i)
-                .local_get(n)
-                .binop(BinaryOp::I32GeU)
-                .br_if(block_id);
+    loop_until(
+        seq,
+        |done| at_end(done, i, n),
+        |loop_s| {
             unit(loop_s);
             let _ = loop_s.local_set(c).local_get(total);
             utf8_width(loop_s, c);
@@ -233,14 +235,10 @@ fn utf8_count(
                 .binop(BinaryOp::I32Sub)
                 .local_set(total)
                 .local_get(c)
-                .local_set(prev)
-                .local_get(i)
-                .i32_const(1)
-                .binop(BinaryOp::I32Add)
-                .local_set(i)
-                .br(loop_id);
-        });
-    });
+                .local_set(prev);
+            add(loop_s, i, 1);
+        },
+    );
 }
 
 /// `_string_utf8_len(s)`, without converting `s`.
@@ -331,92 +329,75 @@ fn code_to_utf8(
             .local_get(c)
             .array_set(bytes.index);
     });
-    #[rustfmt::skip]
-    let _ = body
-        .local_get(i)
-        .local_set(j)
-        .block(InstrSeqType::Simple(None), |block_s| {
-            let block_id = block_s.id();
-            let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .local_get(n)
-                    .binop(BinaryOp::I32GeU)
-                    .br_if(block_id)
-                    // c = a[i++]
-                    .local_get(a)
-                    .local_get(i)
-                    .array_get_u(units)
-                    .local_set(c)
-                    .local_get(i)
-                    .i32_const(1)
-                    .binop(BinaryOp::I32Add)
-                    .local_set(i);
-                // a surrogate: with the next unit when it is a pair, and
-                // otherwise U+FFFD
-                is_surrogate(loop_s, c);
-                let _ = loop_s.if_else(
-                    InstrSeqType::Simple(None),
-                    |then_s| {
-                        #[rustfmt::skip]
-                        let _ = then_s
-                            .local_get(c)
-                            .i32_const(0xDC00)
-                            .binop(BinaryOp::I32LtU)
-                            .local_get(i)
-                            .local_get(n)
-                            .binop(BinaryOp::I32LtU)
-                            .binop(BinaryOp::I32And)
-                            .if_else(
-                                InstrSeqType::Simple(Some(ValType::I32)),
-                                |high_s| {
-                                    let _ = high_s
-                                        .local_get(a)
-                                        .local_get(i)
-                                        .array_get_u(units)
-                                        .local_tee(d)
-                                        .i32_const(0xFC00)
-                                        .binop(BinaryOp::I32And)
-                                        .i32_const(0xDC00)
-                                        .binop(BinaryOp::I32Eq);
-                                },
-                                |else_s| {
-                                    let _ = else_s.i32_const(0);
-                                },
-                            )
-                            .if_else(
-                                InstrSeqType::Simple(None),
-                                |pair_s| {
-                                    // c = 0x10000 + (c - 0xD800) << 10 + (d - 0xDC00)
-                                    let _ = pair_s
-                                        .local_get(c)
-                                        .i32_const(0xD800)
-                                        .binop(BinaryOp::I32Sub)
-                                        .i32_const(10)
-                                        .binop(BinaryOp::I32Shl)
-                                        .local_get(d)
-                                        .i32_const(0xDC00 - 0x10000)
-                                        .binop(BinaryOp::I32Sub)
-                                        .binop(BinaryOp::I32Add)
-                                        .local_set(c)
-                                        .local_get(i)
-                                        .i32_const(1)
-                                        .binop(BinaryOp::I32Add)
-                                        .local_set(i);
-                                },
-                                |lone_s| {
-                                    let _ = lone_s.i32_const(0xFFFD).local_set(c);
-                                },
-                            );
-                    },
-                    |_| {},
-                );
-                put_utf8(loop_s, bytes.index, out, j, c, 1);
-                let _ = loop_s.br(loop_id);
-            });
-        })
-        .local_get(out);
+    let _ = body.local_get(i).local_set(j);
+    loop_until(
+        &mut body,
+        |done| at_end(done, i, n),
+        |loop_s| {
+            // c = a[i++]
+            unit(loop_s);
+            let _ = loop_s.local_set(c);
+            add(loop_s, i, 1);
+            // a surrogate: with the next unit when it is a pair, and
+            // otherwise U+FFFD
+            is_surrogate(loop_s, c);
+            let _ = loop_s.if_else(
+                InstrSeqType::Simple(None),
+                |then_s| {
+                    #[rustfmt::skip]
+                    let _ = then_s
+                        .local_get(c)
+                        .i32_const(0xDC00)
+                        .binop(BinaryOp::I32LtU)
+                        .local_get(i)
+                        .local_get(n)
+                        .binop(BinaryOp::I32LtU)
+                        .binop(BinaryOp::I32And)
+                        .if_else(
+                            InstrSeqType::Simple(Some(ValType::I32)),
+                            |high_s| {
+                                let _ = high_s
+                                    .local_get(a)
+                                    .local_get(i)
+                                    .array_get_u(units)
+                                    .local_tee(d)
+                                    .i32_const(0xFC00)
+                                    .binop(BinaryOp::I32And)
+                                    .i32_const(0xDC00)
+                                    .binop(BinaryOp::I32Eq);
+                            },
+                            |else_s| {
+                                let _ = else_s.i32_const(0);
+                            },
+                        )
+                        .if_else(
+                            InstrSeqType::Simple(None),
+                            |pair_s| {
+                                // c = 0x10000 + (c - 0xD800) << 10 + (d - 0xDC00)
+                                let _ = pair_s
+                                    .local_get(c)
+                                    .i32_const(0xD800)
+                                    .binop(BinaryOp::I32Sub)
+                                    .i32_const(10)
+                                    .binop(BinaryOp::I32Shl)
+                                    .local_get(d)
+                                    .i32_const(0xDC00 - 0x10000)
+                                    .binop(BinaryOp::I32Sub)
+                                    .binop(BinaryOp::I32Add)
+                                    .local_set(c);
+                                add(pair_s, i, 1);
+                            },
+                            |lone_s| {
+                                let _ = lone_s.i32_const(0xFFFD).local_set(c);
+                            },
+                        );
+                },
+                |_| {},
+            );
+            put_utf8(loop_s, bytes.index, out, j, c, 1);
+        },
+    );
+    let _ = body.local_get(out);
     fb.finish(vec![s], &mut module.funcs)
 }
 
@@ -454,11 +435,7 @@ fn put_utf8(
             }
             let _ = seq.array_set(bytes);
         }
-        let _ = seq
-            .local_get(j)
-            .i32_const(width)
-            .binop(BinaryOp::I32Add)
-            .local_set(j);
+        add(seq, j, width);
     };
     if width == 4 {
         put(seq);
@@ -508,22 +485,8 @@ fn code_from_utf8(
     let mut body = fb.func_body();
     // Loops over the bytes from `off` to `end`, with `i` at the current one.
     let for_each = |seq: &mut InstrSeqBuilder<'_>, step: &dyn Fn(&mut InstrSeqBuilder<'_>)| {
-        let _ = seq
-            .local_get(off)
-            .local_set(i)
-            .block(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(i)
-                        .local_get(end)
-                        .binop(BinaryOp::I32GeU)
-                        .br_if(block_id);
-                    step(loop_s);
-                    let _ = loop_s.br(loop_id);
-                });
-            });
+        let _ = seq.local_get(off).local_set(i);
+        loop_until(seq, |done| at_end(done, i, end), |loop_s| step(loop_s));
     };
     let _ = body
         .local_get(off)
@@ -548,11 +511,8 @@ fn code_from_utf8(
             .i32_const(0xF0)
             .binop(BinaryOp::I32GeU)
             .binop(BinaryOp::I32Add)
-            .local_set(n)
-            .local_get(i)
-            .i32_const(1)
-            .binop(BinaryOp::I32Add)
-            .local_set(i);
+            .local_set(n);
+        add(seq, i, 1);
     });
     let _ = body.local_get(n).array_new_default(units).local_set(a);
     for_each(&mut body, &|seq| {
@@ -588,22 +548,16 @@ fn code_from_utf8(
                         .binop(BinaryOp::I32And)
                         .i32_const(0xDC00)
                         .binop(BinaryOp::I32Or)
-                        .array_set(units)
-                        .local_get(j)
-                        .i32_const(2)
-                        .binop(BinaryOp::I32Add)
-                        .local_set(j);
+                        .array_set(units);
+                    add(then_s, j, 2);
                 },
                 |else_s| {
                     let _ = else_s
                         .local_get(a)
                         .local_get(j)
                         .local_get(c)
-                        .array_set(units)
-                        .local_get(j)
-                        .i32_const(1)
-                        .binop(BinaryOp::I32Add)
-                        .local_set(j);
+                        .array_set(units);
+                    add(else_s, j, 1);
                 },
             );
     });
@@ -649,11 +603,7 @@ fn get_utf8(
                 .binop(BinaryOp::I32Or)
                 .local_set(c);
         }
-        let _ = seq
-            .local_get(i)
-            .i32_const(width)
-            .binop(BinaryOp::I32Add)
-            .local_set(i);
+        add(seq, i, width);
     };
     if width == 4 {
         get(seq);

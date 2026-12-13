@@ -548,17 +548,13 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(SEED)
             .local_set(h)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    // h = (h ^ hash(array[i])) * MULTIPLIER
+            .loop_until(
+                |done| {
+                    let _ = done.local_get(i).local_get(array).array_len().i32_ge_u();
+                },
+                |loop_s| {
                     let _ = loop_s
-                        .local_get(i)
-                        .local_get(array)
-                        .array_len()
-                        .i32_ge_u()
-                        .br_if(block_id)
+                        // h = (h ^ hash(array[i])) * MULTIPLIER
                         .local_get(h)
                         .local_get(array)
                         .local_get(i)
@@ -569,10 +565,9 @@ impl<'a> Generator<'a> {
                         .i32_const(MULTIPLIER)
                         .i32_mul()
                         .local_set(h)
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
-            })
+                        .i32_inc(i);
+                },
+            )
             .local_get(h)
             .call(mix);
         function.finish(self)
@@ -598,16 +593,12 @@ impl<'a> Generator<'a> {
             .local_set(dest)
             .write_byte(dest, b'#')
             .write_byte(dest, b'(')
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
+            .loop_until(
+                |done| {
+                    let _ = done.local_get(i).local_get(array).array_len().i32_ge_u();
+                },
+                |loop_s| {
                     let _ = loop_s
-                        .local_get(i)
-                        .local_get(array)
-                        .array_len()
-                        .i32_ge_u()
-                        .br_if(block_id)
                         .local_get(i)
                         .if_(|then_s| {
                             let _ = then_s.write_byte(dest, b',').write_byte(dest, b' ');
@@ -618,10 +609,9 @@ impl<'a> Generator<'a> {
                         .local_get(dest)
                         .call(element_repr)
                         .advance(dest)
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
-            })
+                        .i32_inc(i);
+                },
+            )
             .write_byte(dest, b')')
             .local_get(dest)
             .local_get(ptr)

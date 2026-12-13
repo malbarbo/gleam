@@ -347,6 +347,59 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .loop_(ty, |seq| sub_seq(self.repr, &self.calls, seq, make_loop));
         self
     }
+
+    /// Runs `body` until `done` pushes true, see the function `loop_until`.
+    pub(super) fn loop_until(
+        &mut self,
+        done: impl FnOnce(&mut Instructions<'_, '_>),
+        body: impl FnOnce(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        loop_until(
+            self.seq.as_mut(),
+            |seq| sub_seq(self.repr, &self.calls, seq, done),
+            |seq| sub_seq(self.repr, &self.calls, seq, body),
+        );
+        self
+    }
+
+    /// Runs `body` for each number from the one in `i`, which it increments,
+    /// to the one before `limit`, unsigned.
+    pub(super) fn for_index(
+        &mut self,
+        i: LocalId,
+        limit: LocalId,
+        body: impl FnOnce(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        self.loop_until(
+            |done| {
+                let _ = done.local_get(i).local_get(limit).i32_ge_u();
+            },
+            |loop_s| {
+                body(loop_s);
+                let _ = loop_s.i32_inc(i);
+            },
+        )
+    }
+}
+
+/// Runs `body` until `done`, which runs before it each time, pushes true. Both
+/// are in the sequence of the loop, so a branch to the `id` of `body` goes to
+/// the next iteration.
+pub(super) fn loop_until(
+    seq: &mut InstrSeqBuilder<'_>,
+    done: impl FnOnce(&mut InstrSeqBuilder<'_>),
+    body: impl FnOnce(&mut InstrSeqBuilder<'_>),
+) {
+    let _ = seq.block(InstrSeqType::Simple(None), |block_s| {
+        let block_id = block_s.id();
+        let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
+            let loop_id = loop_s.id();
+            done(loop_s);
+            let _ = loop_s.br_if(block_id);
+            body(loop_s);
+            let _ = loop_s.br(loop_id);
+        });
+    });
 }
 
 fn sub_seq(

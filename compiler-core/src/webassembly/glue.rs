@@ -235,15 +235,8 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .call(cabi_realloc)
             .local_set(ptr)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(i)
-                        .local_get(len)
-                        .i32_ge_u()
-                        .br_if(block_id)
+            .for_index(i, len, |loop_s| {
+                let _ = loop_s
                         // ptr[i] = bytes[off + i]
                         .local_get(ptr)
                         .local_get(i)
@@ -253,10 +246,7 @@ impl<'a> Generator<'a> {
                         .local_get(i)
                         .i32_add()
                         .bytes_get()
-                        .i32_store8(mem_arg(0))
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
+                        .i32_store8(mem_arg(0));
             })
             .local_get(ptr)
             .local_get(len);
@@ -289,15 +279,8 @@ impl<'a> Generator<'a> {
             .local_tee(len)
             .bytes_new()
             .local_set(r)
-            .block_(InstrSeqType::Simple(None), |block_s| {
-                let block_id = block_s.id();
-                let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                    let loop_id = loop_s.id();
-                    let _ = loop_s
-                        .local_get(i)
-                        .local_get(len)
-                        .i32_ge_u()
-                        .br_if(block_id)
+            .for_index(i, len, |loop_s| {
+                let _ = loop_s
                         // r[i] = ptr[i]
                         .local_get(r)
                         .local_get(i)
@@ -305,10 +288,7 @@ impl<'a> Generator<'a> {
                         .local_get(i)
                         .i32_add()
                         .i32_load8_u(mem_arg(0))
-                        .bytes_set()
-                        .i32_inc(i)
-                        .br(loop_id);
-                });
+                        .bytes_set();
             })
             .local_get(r)
             .string_from_bytes();

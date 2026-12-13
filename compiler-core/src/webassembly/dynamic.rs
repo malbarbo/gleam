@@ -193,25 +193,15 @@ impl<'a> Generator<'a> {
                     .local_set(dynamics)
                     .i32_const(1)
                     .local_set(i)
-                    .block_(InstrSeqType::Simple(None), |block_s| {
-                        let block_id = block_s.id();
-                        let _ = block_s.loop_(InstrSeqType::Simple(None), |loop_s| {
-                            let loop_id = loop_s.id();
-                            let _ = loop_s
-                                .local_get(i)
-                                .local_get(size)
-                                .i32_ge_u()
-                                .br_if(block_id)
-                                .local_get(dynamics)
-                                .local_get(i)
-                                .local_get(value)
-                                .local_get(i)
-                                .array_get(type_index)
-                                .call(cast)
-                                .array_set(dynamics_index)
-                                .i32_inc(i)
-                                .br(loop_id);
-                        });
+                    .for_index(i, size, |loop_s| {
+                        let _ = loop_s
+                            .local_get(dynamics)
+                            .local_get(i)
+                            .local_get(value)
+                            .local_get(i)
+                            .array_get(type_index)
+                            .call(cast)
+                            .array_set(dynamics_index);
                     });
                 instructions.local_get(dynamics).call(from_array)
             }
