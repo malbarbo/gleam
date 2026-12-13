@@ -6,8 +6,6 @@
 //! being generated. Each file of `webassembly/` has the part of the generator
 //! of one subject.
 
-#![allow(clippy::todo)]
-
 mod array;
 mod asserts;
 mod bit_array;
