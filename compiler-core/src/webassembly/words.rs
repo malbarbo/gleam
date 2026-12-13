@@ -253,7 +253,6 @@ impl<'a> Generator<'a> {
     /// word read once, and the 8 bytes of a word at once when they are ASCII
     /// and start a code point.
     pub(super) fn code_bytes_is_utf8(&mut self) -> FunctionId {
-        let words_index = self.repr.words.index;
         // params
         let words = self.wasm_local(self.repr.words.val_type());
         let start_int = self.wasm_local(self.repr.int.val_type());
@@ -710,7 +709,6 @@ impl<'a> Generator<'a> {
         let word = self.wasm_local(ValType::I64);
         let byte = self.wasm_local(ValType::I32);
         let kk = self.wasm_local(ValType::I32);
-        let words_index = self.repr.words.index;
         #[rustfmt::skip]
         let _ = instructions
             .i32_const(0).local_set(k)
