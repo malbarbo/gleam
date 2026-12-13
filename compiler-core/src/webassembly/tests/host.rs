@@ -1552,3 +1552,29 @@ pub fn main() {
         .count();
     assert_eq!(count, 1, "{names:?}");
 }
+
+/// The box of a `Dynamic` is not the type of a record with the same name and
+/// the same field, which is not mutable.
+#[test]
+fn dynamic_box_is_not_a_record() {
+    let wasm = super::compile_wasm(
+        r#"
+import dynamic.{type Dynamic}
+@external(webassembly, "./ffi.mjs", "identity")
+fn identity(a: Dynamic) -> Dynamic
+
+pub type DynamicBox {
+  DynamicBox(value: Dynamic)
+}
+
+pub fn main() {
+  let box = DynamicBox(identity(dynamic.cast(1)))
+  echo box
+}
+"#,
+        vec![(super::TEST_PACKAGE, "dynamic", super::DYNAMIC)],
+    );
+    let names = super::wasm_type_names(&wasm);
+    let count = names.iter().filter(|name| *name == "DynamicBox").count();
+    assert_eq!(count, 2, "{names:?}");
+}

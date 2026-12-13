@@ -531,7 +531,7 @@ impl<'a> Generator<'a> {
     /// unlike the ones of the Gleam values, so the box has a type of its own.
     fn dynamic_self_box(&mut self, dynamic: &Arc<Type>) -> TypeId {
         let dynamic_vt = self.val_type(dynamic);
-        let key = WasmType::struct_("DynamicBox".into(), vec![("value".into(), dynamic_vt)]);
+        let key = WasmType::dynamic_box(dynamic_vt);
         if let Some(id) = self.wasm_types.get(&key) {
             return id;
         }

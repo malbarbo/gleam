@@ -63,6 +63,13 @@ impl WasmType {
         }
     }
 
+    pub(super) fn dynamic_box(dynamic: ValType) -> WasmType {
+        WasmType {
+            name: Some("DynamicBox".into()),
+            kind: WasmTypeKind::DynamicBox(dynamic),
+        }
+    }
+
     fn remap(self, remap: &impl Fn(TypeId) -> TypeId) -> WasmType {
         let val_types = |val_types: Vec<ValType>| {
             val_types
@@ -87,6 +94,9 @@ impl WasmType {
             WasmTypeKind::Union(fields_, supertype) => {
                 WasmTypeKind::Union(fields(fields_), supertype.map(remap))
             }
+            WasmTypeKind::DynamicBox(dynamic) => {
+                WasmTypeKind::DynamicBox(remap_val_type(&dynamic, remap))
+            }
         };
         WasmType {
             name: self.name,
@@ -103,6 +113,8 @@ pub(super) enum WasmTypeKind {
     Closure(Vec<ValType>, Vec<ValType>),
     Struct(Vec<(EcoString, ValType)>),
     Union(Vec<(EcoString, ValType)>, Option<TypeId>),
+    /// The box of a `Dynamic`, which has this type, see `dynamic_self_box`.
+    DynamicBox(ValType),
 }
 
 enum CustomTypeId {
