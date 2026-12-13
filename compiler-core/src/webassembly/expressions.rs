@@ -437,7 +437,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The call of `fun`, a closure: it is the first argument, and its field 0
-    /// is the code to call.
+    /// is the code to call, see `call_closure`.
     fn closure_call(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -463,9 +463,7 @@ impl<'a> Generator<'a> {
         }
         let (params, return_) = fun.type_().fn_types().expect("function type");
         let closure = self.closure_type(params, return_);
-        let _ = instructions
-            .struct_get(closure.type_index, 0)
-            .call_ref_maybe_tail(closure.code_type_index, tail);
+        let _ = instructions.call_closure(closure, tail);
     }
 
     fn expression_todo_panic(

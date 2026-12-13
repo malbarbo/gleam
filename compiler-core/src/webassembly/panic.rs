@@ -660,8 +660,7 @@ impl<'a> Generator<'a> {
                                     let _ = body
                                         .local_get(run)
                                         .local_get(run)
-                                        .struct_get(run_closure.type_index, 0)
-                                        .call_ref(run_closure.code_type_index);
+                                        .call_closure(run_closure, false);
                                 })
                                 .call(ok)
                                 .return_();
@@ -798,8 +797,7 @@ impl<'a> Generator<'a> {
             .struct_get(cell, 0)
             .local_tee(run)
             .local_get(run)
-            .struct_get(run_closure.type_index, 0)
-            .call_ref(run_closure.code_type_index)
+            .call_closure(*run_closure, false)
             .struct_set(cell, 1);
         function.finish(self)
     }

@@ -849,8 +849,7 @@ impl<'a> Generator<'a> {
                 .local_tee(closure_local)
                 .converted(arguments, from_js)
                 .local_get(closure_local)
-                .struct_get(closure.type_index, 0)
-                .call_ref(closure.code_type_index)
+                .call_closure(closure, false)
                 .call_optional(to_js);
             function.finish(s)
         })

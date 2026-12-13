@@ -14,6 +14,14 @@ pub(super) struct ClosureType {
     pub(super) code_type_index: TypeId,
 }
 
+impl Instructions<'_, '_> {
+    /// `[closure args.. closure] -> [result]`: calls the code of `closure`.
+    pub(super) fn call_closure(&mut self, closure: ClosureType, tail: bool) -> &mut Self {
+        self.struct_get(closure.type_index, 0)
+            .call_ref_maybe_tail(closure.code_type_index, tail)
+    }
+}
+
 /// The closures of the functions without captures, and the codes that they
 /// call.
 #[derive(Default)]
