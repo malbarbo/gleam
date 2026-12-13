@@ -13,8 +13,8 @@ What is open, one line each, with where its detail lives.
   interface to the outside, the split into files, the types and the state of
   `Generator`, the repeated decisions, and the names and params. The first three
   are done, in `plans/done/003-builtins-interface.md`,
-  `plans/done/004-split-files.md` and `plans/done/005-types-and-state.md`, and
-  the others have no plan yet.
+  `plans/done/004-split-files.md` and `plans/done/005-types-and-state.md`. The
+  fourth is in `plans/006-repeated-decisions.md`, and the last has no plan yet.
   The findings of the review of 2026-10-29 that still hold are the input, in
   `plans/review-findings.md`.
 - **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
@@ -58,6 +58,13 @@ What is open, one line each, with where its detail lives.
   `call_ref`: `closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
   function. Inferred from the code, not reproduced.
+- **A division in the size of a bit array pattern** is not checked with
+  `int_overflow = "fail"`: the smallest `Int` divided by -1 does not match, and
+  in an expression or a guard it fails.
+- **`echo` of a type without representation**, as in `let x: Foo = todo` and
+  `echo x`, crashes the compiler in `function_repr`. Only the package of the
+  standard library can have such a type. Step 6 of
+  `plans/006-repeated-decisions.md`.
 - **A constant of a custom type or a list is made again in each use**:
   `constant_value` writes the code of its value, and not the global of the
   constant, which only other constants read.
