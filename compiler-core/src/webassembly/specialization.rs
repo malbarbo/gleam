@@ -148,7 +148,7 @@ impl Specializations {
     fn reserve(
         &mut self,
         key: SpecializationKey,
-        base_name: &EcoString,
+        base_name: impl FnOnce() -> EcoString,
     ) -> Option<(EcoString, SpecializationId)> {
         let count = self.counts.entry(key.function.clone()).or_default();
         if *count >= MAX_SPECIALIZATIONS {
@@ -156,7 +156,7 @@ impl Specializations {
         }
         *count += 1;
         let specialization = self.allocate();
-        let name = ecow::eco_format!("{base_name}${specialization}");
+        let name = ecow::eco_format!("{}${specialization}", base_name());
         let _ = self.names.insert(key, name.clone());
         Some((name, specialization))
     }
@@ -197,14 +197,15 @@ impl<'a> Generator<'a> {
                 base_name: callee.base_name.clone(),
                 type_name: qualified_type_name(&type_),
             },
-            knowns: knowns.clone(),
+            knowns,
         };
         if let Some(name) = self.specializations.names.get(&key) {
             let id = self.find_function(name);
             return Some(id.expect("a specialization registered before its generation"));
         }
-        let base_name = instance_name(&callee.base_name, callee.function, &type_);
-        let (name, specialization) = self.specializations.reserve(key, &base_name)?;
+        let knowns = key.knowns.clone();
+        let base_name = || instance_name(&callee.base_name, callee.function, &type_);
+        let (name, specialization) = self.specializations.reserve(key, base_name)?;
         let id = self.function_specialized(&callee, &type_, &knowns, name, specialization);
         Some(id)
     }
@@ -217,6 +218,9 @@ impl<'a> Generator<'a> {
         arguments: &[CallArg<TypedExpr>],
     ) -> Vec<Option<Known>> {
         let parameters = self.specialized_parameters(callee);
+        if !parameters.contains(&true) {
+            return vec![];
+        }
         // A new code passed to a function being specialized could make a new
         // specialization of it, which makes a new code, and so on. The
         // generation is depth first, so every such chain goes through this
