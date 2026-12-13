@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use std::{
-    cell::OnceCell,
     collections::{HashMap, HashSet},
-    rc::Rc,
     sync::Arc,
 };
 
@@ -668,61 +666,6 @@ impl Monomorphizer {
             }
         }
     }
-}
-
-/// The functions bound to a variable by `let` in `variables`, keyed by the
-/// location of the variable definition. Generic type vars are preserved for
-/// later monomorphization. The functions defined in their bodies are not
-/// included, they are collected when they are specialized.
-pub(super) fn collect_local_functions(
-    variables: &Variables<'_>,
-    specialization: u32,
-    enclosing: &Monomorphizer,
-) -> HashMap<SrcSpan, Rc<LocalFunction>> {
-    let values: HashSet<SrcSpan> = variables
-        .references
-        .iter()
-        .filter(|reference| !reference.called)
-        .map(|reference| reference.definition)
-        .collect();
-    variables
-        .let_functions
-        .iter()
-        .filter(|function| !function.nested)
-        .filter_map(|function| {
-            let TypedExpr::Fn {
-                location,
-                type_,
-                arguments,
-                body,
-                ..
-            } = &function.assignment.value
-            else {
-                return None;
-            };
-            let Pattern::Variable {
-                location: definition,
-                name,
-                ..
-            } = &function.assignment.pattern
-            else {
-                return None;
-            };
-            let info = LocalFunction {
-                name: name.clone(),
-                definition: *definition,
-                location: *location,
-                specialization,
-                enclosing: enclosing.clone(),
-                type_: type_.clone(),
-                arguments: arguments.clone(),
-                body: body.to_vec(),
-                captures: OnceCell::new(),
-                is_value: values.contains(definition),
-            };
-            Some((*definition, Rc::new(info)))
-        })
-        .collect()
 }
 
 fn get_unbound_or_generic_id(type_: &Arc<Type>) -> Option<u64> {
