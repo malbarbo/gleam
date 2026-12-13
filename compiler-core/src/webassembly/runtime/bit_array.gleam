@@ -181,7 +181,8 @@ pub fn bit_array_utf32_size(string: String) -> Int {
 /// `string`.
 fn unicode_size(string: String, unit: Int) -> Int {
   let bits = string_to_bits(string)
-  unicode_size_loop(bits.bytes, bits.start / 8, bits.end / 8, unit, 0)
+  let start = first_byte(bits)
+  unicode_size_loop(bits.bytes, start, start + whole_bytes(bits), unit, 0)
 }
 
 /// The size of the code units of the UTF-8 bytes from `index` to `end`.
@@ -436,9 +437,7 @@ pub fn bit_array_write_utf8(bytes: Words, at: Int, string: String) -> Int {
     }
     _ -> {
       let bits = string_to_bits(string)
-      let size = bits.end - bits.start
-      let _ = copy_bits(bytes, at, bits.bytes, bits.start, size)
-      at + size
+      bit_array_write_bits(bytes, at, bits, bit_array_bit_size(bits))
     }
   }
 }
@@ -471,8 +470,9 @@ fn write_unicode(
   little: Bool,
 ) -> Int {
   let bits = string_to_bits(string)
-  let start = bits.start / 8
-  write_unicode_loop(bytes, at, bits.bytes, start, bits.end / 8, unit, little)
+  let start = first_byte(bits)
+  let end = start + whole_bytes(bits)
+  write_unicode_loop(bytes, at, bits.bytes, start, end, unit, little)
 }
 
 /// Writes the code points of the UTF-8 bytes of `string` from `index` to
@@ -727,7 +727,7 @@ fn read_int(bytes: Words, position: Int, size: Int, little: Bool) -> Int {
       let high = read_big(bytes, index + whole, bitwise_and(size, 7), 0)
       read_little(bytes, index, index + whole, high)
     }
-    _, False -> to_int_loop(bytes, position, size, 0)
+    _, False -> read_int_big(bytes, position, size, 0)
     _, True -> read_int_little(bytes, position, size, 0, 0)
   }
 }
@@ -762,6 +762,28 @@ fn read_little(bytes: Words, start: Int, end: Int, acc: Int) -> Int {
   }
 }
 
+/// The integer `acc` followed by the `remaining` bits at `position`.
+fn read_int_big(bytes: Words, position: Int, remaining: Int, acc: Int) -> Int {
+  case remaining >= 8 {
+    True ->
+      read_int_big(
+        bytes,
+        position + 8,
+        remaining - 8,
+        acc * 256 + byte_at(bytes, position),
+      )
+    False ->
+      case remaining {
+        0 -> acc
+        _ ->
+          bitwise_shift_left(acc, remaining)
+          + bits_at(bytes, position, remaining)
+      }
+  }
+}
+
+/// The integer `acc` with the `remaining` bits at `position`, in little endian
+/// order, from its bit `shift`.
 fn read_int_little(
   bytes: Words,
   position: Int,
@@ -1138,25 +1160,6 @@ fn bit_or_zero(bytes: Words, position: Int, offset: Int) -> Int {
   }
 }
 
-fn to_int_loop(bytes: Words, position: Int, remaining: Int, acc: Int) -> Int {
-  case remaining >= 8 {
-    True ->
-      to_int_loop(
-        bytes,
-        position + 8,
-        remaining - 8,
-        acc * 256 + byte_at(bytes, position),
-      )
-    False ->
-      case remaining {
-        0 -> acc
-        _ ->
-          bitwise_shift_left(acc, remaining)
-          + bits_at(bytes, position, remaining)
-      }
-  }
-}
-
 // -- Strings ------------------------------------------------------------------
 
 /// The string of the bytes of `bits`, which shares them when `bits` starts
@@ -1167,9 +1170,7 @@ pub fn bit_array_to_string(bits: Bits) -> Result(String, Nil) {
       let bits = aligned(bits)
       case is_utf8(bits) {
         True -> {
-          let start = bitwise_shift_right(bits.start, 3)
-          let size = bitwise_shift_right(bits.end - bits.start, 3)
-          Ok(bytes_to_string(bits.bytes, start, size))
+          Ok(bytes_to_string(bits.bytes, first_byte(bits), whole_bytes(bits)))
         }
         False -> Error(Nil)
       }
@@ -1181,12 +1182,7 @@ pub fn bit_array_to_string(bits: Bits) -> Result(String, Nil) {
 /// Whether the bytes of `bits`, which start and end at whole bytes, are
 /// UTF-8.
 fn is_utf8(bits: Bits) -> Bool {
-  let start = bitwise_shift_right(bits.start, 3)
-  bytes_is_utf8(
-    bits.bytes,
-    start,
-    bitwise_shift_right(bits.end - bits.start, 3),
-  )
+  bytes_is_utf8(bits.bytes, first_byte(bits), whole_bytes(bits))
 }
 
 // -- Equality, hash and inspect -----------------------------------------------
@@ -1325,6 +1321,22 @@ fn separate(acc: List(String)) -> List(String) {
 
 // -- Bits ---------------------------------------------------------------------
 
+// A bit array often starts at a whole byte, where its bytes are read as they
+// are in the `Words`. The functions that go through many bytes have a loop for
+// this case, which takes the index of a byte (`write_bytes`, `read_big`,
+// `read_little`, `compare_bytes`, `equal_bytes`, `hash_bytes`), and another for
+// any position, which takes the one of a bit.
+
+/// The index of the first byte of `bits`, which starts at a whole byte.
+fn first_byte(bits: Bits) -> Int {
+  bitwise_shift_right(bits.start, 3)
+}
+
+/// The number of whole bytes of `bits`.
+fn whole_bytes(bits: Bits) -> Int {
+  bitwise_shift_right(bits.end - bits.start, 3)
+}
+
 /// The number of bytes that hold `size` bits.
 fn byte_count(size: Int) -> Int {
   bitwise_shift_right(size + 7, 3)
@@ -1424,8 +1436,12 @@ fn max(a: Int, b: Int) -> Int {
 /// linear memory.
 pub fn memory_write_bits(bits: Bits, address: Int) -> Nil {
   let bits = aligned(bits)
-  let size = { bits.end - bits.start } / 8
-  bytes_to_memory(bits.bytes, bits.start / 8, size, int_to_i32(address))
+  bytes_to_memory(
+    bits.bytes,
+    first_byte(bits),
+    whole_bytes(bits),
+    int_to_i32(address),
+  )
 }
 
 /// The `size` bytes at `address` of the linear memory.
