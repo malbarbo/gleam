@@ -46,10 +46,12 @@ What is open, one line each, with where its detail lives.
   message of some 1.3 MB, of the right size, reproduces it.
 - **Warnings in `gleam/wasm/math`** of `gleam-stdlib`: "Unused function
   argument" for the params of its functions, whose body only panics.
-
 - **The line of a generated function**: with `call_lines`, the functions that
   the compiler writes, such as an equality or a constructor, get the line of
   the first call that needs them.
+- **A constant of a custom type or a list is made again in each use**:
+  `constant_value` writes the code of its value, and not the global of the
+  constant, which only other constants read.
 
 ## Checks
 
