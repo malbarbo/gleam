@@ -214,4 +214,74 @@ impl Generator<'_> {
         let _ = self.checked_int.insert(operation, function);
         function
     }
+
+    /// The checked operation of `operator` with the divisor `right`, or
+    /// `None` when it does not overflow or the module does not check.
+    pub(super) fn checked_int_bin_op(
+        &self,
+        operator: &BinOp,
+        right: &TypedExpr,
+    ) -> Option<IntOperation> {
+        if !self.checks_int_overflow() {
+            return None;
+        }
+        match operator {
+            BinOp::AddInt => Some(IntOperation::Add),
+            BinOp::SubInt => Some(IntOperation::Sub),
+            BinOp::MultInt => Some(IntOperation::Mul),
+            BinOp::DivInt if !divisor_is_safe(operator, right) => Some(IntOperation::Div),
+            BinOp::DivInt
+            | BinOp::RemainderInt
+            | BinOp::And
+            | BinOp::Or
+            | BinOp::Eq
+            | BinOp::NotEq
+            | BinOp::LtInt
+            | BinOp::LtEqInt
+            | BinOp::GtInt
+            | BinOp::GtEqInt
+            | BinOp::AddFloat
+            | BinOp::SubFloat
+            | BinOp::MultFloat
+            | BinOp::DivFloat
+            | BinOp::LtFloat
+            | BinOp::LtEqFloat
+            | BinOp::GtFloat
+            | BinOp::GtEqFloat
+            | BinOp::Concatenate => None,
+        }
+    }
+
+    /// `[Int Int] -> [Int]`: `operation` of a guard, checked at the guard
+    /// when the module checks, and `modular` otherwise.
+    pub(super) fn guard_int_operation(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        operation: IntOperation,
+        guard: &TypedClauseGuard,
+        modular: impl FnOnce(&mut Instructions<'_, '_>),
+    ) {
+        if self.checks_int_overflow() {
+            self.checked_int_operation(instructions, operation, guard.location().start);
+        } else {
+            modular(instructions);
+        }
+    }
+}
+
+/// Whether `divisor` is a literal for which the wasm instruction of
+/// `operator` gives the Gleam result: not 0, which gives 0 instead of
+/// trapping (or an infinity), nor -1 for `/`, as `MIN / -1` wraps.
+pub(super) fn divisor_is_safe(operator: &BinOp, divisor: &TypedExpr) -> bool {
+    match (operator, divisor) {
+        (BinOp::DivInt, TypedExpr::Int { int_value, .. }) => {
+            *int_value != 0.into() && *int_value != (-1).into()
+        }
+        (BinOp::RemainderInt, TypedExpr::Int { int_value, .. }) => *int_value != 0.into(),
+        // Also not 0 as an `f32`.
+        (BinOp::DivFloat, TypedExpr::Float { float_value, .. }) => {
+            float_value.value() as f32 != 0.0
+        }
+        _ => false,
+    }
 }
