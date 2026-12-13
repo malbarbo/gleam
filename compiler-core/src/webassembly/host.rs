@@ -102,6 +102,45 @@ struct ConvertedElement {
     conversion: Option<FunctionId>,
 }
 
+impl Instructions<'_, '_> {
+    /// Pushes `values`, each one converted by the function at its position of
+    /// `conversions`.
+    fn converted(&mut self, values: &[LocalId], conversions: Vec<Option<FunctionId>>) -> &mut Self {
+        for (value, conversion) in values.iter().zip_eq(conversions) {
+            let _ = self.local_get(*value).call_optional(conversion);
+        }
+        self
+    }
+
+    /// Calls `function`, whose last arguments are the globals `closures`.
+    fn call_with_closures(&mut self, function: FunctionId, closures: Vec<GlobalId>) -> &mut Self {
+        for closure in closures {
+            let _ = self.global_get(closure);
+        }
+        self.call(function)
+    }
+
+    /// `[value] -> []`: when the `anyref` `value` is a struct of type `struct_`,
+    /// runs `body` with its field `field` on the stack. The local `scratch` is
+    /// for the value.
+    fn if_struct_field(
+        &mut self,
+        struct_: TypeId,
+        field: u32,
+        scratch: LocalId,
+        body: impl FnOnce(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        self.local_tee(scratch)
+            .ref_test(false, HeapType::Concrete(struct_))
+            .if_(|then| {
+                body(
+                    then.local_get(scratch)
+                        .variant_field_get(struct_, Some(field)),
+                );
+            })
+    }
+}
+
 impl<'a> Generator<'a> {
     /// The function of the host `name` of the module `host_module`, used with
     /// type `type_`: its import, called with the arguments converted to
@@ -115,29 +154,15 @@ impl<'a> Generator<'a> {
         let (params, return_) = type_.fn_types().expect("a function");
         let params: Vec<_> = params.iter().map(|param| self.represent(param)).collect();
         let return_ = self.represent(&return_);
-        let to_js: Vec<_> = params
-            .iter()
-            .map(|param| self.conversion_call(param, Direction::ToJs))
-            .collect();
+        let to_js = self.conversion_calls(&params, Direction::ToJs);
         let from_js = self.conversion_call(&return_, Direction::FromJs);
         let param_types: Vec<_> = params.iter().map(|param| self.val_type(param)).collect();
         let return_type = self.val_type(&return_);
-        let import_params: Vec<_> = param_types
+        let import_params: Vec<_> = params
             .iter()
-            .zip(&to_js)
-            .map(|(val_type, to_js)| {
-                if to_js.is_some() {
-                    EXTERNREF
-                } else {
-                    *val_type
-                }
-            })
+            .map(|param| self.js_val_type(param, Direction::ToJs))
             .collect();
-        let import_return = if from_js.is_some() {
-            EXTERNREF
-        } else {
-            return_type
-        };
+        let import_return = self.js_val_type(&return_, Direction::FromJs);
         let import_type = self.wasm_module.types.add(&import_params, &[import_return]);
         let (import, _) = self
             .wasm_module
@@ -149,11 +174,11 @@ impl<'a> Generator<'a> {
             &params,
             &[return_type],
         );
-        let mut instructions = function.extend_instructions(self);
-        for (param, to_js) in params.iter().zip(to_js) {
-            let _ = instructions.local_get(*param).call_optional(to_js);
-        }
-        let _ = instructions.call(import).call_optional(from_js);
+        let _ = function
+            .extend_instructions(self)
+            .converted(&params, to_js)
+            .call(import)
+            .call_optional(from_js);
         function.finish(self)
     }
 
@@ -169,6 +194,18 @@ impl<'a> Generator<'a> {
         } else {
             Some(self.function_conversion(type_, direction))
         }
+    }
+
+    /// The `conversion_call` of each one of `types`.
+    pub(super) fn conversion_calls(
+        &mut self,
+        types: &[Arc<Type>],
+        direction: Direction,
+    ) -> Vec<Option<FunctionId>> {
+        types
+            .iter()
+            .map(|type_| self.conversion_call(type_, direction))
+            .collect()
     }
 
     /// Whether a value of the host type `type_` crosses as it is.
@@ -209,9 +246,6 @@ impl<'a> Generator<'a> {
         };
         // params
         let value = self.wasm_local(param_vt);
-        // locals
-        let array = self.wasm_local(EXTERNREF);
-        let other_value = self.wasm_local(ANYREF);
         let mut function = Function::new(self, name, &[value], &[result_vt]);
         let mut instructions = function.extend_instructions(self);
         if direction == Direction::FromJs
@@ -225,19 +259,16 @@ impl<'a> Generator<'a> {
         let _ = match conversion {
             Conversion::Same => instructions.local_get(value),
             Conversion::Call(call) => instructions.local_get(value).call(call),
-            Conversion::With { function, closures } => {
-                let _ = instructions.local_get(value);
-                for closure in closures {
-                    let _ = instructions.global_get(closure);
-                }
-                instructions.call(function)
-            }
+            Conversion::With { function, closures } => instructions
+                .local_get(value)
+                .call_with_closures(function, closures),
             Conversion::TupleToJs {
                 type_index,
                 elements,
                 new,
                 push,
             } => {
+                let array = self.wasm_local(EXTERNREF);
                 let _ = instructions.call(new).local_set(array);
                 for ConvertedElement { field, conversion } in elements {
                     let _ = instructions
@@ -289,52 +320,35 @@ impl<'a> Generator<'a> {
                 function,
                 closures,
             } => {
-                let _ = instructions
+                let other_value = self.wasm_local(ANYREF);
+                instructions
                     .local_get(value)
                     .ref_test(false, HeapType::Concrete(other))
                     .if_(|then| {
                         let _ = then
                             .local_get(value)
-                            .ref_cast_non_null(HeapType::Concrete(other))
-                            .struct_get(other, field)
-                            .local_tee(other_value)
-                            .ref_test(false, HeapType::Concrete(box_))
-                            .if_(|then| {
-                                let _ = then
-                                    .local_get(other_value)
-                                    .ref_cast_non_null(HeapType::Concrete(box_))
-                                    .struct_get(box_, 0)
-                                    .return_();
+                            .variant_field_get(other, Some(field))
+                            .if_struct_field(box_, 0, other_value, |then| {
+                                let _ = then.return_();
                             });
                     })
-                    .local_get(value);
-                for closure in closures {
-                    let _ = instructions.global_get(closure);
-                }
-                instructions.call(function)
+                    .local_get(value)
+                    .call_with_closures(function, closures)
             }
             Conversion::DynamicFromJs {
                 dynamic_box,
                 function,
                 closures,
             } => {
-                let _ = instructions
+                let other_value = self.wasm_local(ANYREF);
+                instructions
                     .local_get(value)
                     .any_convert_extern()
-                    .local_tee(other_value)
-                    .ref_test(false, HeapType::Concrete(dynamic_box))
-                    .if_(|then| {
-                        let _ = then
-                            .local_get(other_value)
-                            .ref_cast_non_null(HeapType::Concrete(dynamic_box))
-                            .struct_get(dynamic_box, 0)
-                            .return_();
+                    .if_struct_field(dynamic_box, 0, other_value, |then| {
+                        let _ = then.return_();
                     })
-                    .local_get(value);
-                for closure in closures {
-                    let _ = instructions.global_get(closure);
-                }
-                instructions.call(function)
+                    .local_get(value)
+                    .call_with_closures(function, closures)
             }
         };
         function.finish(self)
@@ -481,28 +495,17 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .local_get(value)
             .any_convert_extern()
-            .local_tee(other)
-            .ref_test(false, HeapType::Concrete(self_box))
-            .if_(|then| {
-                let _ = then
-                    .local_get(other)
-                    .ref_cast_non_null(HeapType::Concrete(self_box))
-                    .struct_get(self_box, 0)
-                    .local_tee(other)
-                    .ref_test(false, HeapType::Concrete(d_other))
-                    .if_(|then| {
-                        let _ = then
-                            .local_get(other)
-                            .ref_cast_non_null(HeapType::Concrete(d_other))
-                            .struct_get(d_other, field)
-                            .local_tee(other)
-                            .ref_test(nullable, heap_type)
-                            .if_(|then| {
-                                let _ = then.local_get(other);
-                                boxed.unbox_value(then);
-                                let _ = then.return_();
-                            });
-                    });
+            .if_struct_field(self_box, 0, other, |then| {
+                let _ = then.if_struct_field(d_other, field, other, |then| {
+                    let _ = then
+                        .local_tee(other)
+                        .ref_test(nullable, heap_type)
+                        .if_(|then| {
+                            let _ = then.local_get(other);
+                            boxed.unbox_value(then);
+                            let _ = then.return_();
+                        });
+                });
             });
     }
 
@@ -665,10 +668,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
-        for closure in closures {
-            let _ = instructions.global_get(closure);
-        }
-        let _ = instructions.call(fields);
+        let _ = instructions.call_with_closures(fields, closures);
         function.finish(self)
     }
 
@@ -833,10 +833,7 @@ impl<'a> Generator<'a> {
             BuiltinFunction::JsTrampoline(js_params.clone(), js_result, TypeKey::new(type_));
         self.get_function_builtin(builtin, move |s| {
             let closure = s.closure_type(params.clone(), return_.clone());
-            let from_js: Vec<_> = params
-                .iter()
-                .map(|param| s.conversion_call(param, Direction::FromJs))
-                .collect();
+            let from_js = s.conversion_calls(&params, Direction::FromJs);
             let to_js = s.conversion_call(&return_, Direction::ToJs);
             // params
             let js_params = s.wasm_locals(&js_params);
@@ -849,11 +846,8 @@ impl<'a> Generator<'a> {
                 .local_get(*value)
                 .any_convert_extern()
                 .ref_cast_non_null(HeapType::Concrete(closure.type_index))
-                .local_tee(closure_local);
-            for (argument, from_js) in arguments.iter().zip(from_js) {
-                let _ = instructions.local_get(*argument).call_optional(from_js);
-            }
-            let _ = instructions
+                .local_tee(closure_local)
+                .converted(arguments, from_js)
                 .local_get(closure_local)
                 .struct_get(closure.type_index, 0)
                 .call_ref(closure.code_type_index)
@@ -874,10 +868,7 @@ impl<'a> Generator<'a> {
         let result_vt = self.val_type(&return_);
         let builtin = BuiltinFunction::JsCall(param_vts.clone(), result_vt, TypeKey::new(type_));
         self.get_function_builtin(builtin, move |s| {
-            let to_js: Vec<_> = params
-                .iter()
-                .map(|param| s.conversion_call(param, Direction::ToJs))
-                .collect();
+            let to_js = s.conversion_calls(&params, Direction::ToJs);
             let from_js = s.conversion_call(&return_, Direction::FromJs);
             let js_params: Vec<_> = iter::once(EXTERNREF)
                 .chain(
@@ -895,10 +886,10 @@ impl<'a> Generator<'a> {
             let mut instructions = function.extend_instructions(s);
             let (closure_param, arguments) = params.split_first().expect("the closure");
             s.closure_environment_values(&mut instructions, &closure, *closure_param, &[capture]);
-            for (argument, to_js) in arguments.iter().zip(to_js) {
-                let _ = instructions.local_get(*argument).call_optional(to_js);
-            }
-            let _ = instructions.call(call).call_optional(from_js);
+            let _ = instructions
+                .converted(arguments, to_js)
+                .call(call)
+                .call_optional(from_js);
             function.finish(s)
         })
     }
