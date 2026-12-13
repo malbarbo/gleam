@@ -150,10 +150,7 @@ impl<'a> Generator<'a> {
                     let scope =
                         self.clause_patterns(scope, alt_b, subjects_locals, patterns, guard);
                     for (name, _) in &variables {
-                        let local = scope.find_local(name).unwrap_or_else(|| {
-                            panic!("variable {name} is not bound by every alternative")
-                        });
-                        let _ = alt_b.local_get(local);
+                        let _ = alt_b.local_get(scope.local(name));
                     }
                     let _ = alt_b.br(matched_id);
                 });

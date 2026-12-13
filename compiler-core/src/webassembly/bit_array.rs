@@ -701,7 +701,7 @@ impl Generator<'_> {
         }
     }
 
-    /// Evaluates the value and the size of `segment` to and its size
+    /// Evaluates the value and the size of `segment` to locals, and its size
     /// in bits when it is not constant, which fails when the segment cannot
     /// be created. None for an empty segment.
     fn segment<V: Literal>(

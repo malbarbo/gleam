@@ -41,7 +41,7 @@ impl Generator<'_> {
         fail_target: InstrSeqId,
     ) -> Scope {
         let mut matching = Matching {
-            bits: self.named_local(&pattern.type_(), "pattern", pattern.location()),
+            bits: self.pattern_local(pattern),
             size: self.wasm_local(self.repr.int.val_type()),
             position: Position::default(),
             fail_target,
@@ -156,7 +156,7 @@ impl Generator<'_> {
             let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
                 .expect("literal string segment");
             self.pattern_literal(instructions, matching, bits, last);
-            let local = self.named_local(&value.type_(), "pattern", value.location());
+            let local = self.pattern_local(value);
             let index = self.string_index(string);
             let _ = instructions.global_as_non_null(index).local_set(local);
             return scope.insert_local(name.clone(), local);

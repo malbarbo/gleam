@@ -25,6 +25,11 @@ pub(super) enum Fields<'a> {
 }
 
 impl<'a> Generator<'a> {
+    /// A new local for the value that `pattern` matches.
+    pub(super) fn pattern_local(&mut self, pattern: &TypedPattern) -> LocalId {
+        self.named_local(&pattern.type_(), "pattern", pattern.location())
+    }
+
     /// Whether matching `pattern` can fail. A `let` without `assert` can
     /// match one variant of a type with several, when the variant of the
     /// value is inferred, and the checks of the pattern need the failure
@@ -180,7 +185,7 @@ impl<'a> Generator<'a> {
                 let (_, cons_index, _) =
                     self.mono_union_subtype_index(type_, &custom_type, &cons, &args);
                 let (rest_field, first_field) = self.list_cons_fields(type_);
-                let right = self.named_local(&pattern.type_(), "pattern", pattern.location());
+                let right = self.pattern_local(pattern);
                 let _ = instructions.local_set(right);
                 // The rest after the last element is needed only to check or bind it.
                 let rest = tail.as_ref().is_none_or(|tail| !tail.pattern.is_discard());
@@ -220,7 +225,7 @@ impl<'a> Generator<'a> {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
                 let field_indices = self.field_indices(&types);
                 let type_index = self.tuple_type_index(types);
-                let value = self.named_local(&pattern.type_(), "pattern", pattern.location());
+                let value = self.pattern_local(pattern);
                 let _ = instructions.local_set(value).patterns(
                     self,
                     &mut scope,
@@ -265,8 +270,7 @@ impl<'a> Generator<'a> {
                             self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
                         assert_eq!(constructor.arguments.len(), arguments.len());
                         let field_indices = self.field_indices(&types);
-                        let value =
-                            self.named_local(&pattern.type_(), "pattern", pattern.location());
+                        let value = self.pattern_local(pattern);
                         let _ = instructions.local_set(value).patterns(
                             self,
                             &mut scope,
@@ -288,8 +292,7 @@ impl<'a> Generator<'a> {
                             .find(|(_, c)| &c.name == name)
                             .expect("constructor at index");
                         let layout = self.union_layout(type_);
-                        let right =
-                            self.named_local(&pattern.type_(), "pattern", pattern.location());
+                        let right = self.pattern_local(pattern);
                         let type_index = if layout.null_tag == Some(tag) {
                             // The variant is null, its fields, of unit types,
                             // are not stored.
@@ -353,7 +356,7 @@ impl<'a> Generator<'a> {
                 right_side_assignment,
                 ..
             } => {
-                let subject = self.named_local(&pattern.type_(), "pattern", pattern.location());
+                let subject = self.pattern_local(pattern);
                 let starts_with =
                     self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
                 let prefix_index = self.string_index(left_side_string);
@@ -392,7 +395,7 @@ impl<'a> Generator<'a> {
                 pattern: inner,
                 ..
             } => {
-                let right = self.named_local(&pattern.type_(), "pattern", pattern.location());
+                let right = self.pattern_local(pattern);
                 scope = scope.insert_local(name.clone(), right);
                 let _ = instructions.local_tee(right);
                 scope = self._pattern(scope, instructions, inner, fail_target);

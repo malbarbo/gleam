@@ -297,28 +297,19 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let mut scope = scope;
-                // The references to a pipe variable are defined at its value
-                self.bind(first_value.value.location(), &first_value.value);
-                let first_index = self.named_local(
-                    &first_value.type_(),
-                    "pipeline_assignment",
-                    first_value.location,
-                );
-                let _ = instructions
-                    .expression(self, scope.clone(), &first_value.value)
-                    .local_set(first_index);
-                scope = scope.insert_local(first_value.name.clone(), first_index);
-                for (assignment, _) in assignments {
+                let others = assignments.iter().map(|(assignment, _)| assignment);
+                for assignment in iter::once(first_value).chain(others) {
+                    // The references to a pipe variable are defined at its value
                     self.bind(assignment.value.location(), &assignment.value);
-                    let assign_index = self.named_local(
+                    let local = self.named_local(
                         &assignment.type_(),
                         "pipeline_assignment",
                         assignment.location,
                     );
                     let _ = instructions
                         .expression(self, scope.clone(), &assignment.value)
-                        .local_set(assign_index);
-                    scope = scope.insert_local(assignment.name.clone(), assign_index);
+                        .local_set(local);
+                    scope = scope.insert_local(assignment.name.clone(), local);
                 }
                 let _ = instructions.tail_expression(self, scope, finally, tail);
             }
