@@ -328,9 +328,7 @@ impl<'a> Generator<'a> {
                                 .i32_const(0xF4 - 0xC2)
                                 .i32_le_u()
                                 .i32_eqz()
-                                .if_(|then| {
-                                    let _ = then.i32_const(0).return_();
-                                })
+                                .return_if(false)
                                 .i32_const(1)
                                 .local_get(byte).i32_const(0xE0).i32_ge_u()
                                 .i32_add()
@@ -349,9 +347,7 @@ impl<'a> Generator<'a> {
                                 .local_get(range)
                                 .i32_le_u()
                                 .i32_eqz()
-                                .if_(|then| {
-                                    let _ = then.i32_const(0).return_();
-                                })
+                                .return_if(false)
                                 .local_get(need).i32_const(1).i32_sub().local_set(need);
                             any_continuation(continuation);
                         },

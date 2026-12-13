@@ -91,28 +91,18 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .i32_const(0)
             .local_set(i)
-            // while i <= len
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
+            .for_index(i, len, |body| {
+                let _ = body
+                    .local_get(dest)
+                    // value
+                    .local_get(bytes)
+                    .local_get(off)
                     .local_get(i)
-                    .local_get(len)
-                    .i32_lt_u()
-                    .if_(|body| {
-                        let _ = body
-                            .local_get(dest)
-                            // value
-                            .local_get(bytes)
-                            .local_get(off)
-                            .local_get(i)
-                            .i32_add()
-                            .bytes_get()
-                            // store
-                            .i32_store8(mem_arg(0))
-                            .i32_inc(dest)
-                            .i32_inc(i)
-                            .br(loop_id);
-                    });
+                    .i32_add()
+                    .bytes_get()
+                    // store
+                    .i32_store8(mem_arg(0))
+                    .i32_inc(dest);
             })
             .local_get(len);
         function.finish(self)
@@ -136,23 +126,14 @@ impl<'a> Generator<'a> {
             .local_set(s)
             .i32_const(0)
             .local_set(i)
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
+            .for_index(i, len, |body| {
+                let _ = body
+                    .local_get(s)
                     .local_get(i)
-                    .local_get(len)
-                    .i32_lt_u()
-                    .if_(|body| {
-                        let _ = body
-                            .local_get(s)
-                            .local_get(i)
-                            .local_get(src)
-                            .i32_load8_u(mem_arg(0))
-                            .bytes_set()
-                            .i32_inc(src)
-                            .i32_inc(i)
-                            .br(loop_id);
-                    });
+                    .local_get(src)
+                    .i32_load8_u(mem_arg(0))
+                    .bytes_set()
+                    .i32_inc(src);
             })
             .local_get(s)
             .string_from_bytes();

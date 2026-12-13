@@ -209,19 +209,8 @@ impl<'a> Generator<'a> {
             .i32_inc(dest)
             .i32_const(0)
             .local_set(i)
-            // while i <= len
-            .loop_(InstrSeqType::Simple(None), |loop_s| {
-                let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .local_get(len)
-                    .i32_lt_u()
-                    .if_(|body| {
-                        let _ = body
-                            .write_escaped(&escape)
-                            .i32_inc(i)
-                            .br(loop_id);
-                    });
+            .for_index(i, len, |body| {
+                let _ = body.write_escaped(&escape);
             })
             .write_byte(dest, b'"')
             .local_get(dest)
