@@ -5,7 +5,7 @@
 
 # builtins-wasm ABI
 
-Contract between the WebAssembly code generator (`compiler-core/src/webassembly.rs`),
+Contract between the WebAssembly code generator (`compiler-core/src/webassembly.rs` and `compiler-core/src/webassembly/`),
 the Rust runtime in this crate and the `@external(webassembly, ...)` annotations of
 the standard library. The design rationale lives in the stdlib proposal
 (`WASM_PRIMITIVES_RUST.md`); this file only fixes names, types and memory layout.
