@@ -533,7 +533,7 @@ impl<'a> Generator<'a> {
             self.linker.export_memory(&mut self.wasm_module);
         }
         self.add_lines_section();
-        let link = self.linker.eliminate_dead_code(&mut self.wasm_module);
+        let link = self.linker.link(&mut self.wasm_module);
         liveness::clear_dead_locals(&mut self.wasm_module);
         Ok(Some(link::emit(&mut self.wasm_module, link)))
     }

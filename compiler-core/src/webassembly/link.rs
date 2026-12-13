@@ -277,6 +277,26 @@ impl Builtins {
         self.imports.get(index as usize).expect("import index")
     }
 
+    /// The functions that `roots` reach, with them, sorted so that the emitted
+    /// module is the same in every run.
+    fn reached(&self, roots: Vec<u32>) -> Vec<u32> {
+        let mut seen: HashSet<u32> = roots.iter().copied().collect();
+        let mut pending = roots;
+        let mut indirect = false;
+        while let Some(index) = pending.pop() {
+            let Some(function) = self.function(index) else {
+                continue;
+            };
+            pending.extend(function.calls.iter().copied().filter(|&i| seen.insert(i)));
+            if function.indirect && !indirect {
+                indirect = true;
+                let elements = self.elements.iter().flat_map(|segment| &segment.items);
+                pending.extend(elements.copied().filter(|&i| seen.insert(i)));
+            }
+        }
+        seen.into_iter().sorted_unstable().collect()
+    }
+
     fn type_(&self, index: u32) -> &Signature {
         self.types.get(index as usize).expect("type index")
     }
@@ -403,9 +423,7 @@ impl Linker {
                 data: data.into(),
             });
         }
-        let memory = module
-            .memories
-            .add_local(false, false, builtins.memory, None, None);
+        let memory = add_memory(module);
         let imports = builtins.imports.len() as u32;
         let stubs = builtins
             .functions
@@ -450,9 +468,7 @@ impl Linker {
     /// Exports the memory of `module`, which keeps it through the dead code
     /// elimination.
     pub(super) fn export_memory(&self, module: &mut walrus::Module) {
-        let _ = module
-            .exports
-            .add(MEMORY_EXPORT, ExportItem::Memory(self.memory));
+        export_memory(module, self.memory);
     }
 
     /// The exported functions of builtins-wasm: their name, stub and type.
@@ -470,153 +486,44 @@ impl Linker {
 
     /// Eliminates the dead code of `module` and declares in it the items of
     /// builtins-wasm that the surviving stubs reach, see `emit`.
-    pub(super) fn eliminate_dead_code(self, module: &mut walrus::Module) -> Link {
+    pub(super) fn link(self, module: &mut walrus::Module) -> Link {
         let builtins = &*BUILTINS;
         walrus::passes::gc::run(module);
         let alive: HashSet<FunctionId> = module.funcs.iter().map(|f| f.id()).collect();
-        let mut functions: HashMap<u32, FunctionId> = self
+        let stubs: HashMap<u32, FunctionId> = self
             .stubs
             .into_iter()
             .filter(|(_, id)| alive.contains(id))
             .collect();
-
-        // The functions of builtins-wasm that the stubs reach, sorted so that
-        // the emitted module is the same in every run.
-        let mut reached: Vec<u32> = functions.keys().copied().collect();
-        let mut seen: HashSet<u32> = reached.iter().copied().collect();
-        let mut pending = reached.clone();
-        let mut indirect = false;
-        while let Some(index) = pending.pop() {
-            let Some(function) = builtins.function(index) else {
-                continue;
-            };
-            let mut callees = function.calls.clone();
-            if function.indirect && !indirect {
-                indirect = true;
-                for segment in &builtins.elements {
-                    callees.extend(segment.items.iter().copied());
-                }
-            }
-            for callee in callees {
-                if seen.insert(callee) {
-                    reached.push(callee);
-                    pending.push(callee);
-                }
-            }
-        }
-        reached.sort_unstable();
-
         let memory_alive = module.memories.iter().any(|m| m.id() == self.memory);
-        let exported = module.exports.get_exported_memory(self.memory).is_some();
-        if reached.is_empty() {
-            if memory_alive && !exported {
-                let _ = module
-                    .exports
-                    .add(MEMORY_EXPORT, ExportItem::Memory(self.memory));
+        if stubs.is_empty() {
+            if memory_alive {
+                export_memory(module, self.memory);
             }
             return Link(None);
         }
         let memory = if memory_alive {
             self.memory
         } else {
-            module
-                .memories
-                .add_local(false, false, builtins.memory, None, None)
+            add_memory(module)
         };
-        if !exported {
-            let _ = module
-                .exports
-                .add(MEMORY_EXPORT, ExportItem::Memory(memory));
-        }
+        export_memory(module, memory);
 
-        let mut types = HashMap::new();
-        let mut type_id = |module: &mut walrus::Module, index: u32| {
-            *types.entry(index).or_insert_with(|| {
-                let Signature { params, results } = builtins.type_(index);
-                module.types.add(params, results)
-            })
+        let reached = builtins.reached(stubs.keys().copied().collect());
+        let uses = |use_: fn(&Function) -> bool| {
+            reached
+                .iter()
+                .filter_map(|&index| builtins.function(index))
+                .any(use_)
         };
-        let mut global = false;
-        let mut data = false;
-        for &index in &reached {
-            match builtins.function(index) {
-                Some(function) => {
-                    for &type_ in &function.types {
-                        let _ = type_id(module, type_);
-                    }
-                    global |= function.global;
-                    data |= function.data;
-                    if let std::collections::hash_map::Entry::Vacant(entry) = functions.entry(index)
-                    {
-                        let _ = entry.insert(stub(module, function));
-                    }
-                }
-                None => {
-                    let import = builtins.import(index);
-                    let type_ = type_id(module, import.type_);
-                    let (id, _) = module.add_import_func(&import.module, &import.name, type_);
-                    let _ = functions.insert(index, id);
-                }
-            }
-        }
-        let global = global.then(|| {
-            module.globals.add_local(
-                ValType::I32,
-                true,
-                false,
-                ConstExpr::Value(Value::I32(builtins.global)),
-            )
+        let (functions, types) = declare_functions(module, stubs, &reached);
+        let global = uses(|function| function.global).then(|| {
+            let reset = self.reset_stack_pointer.filter(|id| alive.contains(id));
+            add_stack_pointer(module, reset)
         });
-        if let (Some(global), Some(reset)) = (global, self.reset_stack_pointer)
-            && alive.contains(&reset)
-        {
-            let _ = module
-                .funcs
-                .get_mut(reset)
-                .kind
-                .unwrap_local_mut()
-                .builder_mut()
-                .func_body()
-                .i32_const(builtins.global)
-                .global_set(global);
-        }
-        let table = indirect.then(|| {
-            let table = module.tables.add_local(
-                false,
-                builtins.table.initial,
-                builtins.table.maximum,
-                RefType::FUNCREF,
-            );
-            for segment in &builtins.elements {
-                let _ = module.elements.add(
-                    ElementKind::Active {
-                        table,
-                        offset: ConstExpr::Value(Value::I32(segment.offset)),
-                    },
-                    ElementItems::Functions(
-                        segment
-                            .items
-                            .iter()
-                            .map(|e| *functions.get(e).expect("reached element"))
-                            .collect(),
-                    ),
-                );
-            }
-            table
-        });
-        if data {
-            for segment in &builtins.data {
-                let _ = module.data.add(
-                    DataKind::Active {
-                        memory,
-                        offset: ConstExpr::Value(Value::I32(segment.offset)),
-                    },
-                    BUILTINS_WASM
-                        .get(segment.items.clone())
-                        .expect("data range")
-                        .to_vec(),
-                );
-            }
+        let table = uses(|function| function.indirect).then(|| add_table(module, &functions));
+        if uses(|function| function.data) {
+            add_data(module, memory);
         }
         let indexes = Arc::new(OnceLock::new());
         let _ = module.customs.add(IndexesSection {
@@ -637,6 +544,123 @@ impl Linker {
 /// emitted.
 #[derive(Debug)]
 pub(super) struct Link(Option<Arc<OnceLock<Indexes>>>);
+
+/// Adds to `module` a memory for builtins-wasm.
+fn add_memory(module: &mut walrus::Module) -> MemoryId {
+    module
+        .memories
+        .add_local(false, false, BUILTINS.memory, None, None)
+}
+
+/// Exports `memory` from `module`, unless it is exported already.
+fn export_memory(module: &mut walrus::Module, memory: MemoryId) {
+    if module.exports.get_exported_memory(memory).is_none() {
+        let _ = module
+            .exports
+            .add(MEMORY_EXPORT, ExportItem::Memory(memory));
+    }
+}
+
+/// Declares in `module` the functions `reached` of builtins-wasm that have no
+/// stub in `stubs`, and the types that the functions use. Returns the id of
+/// each function and of each type.
+fn declare_functions(
+    module: &mut walrus::Module,
+    stubs: HashMap<u32, FunctionId>,
+    reached: &[u32],
+) -> (HashMap<u32, FunctionId>, HashMap<u32, TypeId>) {
+    let builtins = &*BUILTINS;
+    let mut functions = stubs;
+    let mut types = HashMap::new();
+    let mut type_id = |module: &mut walrus::Module, index: u32| {
+        *types.entry(index).or_insert_with(|| {
+            let Signature { params, results } = builtins.type_(index);
+            module.types.add(params, results)
+        })
+    };
+    for &index in reached {
+        match builtins.function(index) {
+            Some(function) => {
+                for &type_ in &function.types {
+                    let _ = type_id(module, type_);
+                }
+                let _ = functions
+                    .entry(index)
+                    .or_insert_with(|| stub(module, function));
+            }
+            None => {
+                let import = builtins.import(index);
+                let type_ = type_id(module, import.type_);
+                let (id, _) = module.add_import_func(&import.module, &import.name, type_);
+                let _ = functions.insert(index, id);
+            }
+        }
+    }
+    (functions, types)
+}
+
+/// Adds to `module` the stack pointer of builtins-wasm, which the function
+/// `reset` sets to its initial value.
+fn add_stack_pointer(module: &mut walrus::Module, reset: Option<FunctionId>) -> GlobalId {
+    let initial = BUILTINS.global;
+    let global = module.globals.add_local(
+        ValType::I32,
+        true,
+        false,
+        ConstExpr::Value(Value::I32(initial)),
+    );
+    if let Some(reset) = reset {
+        let _ = module
+            .funcs
+            .get_mut(reset)
+            .kind
+            .unwrap_local_mut()
+            .builder_mut()
+            .func_body()
+            .i32_const(initial)
+            .global_set(global);
+    }
+    global
+}
+
+/// Adds to `module` the table of builtins-wasm, with its elements.
+fn add_table(module: &mut walrus::Module, functions: &HashMap<u32, FunctionId>) -> TableId {
+    let TableLimits { initial, maximum } = BUILTINS.table;
+    let table = module
+        .tables
+        .add_local(false, initial, maximum, RefType::FUNCREF);
+    for segment in &BUILTINS.elements {
+        let functions = segment
+            .items
+            .iter()
+            .map(|index| *functions.get(index).expect("reached element"))
+            .collect();
+        let _ = module.elements.add(
+            ElementKind::Active {
+                table,
+                offset: ConstExpr::Value(Value::I32(segment.offset)),
+            },
+            ElementItems::Functions(functions),
+        );
+    }
+    table
+}
+
+/// Adds to `module` the data of builtins-wasm, in `memory`.
+fn add_data(module: &mut walrus::Module, memory: MemoryId) {
+    for segment in &BUILTINS.data {
+        let _ = module.data.add(
+            DataKind::Active {
+                memory,
+                offset: ConstExpr::Value(Value::I32(segment.offset)),
+            },
+            BUILTINS_WASM
+                .get(segment.items.clone())
+                .expect("data range")
+                .to_vec(),
+        );
+    }
+}
 
 /// Adds to `module` a function with the signature of `function` and an
 /// `unreachable` body.
@@ -707,7 +731,7 @@ impl walrus::CustomSection for IndexesSection {
     }
 }
 
-/// Emits `module`, after `Linker::eliminate_dead_code`, with the bodies of
+/// Emits `module`, after `Linker::link`, with the bodies of
 /// builtins-wasm in place of their stubs.
 pub(super) fn emit(module: &mut walrus::Module, link: Link) -> Vec<u8> {
     let Link(Some(indexes)) = link else {
