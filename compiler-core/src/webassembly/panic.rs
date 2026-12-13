@@ -168,7 +168,6 @@ impl<'a> Generator<'a> {
     pub(super) fn panic(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: Scope,
         error: Failure<'_>,
         start: u32,
@@ -176,7 +175,7 @@ impl<'a> Generator<'a> {
     ) {
         let names = error.names();
         if self.keeps_failures() {
-            self.push_cause_values(instructions, locals, &scope, start, error);
+            self.push_cause_values(instructions, &scope, start, error);
         }
         self.make_cause(instructions, names);
         self.push_failure_location(instructions, start);
@@ -184,9 +183,7 @@ impl<'a> Generator<'a> {
             Some(message) => {
                 assert!(message.type_().is_string());
                 let ok = self.ok_variant_constructor(type_::string(), type_::nil());
-                let _ = instructions
-                    .expression(self, locals, scope, message)
-                    .call(ok);
+                let _ = instructions.expression(self, scope, message).call(ok);
             }
             None => self.push_no_message(instructions),
         }
@@ -344,7 +341,6 @@ impl<'a> Generator<'a> {
     fn push_cause_values(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: &Scope,
         start: u32,
         error: Failure<'_>,
@@ -364,7 +360,7 @@ impl<'a> Generator<'a> {
                 }
             }
             Failure::Assert { value, kind } => {
-                self.push_assertion(instructions, locals, scope, kind);
+                self.push_assertion(instructions, scope, kind);
                 let location = value.location();
                 for position in [start, location.end, location.start] {
                     let _ = instructions.int_const(&position.into());
@@ -377,7 +373,6 @@ impl<'a> Generator<'a> {
     fn push_assertion(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: &Scope,
         kind: AssertKind<'_>,
     ) {
@@ -389,14 +384,14 @@ impl<'a> Generator<'a> {
             } => {
                 let operator = self.string_index(&operator.into());
                 let _ = instructions.global_as_non_null(operator);
-                self.push_asserted(instructions, locals, scope, left);
-                self.push_asserted(instructions, locals, scope, right);
+                self.push_asserted(instructions, scope, left);
+                self.push_asserted(instructions, scope, right);
                 "BinaryOperator"
             }
             AssertKind::FunctionCall(arguments) => {
                 let size = arguments.len() as u32;
                 for argument in arguments {
-                    self.push_asserted(instructions, locals, scope, argument);
+                    self.push_asserted(instructions, scope, argument);
                 }
                 let asserted = self.runtime_named_type(FAILURE_MODULE, "Asserted", vec![]);
                 let array = self.array_type_index(&asserted);
@@ -404,7 +399,7 @@ impl<'a> Generator<'a> {
                 "FunctionCall"
             }
             AssertKind::Expression(expression) => {
-                self.push_asserted(instructions, locals, scope, expression);
+                self.push_asserted(instructions, scope, expression);
                 "Expression"
             }
         };
@@ -416,7 +411,6 @@ impl<'a> Generator<'a> {
     fn push_asserted(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: &Scope,
         asserted: Asserted<'_>,
     ) {
@@ -431,7 +425,7 @@ impl<'a> Generator<'a> {
                 Some(expression.type_())
             }
             AssertedValue::Var => {
-                let _ = instructions.expression(self, locals, scope.clone(), expression);
+                let _ = instructions.expression(self, scope.clone(), expression);
                 Some(expression.type_())
             }
             AssertedValue::Bool(value) => {

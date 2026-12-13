@@ -30,6 +30,9 @@ pub(super) struct FunctionContext {
     /// The known function arguments, by the location where the parameter, or
     /// a variable bound to it, is defined.
     pub(super) known_arguments: HashMap<SrcSpan, Known>,
+    /// How many locals of the wasm function that is being generated have each
+    /// name, see `named_local`. A function literal has its own.
+    pub(super) local_names: HashMap<EcoString, usize>,
 }
 
 impl FunctionContext {
@@ -41,6 +44,7 @@ impl FunctionContext {
             specialization: SpecializationId::OUTSIDE,
             local_functions: HashMap::new(),
             known_arguments: HashMap::new(),
+            local_names: HashMap::new(),
         }
     }
 }
@@ -211,8 +215,8 @@ impl<'a> Generator<'a> {
             // The code is not used, see `val_type`.
             return index;
         }
-        let locals = Locals::new(self, arguments, body);
-        let param_ids = locals.param_ids();
+        let local_names = std::mem::take(&mut self.context.local_names);
+        let param_ids = self.params_locals(arguments);
         let first_locals = first_params
             .into_iter()
             .map(|val_type| self.wasm_local(val_type))
@@ -254,17 +258,15 @@ impl<'a> Generator<'a> {
         let scope = scope.with_params(arguments, &param_ids);
         let line = self.set_call_line(None);
         if counts_stack_depth {
-            self.enter_stack_depth(&mut instructions, &locals, scope.clone(), location.start);
+            self.enter_stack_depth(&mut instructions, scope.clone(), location.start);
         }
-        self.statements(&mut instructions, scope, &locals, body, true);
+        self.statements(&mut instructions, scope, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
         self.record_return(index, &return_, body);
         let _ = instructions.end();
 
-        for (local_id, lname) in locals.names() {
-            self.wasm_module.locals.get_mut(local_id).name = Some(lname.to_string());
-        }
+        self.context.local_names = local_names;
         let real_id = code.finish(self);
         replace_function_body(&mut self.wasm_module, index, real_id);
         self.record_call_lines_function(index, shown_name);
@@ -324,6 +326,7 @@ impl<'a> Generator<'a> {
             specialization,
             local_functions: collect_local_functions(&variables, &mono),
             known_arguments,
+            local_names: HashMap::new(),
         };
         let function = mono.function(function);
         self.in_function(context, |s| {

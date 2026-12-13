@@ -34,7 +34,6 @@ impl Generator<'_> {
     /// other one checks that the bit array has its bits before reading them.
     pub(super) fn pattern_bit_array(
         &mut self,
-        locals: &Locals,
         mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
@@ -42,7 +41,7 @@ impl Generator<'_> {
         fail_target: InstrSeqId,
     ) -> Scope {
         let mut matching = Matching {
-            bits: locals.for_pattern(pattern),
+            bits: self.named_local(&pattern.type_(), "pattern", pattern.location()),
             size: self.wasm_local(self.repr.int.val_type()),
             position: Position::default(),
             fail_target,
@@ -67,7 +66,7 @@ impl Generator<'_> {
                 );
             }
             let last = index + 1 == segments.len();
-            scope = self.pattern_segment(locals, scope, instructions, &mut matching, segment, last);
+            scope = self.pattern_segment(scope, instructions, &mut matching, segment, last);
         }
         if ends_with_literal {
             self.pattern_literal(instructions, &mut matching, literal, true);
@@ -135,7 +134,6 @@ impl Generator<'_> {
     /// pattern when it is.
     fn pattern_segment(
         &mut self,
-        locals: &Locals,
         mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut Matching,
@@ -144,7 +142,7 @@ impl Generator<'_> {
     ) -> Scope {
         let type_ = &segment.type_;
         if type_.is_utf_codepoint() {
-            return self.pattern_codepoint(locals, scope, instructions, matching, segment, last);
+            return self.pattern_codepoint(scope, instructions, matching, segment, last);
         }
         let value = segment.value.as_ref();
         if let Pattern::Assign { name, pattern, .. } = value
@@ -158,7 +156,7 @@ impl Generator<'_> {
             let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
                 .expect("literal string segment");
             self.pattern_literal(instructions, matching, bits, last);
-            let local = locals.for_pattern(value);
+            let local = self.named_local(&value.type_(), "pattern", value.location());
             let index = self.string_index(string);
             let _ = instructions.global_as_non_null(index).local_set(local);
             return scope.insert_local(name.clone(), local);
@@ -266,7 +264,7 @@ impl Generator<'_> {
                 };
                 let _ = instructions.br_if(matching.fail_target);
             } else {
-                scope = self._pattern(locals, scope, instructions, value, matching.fail_target);
+                scope = self._pattern(scope, instructions, value, matching.fail_target);
             }
         }
         if !last {
@@ -279,7 +277,6 @@ impl Generator<'_> {
     /// point that is read.
     fn pattern_codepoint(
         &mut self,
-        locals: &Locals,
         mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut Matching,
@@ -325,13 +322,7 @@ impl Generator<'_> {
         }
         if !segment.value.is_discard() {
             let _ = instructions.local_get(codepoint).int_to_i32();
-            scope = self._pattern(
-                locals,
-                scope,
-                instructions,
-                &segment.value,
-                matching.fail_target,
-            );
+            scope = self._pattern(scope, instructions, &segment.value, matching.fail_target);
         }
         if !last {
             self.advance(instructions, matching, size);

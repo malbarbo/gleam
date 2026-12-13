@@ -9,7 +9,6 @@ use super::*;
 impl<'a> Generator<'a> {
     pub(super) fn expression_echo(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
         echo: &TypedExpr,
@@ -21,15 +20,7 @@ impl<'a> Generator<'a> {
         if let Some(hook) = &self.program.hooks.echo
             && hook.module != self.context.module
         {
-            return self.expression_echo_hook(
-                locals,
-                scope,
-                instructions,
-                echo,
-                expression,
-                message,
-                hook,
-            );
+            return self.expression_echo_hook(scope, instructions, echo, expression, message, hook);
         }
         let print = self.rust_function(PRINT);
         let arena_mark = self.rust_function(ARENA_MARK);
@@ -42,10 +33,12 @@ impl<'a> Generator<'a> {
         let string_index =
             self.string_index(&format!("\u{1b}[90m{file}:{line}\u{1b}[39m{suffix}").into());
 
-        let (dest, expr) = locals.for_echo(echo);
+        // The end of what is written to the memory.
+        let dest = self.wasm_local(ValType::I32);
+        let expr = self.named_local(&echo.type_(), "echo", echo.location());
 
         if let Some(expression) = expression {
-            let _ = instructions.expression(self, locals, scope.clone(), expression);
+            let _ = instructions.expression(self, scope.clone(), expression);
         } else {
             // `|> echo` prints the value of the previous step
             let previous = scope.local(PIPE_VARIABLE);
@@ -57,7 +50,7 @@ impl<'a> Generator<'a> {
         let message = message.as_ref().map(|message| {
             let local = self.wasm_local(self.repr.string.val_type());
             let _ = instructions
-                .expression(self, locals, scope.clone(), message)
+                .expression(self, scope.clone(), message)
                 .local_set(local);
             local
         });
@@ -115,7 +108,6 @@ impl<'a> Generator<'a> {
     #[allow(clippy::too_many_arguments)]
     fn expression_echo_hook(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
         echo: &TypedExpr,
@@ -126,9 +118,9 @@ impl<'a> Generator<'a> {
         let (module, line) = self.source_location(echo.location().start);
         let file = self.string_index(&self.program.source_file(&module));
         let type_ = echo.type_();
-        let (_, expr) = locals.for_echo(echo);
+        let expr = self.named_local(&type_, "echo", echo.location());
         if let Some(expression) = expression {
-            let _ = instructions.expression(self, locals, scope.clone(), expression);
+            let _ = instructions.expression(self, scope.clone(), expression);
         } else {
             let previous = scope.local(PIPE_VARIABLE);
             let _ = instructions.local_get(previous);
@@ -150,7 +142,7 @@ impl<'a> Generator<'a> {
                     self.variant_expect(OPTION_MODULE.into(), "Some".into()),
                 );
                 let _ = instructions
-                    .expression(self, locals, scope.clone(), message)
+                    .expression(self, scope.clone(), message)
                     .call(some);
             }
             None => {

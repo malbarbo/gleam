@@ -195,7 +195,6 @@ impl<'a> Generator<'a> {
     pub(super) fn function_literal_call<'e>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: Scope,
         fun: &TypedExpr,
         arguments: impl IntoIterator<Item = &'e TypedExpr>,
@@ -223,7 +222,7 @@ impl<'a> Generator<'a> {
         for local in self.captures_locals(&scope, &captures) {
             let _ = instructions.local_get(local);
         }
-        let _ = instructions.expressions(self, locals, scope, arguments);
+        let _ = instructions.expressions(self, scope, arguments);
         let _ = instructions.call_maybe_tail(id, tail);
     }
 

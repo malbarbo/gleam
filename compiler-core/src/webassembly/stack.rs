@@ -50,7 +50,6 @@ impl Generator<'_> {
     pub(super) fn enter_stack_depth(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: Scope,
         start: u32,
     ) {
@@ -64,7 +63,7 @@ impl Generator<'_> {
             .global_get(limit)
             .i32_gt_s()
             .if_(InstrSeqType::Simple(None), |then_| {
-                self.panic(then_, locals, scope, Failure::StackOverflow, start, None);
+                self.panic(then_, scope, Failure::StackOverflow, start, None);
             });
     }
 }

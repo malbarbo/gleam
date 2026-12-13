@@ -418,11 +418,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn expression(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: Scope,
         expression: &TypedExpr,
     ) -> &mut Self {
-        generator._expression(locals, scope, self, expression, false);
+        generator._expression(scope, self, expression, false);
         self
     }
 
@@ -432,24 +431,22 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn tail_expression(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: Scope,
         expression: &TypedExpr,
         tail: bool,
     ) -> &mut Self {
-        generator._expression(locals, scope, self, expression, tail);
+        generator._expression(scope, self, expression, tail);
         self
     }
 
     pub(super) fn expressions<'c>(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: Scope,
         expressions: impl IntoIterator<Item = &'c TypedExpr>,
     ) -> &mut Self {
         for expression in expressions {
-            generator._expression(locals, scope.clone(), self, expression, false);
+            generator._expression(scope.clone(), self, expression, false);
         }
         self
     }
@@ -457,48 +454,44 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn pattern(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: &mut Scope,
         pattern: &TypedPattern,
         fail_target: InstrSeqId,
     ) -> &mut Self {
-        *scope = generator._pattern(locals, scope.clone(), self, pattern, fail_target);
+        *scope = generator._pattern(scope.clone(), self, pattern, fail_target);
         self
     }
 
     pub(super) fn patterns<'c>(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: &mut Scope,
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'c Pattern<Arc<Type>>>,
         fail_target: InstrSeqId,
     ) -> &mut Self {
-        generator._patterns(locals, scope, self, fields, elements, fail_target);
+        generator._patterns(scope, self, fields, elements, fail_target);
         self
     }
 
     pub(super) fn clause_guard(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: &Scope,
         guard: &TypedClauseGuard,
     ) -> &mut Self {
-        generator._clause_guard(locals, scope, self, guard);
+        generator._clause_guard(scope, self, guard);
         self
     }
 
     pub(super) fn clause_guards<'c>(
         &mut self,
         generator: &mut Generator<'_>,
-        locals: &Locals,
         scope: &Scope,
         guards: impl IntoIterator<Item = &'c TypedClauseGuard>,
     ) -> &mut Self {
         for guard in guards {
-            generator._clause_guard(locals, scope, self, guard);
+            generator._clause_guard(scope, self, guard);
         }
         self
     }

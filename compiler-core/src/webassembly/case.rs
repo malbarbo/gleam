@@ -9,7 +9,6 @@ impl<'a> Generator<'a> {
     /// Returns the locals holding the values of the case `subjects`.
     pub(super) fn case_subjects(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
         subjects: &[TypedExpr],
@@ -23,10 +22,10 @@ impl<'a> Generator<'a> {
                 // Subject is a local variable — reuse its existing local
                 subjects_locals.push(scope.local(name));
             } else {
-                let index = locals.for_subject(subject);
+                let index = self.named_local(&subject.type_(), "subject", subject.location());
                 // evaluate and save subject into a new local
                 let _ = instructions
-                    .expression(self, locals, scope.clone(), subject)
+                    .expression(self, scope.clone(), subject)
                     .local_set(index);
                 subjects_locals.push(index);
             }
@@ -51,7 +50,6 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn case_clauses(
         &mut self,
-        locals: &Locals,
         scope: Scope,
         case_b: &mut Instructions<'_, '_>,
         subjects_locals: &[LocalId],
@@ -64,12 +62,12 @@ impl<'a> Generator<'a> {
                 let scope = if clause.alternative_patterns.is_empty() {
                     let patterns = &clause.pattern;
                     let guard = clause.guard.as_ref();
-                    self.clause_patterns(locals, &scope, clause_b, subjects_locals, patterns, guard)
+                    self.clause_patterns(&scope, clause_b, subjects_locals, patterns, guard)
                 } else {
-                    self.clause_alternatives(locals, &scope, clause_b, subjects_locals, clause)
+                    self.clause_alternatives(&scope, clause_b, subjects_locals, clause)
                 };
                 let _ = clause_b
-                    .tail_expression(self, locals, scope, &clause.then, tail)
+                    .tail_expression(self, scope, &clause.then, tail)
                     // exit block case
                     .br(case_id);
             });
@@ -83,7 +81,6 @@ impl<'a> Generator<'a> {
     /// variables of the patterns.
     fn clause_patterns(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         block_b: &mut Instructions<'_, '_>,
         subjects_locals: &[LocalId],
@@ -98,12 +95,12 @@ impl<'a> Generator<'a> {
             .filter(|(pattern, _)| !pattern.is_discard())
         {
             let _ = block_b.local_get(*subject_local);
-            scope = self._pattern(locals, scope, block_b, pattern, block_id);
+            scope = self._pattern(scope, block_b, pattern, block_id);
         }
         // All patterns matched — check guard if present
         if let Some(guard) = guard {
             let _ = block_b
-                .clause_guard(self, locals, &scope, guard)
+                .clause_guard(self, &scope, guard)
                 .bool_not()
                 .br_if(block_id);
         }
@@ -130,7 +127,6 @@ impl<'a> Generator<'a> {
     /// ```
     fn clause_alternatives(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         clause_b: &mut Instructions<'_, '_>,
         subjects_locals: &[LocalId],
@@ -151,14 +147,8 @@ impl<'a> Generator<'a> {
             for patterns in iter::once(&clause.pattern).chain(&clause.alternative_patterns) {
                 let _ = matched_b.block_(InstrSeqType::Simple(None), |alt_b| {
                     let guard = clause.guard.as_ref();
-                    let scope = self.clause_patterns(
-                        locals,
-                        scope,
-                        alt_b,
-                        subjects_locals,
-                        patterns,
-                        guard,
-                    );
+                    let scope =
+                        self.clause_patterns(scope, alt_b, subjects_locals, patterns, guard);
                     for (name, _) in &variables {
                         let local = scope.find_local(name).unwrap_or_else(|| {
                             panic!("variable {name} is not bound by every alternative")
@@ -171,18 +161,34 @@ impl<'a> Generator<'a> {
             let _ = matched_b.br(clause_id);
         });
         let mut scope = scope.clone();
-        for ((name, _), val_type) in variables.into_iter().zip(val_types).rev() {
-            let local = self.wasm_local(val_type);
-            self.wasm_module.locals.get_mut(local).name = Some(name.to_string());
+        for (name, type_) in variables.into_iter().rev() {
+            let local = self.named_local(&type_, &name, clause.then.location());
             let _ = clause_b.local_set(local);
             scope = scope.insert_local(name, local);
         }
         scope
     }
 
+    /// The locals for the operands of a division in a guard, see
+    /// `Generator::div_operands`.
+    fn guard_div_operands(
+        &mut self,
+        scope: &Scope,
+        left: &TypedClauseGuard,
+        right: &TypedClauseGuard,
+    ) -> (LocalId, LocalId) {
+        let mut operand = |guard: &TypedClauseGuard, prefix| {
+            if let ClauseGuard::Var { name, .. } = guard {
+                scope.local(name)
+            } else {
+                self.named_local(&guard.type_(), prefix, guard.location())
+            }
+        };
+        (operand(left, "div_left"), operand(right, "div_right"))
+    }
+
     pub(super) fn _clause_guard(
         &mut self,
-        locals: &Locals,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
         guard: &TypedClauseGuard,
@@ -195,173 +201,153 @@ impl<'a> Generator<'a> {
                 ..
             } => match operator {
                 BinOp::Or => {
-                    let _ = instructions
-                        .clause_guard(self, locals, scope, left)
-                        .if_else(
-                            BOOL_VALTYPE,
-                            |then_s| {
-                                let _ = then_s.bool_const(true);
-                            },
-                            |else_s| {
-                                let _ = else_s.clause_guard(self, locals, scope, right);
-                            },
-                        );
+                    let _ = instructions.clause_guard(self, scope, left).if_else(
+                        BOOL_VALTYPE,
+                        |then_s| {
+                            let _ = then_s.bool_const(true);
+                        },
+                        |else_s| {
+                            let _ = else_s.clause_guard(self, scope, right);
+                        },
+                    );
                 }
                 BinOp::And => {
-                    let _ = instructions
-                        .clause_guard(self, locals, scope, left)
-                        .if_else(
-                            BOOL_VALTYPE,
-                            |then_s| {
-                                let _ = then_s.clause_guard(self, locals, scope, right);
-                            },
-                            |else_s| {
-                                let _ = else_s.bool_const(false);
-                            },
-                        );
+                    let _ = instructions.clause_guard(self, scope, left).if_else(
+                        BOOL_VALTYPE,
+                        |then_s| {
+                            let _ = then_s.clause_guard(self, scope, right);
+                        },
+                        |else_s| {
+                            let _ = else_s.bool_const(false);
+                        },
+                    );
                 }
                 BinOp::AddInt => {
-                    let _ = instructions.clause_guards(
-                        self,
-                        locals,
-                        scope,
-                        [left.as_ref(), right.as_ref()],
-                    );
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     self.guard_int_operation(instructions, IntOperation::Add, guard, |i| {
                         let _ = i.int_add();
                     });
                 }
                 BinOp::SubInt => {
-                    let _ = instructions.clause_guards(
-                        self,
-                        locals,
-                        scope,
-                        [left.as_ref(), right.as_ref()],
-                    );
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     self.guard_int_operation(instructions, IntOperation::Sub, guard, |i| {
                         let _ = i.int_sub();
                     });
                 }
                 BinOp::MultInt => {
-                    let _ = instructions.clause_guards(
-                        self,
-                        locals,
-                        scope,
-                        [left.as_ref(), right.as_ref()],
-                    );
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     self.guard_int_operation(instructions, IntOperation::Mul, guard, |i| {
                         let _ = i.int_mul();
                     });
                 }
                 BinOp::RemainderInt => {
-                    let (a, b) = locals.for_guard_div(scope, left, right);
+                    let (a, b) = self.guard_div_operands(scope, left, right);
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .int_rem(a, b);
                 }
                 BinOp::DivInt => {
-                    let (a, b) = locals.for_guard_div(scope, left, right);
-                    let _ = instructions.clause_guards(
-                        self,
-                        locals,
-                        scope,
-                        [left.as_ref(), right.as_ref()],
-                    );
+                    let (a, b) = self.guard_div_operands(scope, left, right);
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     self.guard_int_operation(instructions, IntOperation::Div, guard, |i| {
                         let _ = i.int_div(a, b);
                     });
                 }
                 BinOp::GtInt => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .int_gt();
                 }
                 BinOp::GtEqInt => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .int_ge();
                 }
                 BinOp::LtInt => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .int_lt();
                 }
                 BinOp::LtEqInt => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .int_le();
                 }
                 BinOp::AddFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_add();
                 }
                 BinOp::SubFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_sub();
                 }
                 BinOp::MultFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_mul();
                 }
                 BinOp::DivFloat => {
-                    let (a, b) = locals.for_guard_div(scope, left, right);
+                    let (a, b) = self.guard_div_operands(scope, left, right);
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_div(a, b);
                 }
                 BinOp::GtFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_gt();
                 }
                 BinOp::GtEqFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_ge();
                 }
                 BinOp::LtFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_lt();
                 }
                 BinOp::LtEqFloat => {
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .float_le();
                 }
                 BinOp::Eq => {
                     let eq = self.function_eq(&left.type_());
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .eq(eq);
                 }
                 BinOp::NotEq => {
                     let eq = self.function_eq(&left.type_());
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .eq(eq)
                         .bool_not();
                 }
                 BinOp::Concatenate => {
                     let concat = self.function_string_concat();
                     let _ = instructions
-                        .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
+                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
                         .call(concat);
                 }
             },
             ClauseGuard::Not { expression, .. } => {
                 let _ = instructions
-                    .clause_guard(self, locals, scope, expression)
+                    .clause_guard(self, scope, expression)
                     .bool_not();
             }
             ClauseGuard::Constant(constant) => {
                 let _ = instructions.constant(self, scope, constant);
             }
             ClauseGuard::Block { value, .. } => {
-                let _ = instructions.clause_guard(self, locals, scope, value);
+                let _ = instructions.clause_guard(self, scope, value);
             }
             ClauseGuard::Var {
                 name,
@@ -375,7 +361,7 @@ impl<'a> Generator<'a> {
                 let field = self.field_index(&types, *index);
                 let type_index = self.tuple_type_index(types);
                 let _ = instructions
-                    .clause_guard(self, locals, scope, tuple)
+                    .clause_guard(self, scope, tuple)
                     .field_get(type_index, field);
             }
             ClauseGuard::FieldAccess {
@@ -399,11 +385,11 @@ impl<'a> Generator<'a> {
                             self.mono_struct_type_index(&type_, &custom_type, &constructor, &args);
                         let field = self.field_index(&types, index.into());
                         let _ = instructions
-                            .clause_guard(self, locals, scope, container)
+                            .clause_guard(self, scope, container)
                             .field_get(type_index, field);
                     }
                     CustomType::Union { custom_type, .. } => {
-                        let _ = instructions.clause_guard(self, locals, scope, container);
+                        let _ = instructions.clause_guard(self, scope, container);
                         self.union_field_get(
                             instructions,
                             &type_,

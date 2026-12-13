@@ -443,7 +443,6 @@ impl Generator<'_> {
     /// after it, to the bytes of `bit_array_extend(v1, s2 + s3)`.
     pub(super) fn expression_bit_array(
         &mut self,
-        locals: &Locals,
         scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         segments: &[TypedExprBitArraySegment],
@@ -452,7 +451,7 @@ impl Generator<'_> {
             instructions,
             segments,
             &mut |generator, instructions, value| {
-                let _ = instructions.expression(generator, locals, scope.clone(), value);
+                let _ = instructions.expression(generator, scope.clone(), value);
             },
         );
     }
@@ -702,7 +701,7 @@ impl Generator<'_> {
         }
     }
 
-    /// Evaluates the value and the size of `segment` to locals, and its size
+    /// Evaluates the value and the size of `segment` to and its size
     /// in bits when it is not constant, which fails when the segment cannot
     /// be created. None for an empty segment.
     fn segment<V: Literal>(

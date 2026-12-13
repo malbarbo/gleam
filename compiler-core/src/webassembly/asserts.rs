@@ -336,7 +336,6 @@ impl<'a> Generator<'a> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        locals: &Locals,
         assert: &crate::ast::Assert<TypedExpr>,
     ) {
         let value = &assert.value;
@@ -344,7 +343,6 @@ impl<'a> Generator<'a> {
         let fail = |this: &mut Self, instructions: &mut Instructions<'_, '_>, kind| {
             this.panic(
                 instructions,
-                locals,
                 scope.clone(),
                 Failure::Assert { value, kind },
                 assert.location.start,
@@ -352,13 +350,6 @@ impl<'a> Generator<'a> {
             );
         };
         let asserted = |expression, value| Asserted { expression, value };
-        let operand = |expression: &TypedExpr| {
-            if expression.is_var() {
-                AssertedValue::Var
-            } else {
-                AssertedValue::Local(locals.for_asserted(expression))
-            }
-        };
         let kind = match value {
             TypedExpr::BinOp {
                 operator: BinOp::And,
@@ -379,10 +370,10 @@ impl<'a> Generator<'a> {
                     let _ = outer.block_(InstrSeqType::Simple(None), |short| {
                         let short_id = short.id();
                         let _ = short
-                            .expression(self, locals, scope.clone(), left)
+                            .expression(self, scope.clone(), left)
                             .i32_eqz()
                             .br_if(short_id)
-                            .expression(self, locals, scope.clone(), right)
+                            .expression(self, scope.clone(), right)
                             .if_(InstrSeqType::Simple(None), |then_s| {
                                 let _ = then_s.bool_const(true).br(outer_id);
                             });
@@ -408,7 +399,7 @@ impl<'a> Generator<'a> {
                 right,
                 ..
             } => {
-                let _ = instructions.expression(self, locals, scope.clone(), value);
+                let _ = instructions.expression(self, scope.clone(), value);
                 AssertKind::BinaryOperator {
                     operator: BinOp::Or.name(),
                     left: asserted(left, AssertedValue::Bool(false)),
@@ -424,8 +415,9 @@ impl<'a> Generator<'a> {
                 right,
             } => {
                 let mut scope = scope.clone();
-                let left_var = self.asserted_operand(instructions, locals, &mut scope, left);
-                let right_var = self.asserted_operand(instructions, locals, &mut scope, right);
+                let (left_var, left_value) = self.asserted_operand(instructions, &mut scope, left);
+                let (right_var, right_value) =
+                    self.asserted_operand(instructions, &mut scope, right);
                 let operation = TypedExpr::BinOp {
                     location: *location,
                     operator: *operator,
@@ -434,36 +426,31 @@ impl<'a> Generator<'a> {
                     left: Box::new(left_var),
                     right: Box::new(right_var),
                 };
-                let _ = instructions.expression(self, locals, scope, &operation);
+                let _ = instructions.expression(self, scope, &operation);
                 AssertKind::BinaryOperator {
                     operator: operator.name(),
-                    left: asserted(left, operand(left)),
-                    right: asserted(right, operand(right)),
+                    left: asserted(left, left_value),
+                    right: asserted(right, right_value),
                 }
             }
             TypedExpr::Call { fun, arguments, .. } => {
                 let mut scope = scope.clone();
-                let arguments_vars: Vec<_> = arguments
+                let (arguments_vars, values): (Vec<_>, Vec<_>) = arguments
                     .iter()
-                    .map(|argument| CallArg {
-                        label: argument.label.clone(),
-                        location: argument.location,
-                        value: self.asserted_operand(
-                            instructions,
-                            locals,
-                            &mut scope,
-                            &argument.value,
-                        ),
-                        implicit: argument.implicit,
+                    .map(|argument| {
+                        let (var, value) =
+                            self.asserted_operand(instructions, &mut scope, &argument.value);
+                        let argument_var = CallArg {
+                            label: argument.label.clone(),
+                            location: argument.location,
+                            value: var,
+                            implicit: argument.implicit,
+                        };
+                        (argument_var, asserted(&argument.value, value))
                     })
-                    .collect();
-                self.expression_call(locals, scope, instructions, fun, &arguments_vars, false);
-                AssertKind::FunctionCall(
-                    arguments
-                        .iter()
-                        .map(|argument| asserted(&argument.value, operand(&argument.value)))
-                        .collect(),
-                )
+                    .unzip();
+                self.expression_call(scope, instructions, fun, &arguments_vars, false);
+                AssertKind::FunctionCall(values)
             }
             TypedExpr::Int { .. }
             | TypedExpr::Float { .. }
@@ -487,7 +474,7 @@ impl<'a> Generator<'a> {
             | TypedExpr::NegateBool { .. }
             | TypedExpr::NegateInt { .. }
             | TypedExpr::Invalid { .. } => {
-                let _ = instructions.expression(self, locals, scope.clone(), value);
+                let _ = instructions.expression(self, scope.clone(), value);
                 AssertKind::Expression(asserted(value, AssertedValue::Bool(false)))
             }
         };
@@ -500,27 +487,26 @@ impl<'a> Generator<'a> {
         );
     }
 
-    /// Evaluates the operand `operand` of an asserted expression to its local,
-    /// see `Locals::for_asserted`, and gives a variable of it in `scope`. A
-    /// variable is its own.
+    /// Evaluates the operand `operand` of an asserted expression to a new
+    /// local, and gives a variable of it in `scope` and where the error finds
+    /// its value. A variable is its own.
     fn asserted_operand(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        locals: &Locals,
         scope: &mut Scope,
         operand: &TypedExpr,
-    ) -> TypedExpr {
+    ) -> (TypedExpr, AssertedValue) {
         if operand.is_var() {
-            return operand.clone();
+            return (operand.clone(), AssertedValue::Var);
         }
-        let local = locals.for_asserted(operand);
+        let local = self.named_local(&operand.type_(), "asserted", operand.location());
         let _ = instructions
-            .expression(self, locals, scope.clone(), operand)
+            .expression(self, scope.clone(), operand)
             .local_set(local);
         let name: EcoString = ecow::eco_format!("asserted@{}", operand.location().start);
         *scope = scope.insert_local(name.clone(), local);
         let location = operand.location();
-        TypedExpr::Var {
+        let var = TypedExpr::Var {
             location,
             constructor: ValueConstructor::local_variable(
                 location,
@@ -531,6 +517,7 @@ impl<'a> Generator<'a> {
                 operand.type_(),
             ),
             name,
-        }
+        };
+        (var, AssertedValue::Local(local))
     }
 }

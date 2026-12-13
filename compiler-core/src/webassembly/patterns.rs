@@ -73,16 +73,15 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn assignment_assert(
         &mut self,
-        locals: &Locals,
         scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         assignment: &TypedAssignment,
         remaining: &[TypedStatement],
         tail: bool,
     ) {
-        let right = locals.for_assigment(assignment);
+        let right = self.named_local(&assignment.type_(), "assignment", assignment.location);
         let _ = instructions
-            .expression(self, locals, scope.clone(), &assignment.value)
+            .expression(self, scope.clone(), &assignment.value)
             .local_set(right);
 
         let last_type = remaining
@@ -101,16 +100,13 @@ impl<'a> Generator<'a> {
             let skip_id = skip_b.id();
             let _ = skip_b.block_(InstrSeqType::Simple(None), |fail_b| {
                 let fail_id = fail_b.id();
-                let _ = fail_b.local_get(right).pattern(
-                    self,
-                    locals,
-                    &mut scope,
-                    &assignment.pattern,
-                    fail_id,
-                );
+                let _ =
+                    fail_b
+                        .local_get(right)
+                        .pattern(self, &mut scope, &assignment.pattern, fail_id);
                 // Pattern matched — remaining statements run here.
                 if !remaining.is_empty() {
-                    self.statements(fail_b, scope.clone(), locals, remaining, tail);
+                    self.statements(fail_b, scope.clone(), remaining, tail);
                 } else {
                     let _ = fail_b.local_get(right);
                 }
@@ -118,7 +114,6 @@ impl<'a> Generator<'a> {
             });
             self.panic(
                 skip_b,
-                locals,
                 message_scope,
                 Failure::LetAssert {
                     value: right,
@@ -145,7 +140,6 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn _pattern(
         &mut self,
-        locals: &Locals,
         mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
@@ -186,7 +180,7 @@ impl<'a> Generator<'a> {
                 let (_, cons_index, _) =
                     self.mono_union_subtype_index(type_, &custom_type, &cons, &args);
                 let (rest_field, first_field) = self.list_cons_fields(type_);
-                let right = locals.for_pattern(pattern);
+                let right = self.named_local(&pattern.type_(), "pattern", pattern.location());
                 let _ = instructions.local_set(right);
                 // The rest after the last element is needed only to check or bind it.
                 let rest = tail.as_ref().is_none_or(|tail| !tail.pattern.is_discard());
@@ -199,7 +193,7 @@ impl<'a> Generator<'a> {
                         let _ = instructions
                             .local_get(right)
                             .variant_field_get(cons_index, first_field);
-                        scope = self._pattern(locals, scope, instructions, element, fail_target);
+                        scope = self._pattern(scope, instructions, element, fail_target);
                     }
                     if rest || i + 1 < elements.len() {
                         let _ = instructions
@@ -212,8 +206,7 @@ impl<'a> Generator<'a> {
                 if let Some(tail) = tail {
                     if !tail.pattern.is_discard() {
                         let _ = instructions.local_get(right);
-                        scope =
-                            self._pattern(locals, scope, instructions, &tail.pattern, fail_target);
+                        scope = self._pattern(scope, instructions, &tail.pattern, fail_target);
                     }
                 } else {
                     let _ = instructions
@@ -227,10 +220,9 @@ impl<'a> Generator<'a> {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
                 let field_indices = self.field_indices(&types);
                 let type_index = self.tuple_type_index(types);
-                let value = locals.for_pattern(pattern);
+                let value = self.named_local(&pattern.type_(), "pattern", pattern.location());
                 let _ = instructions.local_set(value).patterns(
                     self,
-                    locals,
                     &mut scope,
                     Fields::Struct {
                         value,
@@ -273,10 +265,10 @@ impl<'a> Generator<'a> {
                             self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
                         assert_eq!(constructor.arguments.len(), arguments.len());
                         let field_indices = self.field_indices(&types);
-                        let value = locals.for_pattern(pattern);
+                        let value =
+                            self.named_local(&pattern.type_(), "pattern", pattern.location());
                         let _ = instructions.local_set(value).patterns(
                             self,
-                            locals,
                             &mut scope,
                             Fields::Struct {
                                 value,
@@ -296,7 +288,8 @@ impl<'a> Generator<'a> {
                             .find(|(_, c)| &c.name == name)
                             .expect("constructor at index");
                         let layout = self.union_layout(type_);
-                        let right = locals.for_pattern(pattern);
+                        let right =
+                            self.named_local(&pattern.type_(), "pattern", pattern.location());
                         let type_index = if layout.null_tag == Some(tag) {
                             // The variant is null, its fields, of unit types,
                             // are not stored.
@@ -336,7 +329,6 @@ impl<'a> Generator<'a> {
                         };
                         let _ = instructions.patterns(
                             self,
-                            locals,
                             &mut scope,
                             fields,
                             arguments.iter().map(|arg| &arg.value),
@@ -351,19 +343,17 @@ impl<'a> Generator<'a> {
                 };
             }
             Pattern::Variable { name, .. } => {
-                let right = locals.for_pattern(pattern);
+                let right = self.named_local(&pattern.type_(), name, pattern.location());
                 scope = scope.insert_local(name.clone(), right);
                 let _ = instructions.local_set(right);
             }
             Pattern::StringPrefix {
                 left_side_string,
                 left_side_assignment,
-                left_location,
-                right_location,
                 right_side_assignment,
                 ..
             } => {
-                let subject = locals.for_pattern(pattern);
+                let subject = self.named_local(&pattern.type_(), "pattern", pattern.location());
                 let starts_with =
                     self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
                 let prefix_index = self.string_index(left_side_string);
@@ -376,7 +366,7 @@ impl<'a> Generator<'a> {
                     .br_if(fail_target);
 
                 if let Some(StringPrefixLeftSideAssignment { name, .. }) = left_side_assignment {
-                    let local = locals.for_string_prefix(left_location);
+                    let local = self.wasm_local(self.repr.string.val_type());
                     scope = scope.insert_local(name.clone(), local);
                     let _ = instructions
                         .global_as_non_null(prefix_index)
@@ -384,7 +374,7 @@ impl<'a> Generator<'a> {
                 }
 
                 if let AssignName::Variable(name) = right_side_assignment {
-                    let rest_local = locals.for_string_prefix(right_location);
+                    let rest_local = self.wasm_local(self.repr.string.val_type());
                     scope = scope.insert_local(name.clone(), rest_local);
                     let _ = instructions
                         .string_drop_prefix(subject, &convert_string_escape_chars(left_side_string))
@@ -392,14 +382,7 @@ impl<'a> Generator<'a> {
                 }
             }
             Pattern::BitArray { segments, .. } => {
-                scope = self.pattern_bit_array(
-                    locals,
-                    scope,
-                    instructions,
-                    pattern,
-                    segments,
-                    fail_target,
-                );
+                scope = self.pattern_bit_array(scope, instructions, pattern, segments, fail_target);
             }
             Pattern::BitArraySize(_) => {
                 panic!("bit array sizes are matched with their segments")
@@ -409,10 +392,10 @@ impl<'a> Generator<'a> {
                 pattern: inner,
                 ..
             } => {
-                let right = locals.for_pattern(pattern);
+                let right = self.named_local(&pattern.type_(), "pattern", pattern.location());
                 scope = scope.insert_local(name.clone(), right);
                 let _ = instructions.local_tee(right);
-                scope = self._pattern(locals, scope, instructions, inner, fail_target);
+                scope = self._pattern(scope, instructions, inner, fail_target);
             }
             Pattern::Invalid { .. } => {
                 panic!("invalid patterns should not reach code generation")
@@ -423,7 +406,6 @@ impl<'a> Generator<'a> {
 
     pub(super) fn _patterns<'b>(
         &mut self,
-        locals: &Locals,
         scope: &mut Scope,
         instructions: &mut Instructions<'_, '_>,
         fields: Fields<'_>,
@@ -456,7 +438,7 @@ impl<'a> Generator<'a> {
                     .ref_cast_non_null(HeapType::Concrete(type_index))
                     .struct_get(type_index, field),
             };
-            *scope = self._pattern(locals, scope.clone(), instructions, element, fail_target);
+            *scope = self._pattern(scope.clone(), instructions, element, fail_target);
         }
     }
 }
