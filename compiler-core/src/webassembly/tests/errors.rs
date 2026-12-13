@@ -174,6 +174,22 @@ pub fn main() {
     );
 }
 
+/// The text of the value is not generated after the error.
+#[test]
+fn echo_of_external_type_without_representation() {
+    assert_wasm_error!(
+        r#"
+        pub type Foo
+
+        pub fn main() {
+            let x: Foo = todo
+            echo x
+            Nil
+        }
+        "#
+    );
+}
+
 /// A value of a type without representation of another module is reported,
 /// also when its equality is generated.
 #[test]

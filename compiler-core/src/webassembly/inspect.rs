@@ -114,10 +114,10 @@ impl<'a> Generator<'a> {
             BuiltinFunction::TupleRepr(val_type, key)
         } else if type_.fn_types().is_some() {
             BuiltinFunction::FunctionRepr(val_type, key)
-        } else if is_never_type(type_) || self.custom_type(type_).is_some() {
-            BuiltinFunction::CustomTypeRepr(val_type, key)
         } else {
-            panic!("unexpected type should not reach repr: {type_:#?}");
+            // A type without representation has no code, as `val_type` recorded
+            // its error.
+            BuiltinFunction::CustomTypeRepr(val_type, key)
         };
 
         if self.is_struct(type_) {

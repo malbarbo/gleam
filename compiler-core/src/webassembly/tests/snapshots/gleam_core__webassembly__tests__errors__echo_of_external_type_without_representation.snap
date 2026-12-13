@@ -1,0 +1,17 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+expression: "\n        pub type Foo\n\n        pub fn main() {\n            let x: Foo = todo\n            echo x\n            Nil\n        }\n        "
+---
+----- SOURCE CODE
+
+        pub type Foo
+
+        pub fn main() {
+            let x: Foo = todo
+            echo x
+            Nil
+        }
+        
+
+----- ERROR
+ExternalTypeWithoutRepresentation { type_: "Foo", definition: Some(("my/mod", SrcSpan { start: 9, end: 21 })) }

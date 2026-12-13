@@ -61,10 +61,6 @@ What is open, one line each, with where its detail lives.
 - **A division in the size of a bit array pattern** is not checked with
   `int_overflow = "fail"`: the smallest `Int` divided by -1 does not match, and
   in an expression or a guard it fails.
-- **`echo` of a type without representation**, as in `let x: Foo = todo` and
-  `echo x`, crashes the compiler in `function_repr`. Only the package of the
-  standard library can have such a type. Step 6 of
-  `plans/006-repeated-decisions.md`.
 - **A constant of a custom type or a list is made again in each use**:
   `constant_value` writes the code of its value, and not the global of the
   constant, which only other constants read.
