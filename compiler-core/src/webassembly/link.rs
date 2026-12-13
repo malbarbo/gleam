@@ -14,7 +14,6 @@
 // The matches on sections and instructions only care about a few of them.
 #![allow(clippy::wildcard_enum_match_arm)]
 
-use super::BUILTINS_WASM;
 use itertools::Itertools;
 use std::{
     borrow::Cow,
@@ -42,6 +41,10 @@ const MEMORY_EXPORT: &str = "memory";
 
 /// builtins-wasm, parsed once.
 static BUILTINS: LazyLock<Builtins> = LazyLock::new(|| Builtins::parse(BUILTINS_WASM));
+
+pub(super) const BUILTINS_WASM: &[u8] = include_bytes!(
+    "../../../builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm"
+);
 
 struct Builtins {
     types: Vec<(Vec<ValType>, Vec<ValType>)>,

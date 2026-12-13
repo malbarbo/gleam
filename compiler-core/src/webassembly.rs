@@ -152,9 +152,6 @@ use crate::{
 };
 use src_span::{LineNumbers, SrcSpan};
 
-const BUILTINS_WASM: &[u8] =
-    include_bytes!("../../builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm");
-
 const MAIN: &str = "main";
 const INSPECT: &str = "inspect";
 

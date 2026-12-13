@@ -480,12 +480,13 @@ pub fn main() {
 fn names_of_the_runtime_are_unique() {
     use std::collections::HashSet;
 
-    let rust: HashSet<String> = walrus::Module::from_buffer(crate::webassembly::BUILTINS_WASM)
-        .expect("builtins wasm to be a valid module")
-        .funcs
-        .iter()
-        .filter_map(|f| f.name.clone())
-        .collect();
+    let rust: HashSet<String> =
+        walrus::Module::from_buffer(crate::webassembly::link::BUILTINS_WASM)
+            .expect("builtins wasm to be a valid module")
+            .funcs
+            .iter()
+            .filter_map(|f| f.name.clone())
+            .collect();
     let mut types = HashSet::new();
     let mut functions = HashSet::new();
     for runtime_module in crate::webassembly::runtime::modules() {
