@@ -576,18 +576,15 @@ impl<'a> Generator<'a> {
                     let _ = block.unreachable();
                 });
             }
-            CustomType::Struct {
-                custom_type,
-                constructor,
-            } => {
+            CustomType::Struct { custom_type } => {
                 let (type_index, types) =
-                    self.mono_struct_type_index(type_, custom_type, constructor, arguments);
+                    self.mono_struct_type_index(type_, custom_type, arguments);
                 let fields = self.field_indices(&types);
                 let view = self.function_constructor_view(
                     type_,
                     type_index,
                     0,
-                    constructor,
+                    constructor_at(custom_type, 0),
                     fields,
                     types,
                 );
@@ -599,7 +596,7 @@ impl<'a> Generator<'a> {
                 let mut views = vec![];
                 for (index, constructor) in custom_type.constructors.iter().enumerate() {
                     let (_, type_index, types) =
-                        self.union_subtype_index(type_, custom_type, constructor, arguments);
+                        self.union_subtype_index(type_, custom_type, index, arguments);
                     if layout.null_tag == Some(index) {
                         let _ = instructions.local_get(value).ref_is_null().if_(
                             InstrSeqType::Simple(None),

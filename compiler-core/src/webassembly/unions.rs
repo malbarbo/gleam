@@ -214,47 +214,38 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The supertype and subtype of the constructor `constructor` of the
+    /// The supertype and subtype of the constructor at `index` of the
     /// union `type_`, and the types of its fields. Records that the program
-    /// constructs values of `constructor`, see `constructed`.
+    /// constructs values of the constructor, see `constructed`.
     pub(super) fn mono_union_subtype_index(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
+        index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, TypeId, Vec<Arc<Type>>) {
-        let result = self.union_subtype_index(type_, custom_type, constructor, args);
-        let variant_index = custom_type
-            .constructors
-            .iter()
-            .position(|c| c.name == constructor.name)
-            .expect("constructor in union");
-        self.constructed(type_, variant_index);
+        let result = self.union_subtype_index(type_, custom_type, index, args);
+        self.constructed(type_, index);
         result
     }
 
     /// Like `mono_union_subtype_index`, without recording that the program
-    /// constructs values of `constructor`, for the functions of a
+    /// constructs values of the constructor, for the functions of a
     /// constructor, which only read its values (see
     /// `get_function_constructor`).
     pub(super) fn union_subtype_index(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
+        index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, TypeId, Vec<Arc<Type>>) {
         let layout = self.union_layout(type_);
         let supertype_index = self.mono_union_supertype_index(type_, custom_type);
+        let constructor = constructor_at(custom_type, index);
         let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
-        let variant_index = custom_type
-            .constructors
-            .iter()
-            .position(|c| c.name == constructor.name)
-            .expect("constructor in union");
 
-        let field_indices = layout.fields(variant_index);
+        let field_indices = layout.fields(index);
         let val_types = self.val_types(types.iter().cloned());
         let mut fields: Vec<(u32, EcoString, ValType)> = constructor
             .arguments
@@ -331,13 +322,10 @@ impl<'a> Generator<'a> {
     ) {
         let layout = self.union_layout(type_);
         if let Some(variant) = type_.custom_type_inferred_variant() {
-            let constructor = custom_type
-                .constructors
-                .get(variant as usize)
-                .expect("constructor at index");
+            let variant = variant as usize;
             let (_, type_index, _) =
-                self.mono_union_subtype_index(type_, custom_type, constructor, args);
-            let field_index = layout.field(variant as usize, index);
+                self.mono_union_subtype_index(type_, custom_type, variant, args);
+            let field_index = layout.field(variant, index);
             let _ = instructions.variant_field_get(type_index, field_index);
         } else {
             let supertype_index = self.mono_union_supertype_index(type_, custom_type);

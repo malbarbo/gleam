@@ -671,19 +671,11 @@ impl Generator<'_> {
     /// Replaces the `Bits` of the runtime on the stack by its field `label`.
     fn bits_field(&mut self, instructions: &mut Instructions<'_, '_>, label: &str) {
         let bits_type = self.bits_type();
-        let (
-            CustomType::Struct {
-                custom_type,
-                constructor,
-            },
-            args,
-        ) = self.custom_type_expect(&bits_type)
-        else {
+        let (CustomType::Struct { custom_type }, args) = self.custom_type_expect(&bits_type) else {
             panic!("Bits to be a struct");
         };
-        let (type_index, types) =
-            self.mono_struct_type_index(&bits_type, &custom_type, &constructor, &args);
-        let index = constructor
+        let (type_index, types) = self.mono_struct_type_index(&bits_type, &custom_type, &args);
+        let index = constructor_at(&custom_type, 0)
             .arguments
             .iter()
             .position(|argument| matches!(&argument.label, Some((_, l)) if l == label))

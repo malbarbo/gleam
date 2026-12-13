@@ -32,9 +32,9 @@ impl<'a> Generator<'a> {
         return_: Arc<Type>,
         variant: Variant,
     ) -> FunctionId {
-        self.constructed(&return_, variant.tag.unwrap_or(0) as usize);
+        self.constructed(&return_, variant.index);
         let key = match &variant.custom_type {
-            CustomType::Union { .. } => TypeKey::variant(&return_, &variant.constructor.name),
+            CustomType::Union { .. } => TypeKey::variant(&return_, &variant.constructor().name),
             CustomType::External { .. }
             | CustomType::Enum { .. }
             | CustomType::Struct { .. }
@@ -72,6 +72,21 @@ impl<'a> Generator<'a> {
         )
     }
 
+    /// The constructor of the lists of type `list_type` that are not empty:
+    /// `fn(rest, first) -> List(a)`.
+    pub(super) fn cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {
+        let (custom_type, args) = self.list_custom_type(list_type);
+        let item_type = args.first().expect("list item type").clone();
+        self.variant_constructor(
+            vec![type_::list(item_type.clone()), item_type],
+            list_type.clone(),
+            Variant {
+                custom_type: CustomType::Union { custom_type },
+                index: CONS_INDEX,
+            },
+        )
+    }
+
     fn code_variant_constructor_for(&mut self, return_: Arc<Type>, variant: Variant) -> FunctionId {
         let (_, _, args) = return_
             .named_type_information()
@@ -83,37 +98,26 @@ impl<'a> Generator<'a> {
             | CustomType::Enum { .. } => {
                 panic!("external/enum types should not reach code generation")
             }
-            CustomType::Struct {
-                custom_type,
-                constructor,
-                ..
-            } => {
-                let (type_index, types) =
-                    self.mono_struct_type_index(&return_, custom_type, constructor, &args);
+            CustomType::Struct { custom_type } => {
+                let (type_index, types) = self.mono_struct_type_index(&return_, custom_type, &args);
                 (type_index, None, types)
             }
-            CustomType::Union { custom_type, .. } => {
-                let (_, type_index, types) = self.mono_union_subtype_index(
-                    &return_,
-                    custom_type,
-                    &variant.constructor,
-                    &args,
-                );
-                let tag = variant.tag.filter(|_| self.union_layout(&return_).tagged);
+            CustomType::Union { custom_type } => {
+                let (_, type_index, types) =
+                    self.mono_union_subtype_index(&return_, custom_type, variant.index, &args);
+                let tag = self
+                    .union_layout(&return_)
+                    .tagged
+                    .then_some(variant.index as i32);
                 (type_index, tag, types)
             }
         };
         let (null_supertype, field_mapping) =
-            if let CustomType::Union { custom_type, .. } = &variant.custom_type {
+            if let CustomType::Union { custom_type } = &variant.custom_type {
                 let layout = self.union_layout(&return_);
-                let variant_index = custom_type
-                    .constructors
-                    .iter()
-                    .position(|c| c.name == variant.constructor.name)
-                    .expect("constructor in union");
-                let null_supertype = (layout.null_tag == Some(variant_index))
+                let null_supertype = (layout.null_tag == Some(variant.index))
                     .then(|| self.mono_union_supertype_index(&return_, custom_type));
-                (null_supertype, layout.fields(variant_index).to_vec())
+                (null_supertype, layout.fields(variant.index).to_vec())
             } else {
                 (None, self.field_indices(&types))
             };

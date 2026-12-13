@@ -212,12 +212,9 @@ impl<'a> Generator<'a> {
             self.code_never(&[val_type], &[ValType::I32])
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
-                CustomType::Struct {
-                    custom_type,
-                    constructor,
-                } => {
+                CustomType::Struct { custom_type } => {
                     let (type_index, types) =
-                        self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
+                        self.mono_struct_type_index(type_, &custom_type, &args);
                     self.code_composite_hash(type_index, types)
                 }
                 CustomType::Union { .. } => self.code_union_hash(type_),
@@ -363,7 +360,7 @@ impl<'a> Generator<'a> {
     /// Dispatches on the tag to the `_hash_into` of the variant, with a tail
     /// call.
     fn code_union_hash_into(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let Some((CustomType::Union { custom_type, .. }, args)) = self.custom_type(type_) else {
+        let Some((CustomType::Union { custom_type }, args)) = self.custom_type(type_) else {
             panic!("union type expected")
         };
         let layout = self.union_layout(type_);
@@ -382,7 +379,7 @@ impl<'a> Generator<'a> {
                 variant_hashes.push(None);
             } else {
                 let (_, type_index, types) =
-                    self.union_subtype_index(type_, &custom_type, constructor, &args);
+                    self.union_subtype_index(type_, &custom_type, i, &args);
                 let mapping = layout.fields(i).to_vec();
                 let key = TypeKey::variant(type_, &constructor.name);
                 let builtin = BuiltinFunction::HashInto(self.val_type_ref(type_index), key);
@@ -397,10 +394,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         if let Some(null_tag) = null_tag {
             // The fields of the null variant, of unit types, have the value 0.
-            let constructor = custom_type
-                .constructors
-                .get(null_tag)
-                .expect("null variant for union type");
+            let constructor = constructor_at(&custom_type, null_tag);
             let hashes = Monomorphizer::variant_constructor(&custom_type, constructor, &args)
                 .iter()
                 .map(|type_| self.function_hash(type_))

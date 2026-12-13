@@ -412,9 +412,7 @@ impl<'a> Generator<'a> {
 
     fn code_array_from_list(&mut self, element: &Arc<Type>, array_index: TypeId) -> FunctionId {
         let list_type = type_::list(element.clone());
-        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
-        let (_, cons_index, _) =
-            self.mono_union_subtype_index(&list_type, &custom_type, &cons, &args);
+        let cons_index = self.list_cons_type(&list_type);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let list_vt = self.val_type(&list_type);
         let array_vt = self.val_type_ref(array_index);

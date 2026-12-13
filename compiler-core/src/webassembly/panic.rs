@@ -329,7 +329,7 @@ impl<'a> Generator<'a> {
         let type_ = self.runtime_named_type(FAILURE_MODULE, type_, vec![]);
         let variant = self.variant_expect(FAILURE_MODULE.into(), constructor.into());
         let params = variant
-            .constructor
+            .constructor()
             .arguments
             .iter()
             .map(|argument| argument.type_.clone())

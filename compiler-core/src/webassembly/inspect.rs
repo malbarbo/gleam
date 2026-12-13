@@ -476,8 +476,9 @@ impl<'a> Generator<'a> {
     /// printable ASCII codes is shown as `charlist.from_string("...")`.
     fn code_charlist_repr(&mut self) -> FunctionId {
         let list_type = type_::list(type_::int());
-        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
-        let (_, struct_index, _) = self.union_subtype_index(&list_type, &custom_type, &cons, &args);
+        let (custom_type, args) = self.list_custom_type(&list_type);
+        let (_, struct_index, _) =
+            self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
         let list_vt = self.val_type(&list_type);
@@ -591,8 +592,9 @@ impl<'a> Generator<'a> {
 
     fn code_list_repr(&mut self, item_type: &Arc<Type>) -> FunctionId {
         let list_type = type_::list(item_type.clone());
-        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
-        let (_, struct_index, _) = self.union_subtype_index(&list_type, &custom_type, &cons, &args);
+        let (custom_type, args) = self.list_custom_type(&list_type);
+        let (_, struct_index, _) =
+            self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let item_repr = self.function_repr(item_type);
         let list_vt = self.val_type(&list_type);
@@ -864,23 +866,19 @@ impl<'a> Generator<'a> {
                     .end();
                 function.finish(self)
             }
-            CustomType::Struct {
-                custom_type,
-                constructor,
-            } => {
+            CustomType::Struct { custom_type } => {
                 let custom_type = custom_type.clone();
-                let constructor = constructor.clone();
-                let (type_index, types) =
-                    self.mono_struct_type_index(type_, &custom_type, &constructor, args);
+                let constructor = constructor_at(&custom_type, 0);
+                let (type_index, types) = self.mono_struct_type_index(type_, &custom_type, args);
                 self.code_composite_repr(
                     &constructor.name,
-                    &labels(&constructor),
+                    &labels(constructor),
                     None,
                     type_index,
                     &types,
                 )
             }
-            CustomType::Union { custom_type, .. } => {
+            CustomType::Union { custom_type } => {
                 let custom_type = custom_type.clone();
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let layout = self.union_layout(type_);
@@ -890,10 +888,7 @@ impl<'a> Generator<'a> {
                 // The text of the null variant, whose fields have unit types,
                 // is a constant.
                 let null_name_and_index = null_tag.map(|null_tag| {
-                    let constructor = custom_type
-                        .constructors
-                        .get(null_tag)
-                        .expect("null variant for union type");
+                    let constructor = constructor_at(&custom_type, null_tag);
                     let mut text = constructor.name.clone();
                     let types = Monomorphizer::variant_constructor(&custom_type, constructor, args);
                     if !types.is_empty() {
@@ -919,12 +914,12 @@ impl<'a> Generator<'a> {
 
                 let mut variant_reprs: Vec<Option<(TypeId, FunctionId)>> =
                     Vec::with_capacity(custom_type.constructors.len());
-                for (i, constructor) in custom_type.constructors.iter().enumerate() {
+                for i in 0..custom_type.constructors.len() {
                     if null_tag == Some(i) {
                         variant_reprs.push(None);
                     } else {
                         let (type_index, repr_index) =
-                            self.function_variant_repr(type_, &custom_type, constructor, args);
+                            self.function_variant_repr(type_, &custom_type, i, args);
                         variant_reprs.push(Some((type_index, repr_index)));
                     }
                 }
@@ -993,25 +988,20 @@ impl<'a> Generator<'a> {
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
+        index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, FunctionId) {
-        let (_, type_index, types) =
-            self.union_subtype_index(type_, custom_type, constructor, args);
+        let (_, type_index, types) = self.union_subtype_index(type_, custom_type, index, args);
+        let constructor = constructor_at(custom_type, index);
         let constructor_name = constructor.name.clone();
         let builtin = BuiltinFunction::CustomTypeRepr(
             self.val_type_ref(type_index),
             TypeKey::variant(type_, &constructor_name),
         );
         let layout = self.union_layout(type_);
-        let variant_index = custom_type
-            .constructors
-            .iter()
-            .position(|c| c.name == constructor.name)
-            .expect("constructor in union");
-        let mapping = layout.fields(variant_index).to_vec();
+        let mapping = layout.fields(index).to_vec();
         let labels = labels(constructor);
-        let repr_index = self.get_function_constructor(builtin, type_, variant_index, move |s| {
+        let repr_index = self.get_function_constructor(builtin, type_, index, move |s| {
             s.code_composite_repr(
                 &constructor_name,
                 &labels,

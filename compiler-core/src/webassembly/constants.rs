@@ -161,10 +161,7 @@ impl<'a> Generator<'a> {
                 id
             }
             Constant::List { type_, .. } => {
-                let (custom_type, _) = self.custom_type_expect(type_);
-                let CustomType::Union { custom_type, .. } = custom_type else {
-                    panic!("list type should be a union")
-                };
+                let (custom_type, _) = self.list_custom_type(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let val_type = self.val_type_ref_nullable(supertype_index);
                 let id = self.add_const(
@@ -201,12 +198,9 @@ impl<'a> Generator<'a> {
                             false,
                         )
                     }
-                    CustomType::Struct {
-                        custom_type,
-                        constructor,
-                    } => {
+                    CustomType::Struct { custom_type } => {
                         let (type_index, types) =
-                            self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
+                            self.mono_struct_type_index(type_, &custom_type, &args);
                         let field_indices = self.field_indices(&types);
                         let val_type = self.val_type_ref_nullable(type_index);
                         let id = self.add_const(
@@ -230,16 +224,13 @@ impl<'a> Generator<'a> {
                         });
                         id
                     }
-                    CustomType::Union { custom_type, .. } => {
+                    CustomType::Union { custom_type } => {
                         let index = type_
                             .custom_type_inferred_variant()
-                            .expect("inferred variant index");
-                        let constructor = custom_type
-                            .constructors
-                            .get(index as usize)
-                            .expect("constructor at index");
+                            .expect("inferred variant index")
+                            as usize;
                         let layout = self.union_layout(type_);
-                        if layout.null_tag == Some(index as usize) {
+                        if layout.null_tag == Some(index) {
                             let supertype_index =
                                 self.mono_union_supertype_index(type_, &custom_type);
                             return self.add_const(
@@ -251,7 +242,7 @@ impl<'a> Generator<'a> {
                             );
                         }
                         let (_, type_index, _) =
-                            self.mono_union_subtype_index(type_, &custom_type, constructor, &args);
+                            self.mono_union_subtype_index(type_, &custom_type, index, &args);
                         let val_type = self.val_type_ref_nullable(type_index);
                         let id = self.add_const(
                             const_name,
@@ -265,7 +256,7 @@ impl<'a> Generator<'a> {
                         let elements = arguments
                             .iter()
                             .flatten()
-                            .zip(layout.fields(index as usize))
+                            .zip(layout.fields(index))
                             .filter_map(|(e, field)| Some((e, (*field)?)))
                             .sorted_by_key(|(_, field)| *field)
                             .map(|(e, _)| e.value.clone())
@@ -273,7 +264,7 @@ impl<'a> Generator<'a> {
                         self.consts.push(WasmConst::Struct {
                             global_index: id,
                             type_index,
-                            tag: layout.tagged.then_some(index.into()),
+                            tag: layout.tagged.then_some(index as i32),
                             elements,
                         });
                         id
@@ -389,14 +380,9 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, cons, item_type, _) = self.list_type_cons(type_);
+                let (custom_type, _) = self.list_custom_type(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                let cons_variant = self.variant_expect(PRELUDE_MODULE_NAME.into(), cons.name);
-                let cons_fn = self.variant_constructor(
-                    vec![type_::list(item_type.clone()), item_type],
-                    type_.clone(),
-                    cons_variant,
-                );
+                let cons_fn = self.cons_constructor(type_);
                 let _ = match tail {
                     Some(tail) => instructions.constant(self, scope, tail),
                     None => instructions.ref_null(HeapType::Concrete(supertype_index)),

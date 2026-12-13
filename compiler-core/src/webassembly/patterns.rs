@@ -181,9 +181,7 @@ impl<'a> Generator<'a> {
                 type_,
                 ..
             } => {
-                let (custom_type, cons, _, args) = self.list_type_cons(type_);
-                let (_, cons_index, _) =
-                    self.mono_union_subtype_index(type_, &custom_type, &cons, &args);
+                let cons_index = self.list_cons_type(type_);
                 let (rest_field, first_field) = self.list_cons_fields(type_);
                 let right = self.pattern_local(pattern);
                 let _ = instructions.local_set(right);
@@ -260,15 +258,10 @@ impl<'a> Generator<'a> {
                             .i32_ne()
                             .br_if(fail_target);
                     }
-                    CustomType::Struct {
-                        custom_type,
-                        constructor,
-                    } => {
-                        let custom_type = custom_type;
-                        let constructor = constructor;
+                    CustomType::Struct { custom_type } => {
                         let (type_index, types) =
-                            self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
-                        assert_eq!(constructor.arguments.len(), arguments.len());
+                            self.mono_struct_type_index(type_, &custom_type, &args);
+                        assert_eq!(types.len(), arguments.len());
                         let field_indices = self.field_indices(&types);
                         let value = self.pattern_local(pattern);
                         let _ = instructions.local_set(value).patterns(
@@ -283,14 +276,12 @@ impl<'a> Generator<'a> {
                             fail_target,
                         );
                     }
-                    CustomType::Union { custom_type, .. } => {
-                        let custom_type = custom_type;
-                        let (tag, constructor) = custom_type
+                    CustomType::Union { custom_type } => {
+                        let tag = custom_type
                             .constructors
                             .iter()
-                            .enumerate()
-                            .find(|(_, c)| &c.name == name)
-                            .expect("constructor at index");
+                            .position(|c| &c.name == name)
+                            .expect("constructor in union");
                         let layout = self.union_layout(type_);
                         let right = self.pattern_local(pattern);
                         let type_index = if layout.null_tag == Some(tag) {
@@ -303,12 +294,8 @@ impl<'a> Generator<'a> {
                                 .br_if(fail_target);
                             self.mono_union_supertype_index(type_, &custom_type)
                         } else {
-                            let (supertype_index, type_index, _) = self.mono_union_subtype_index(
-                                type_,
-                                &custom_type,
-                                constructor,
-                                &args,
-                            );
+                            let (supertype_index, type_index, _) =
+                                self.mono_union_subtype_index(type_, &custom_type, tag, &args);
                             let _ = instructions.local_tee(right);
                             if layout.null_tag.is_some() {
                                 let _ = instructions.ref_is_null().br_if(fail_target);

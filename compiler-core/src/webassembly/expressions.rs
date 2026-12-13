@@ -127,21 +127,15 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, cons, item_type, args) = self.list_type_cons(type_);
+                let (custom_type, _) = self.list_custom_type(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                let _ = self.mono_union_subtype_index(type_, &custom_type, &cons, &args);
+                let _ = self.list_cons_type(type_);
                 if let Some(rest) = tail {
                     let _ = instructions.expression(self, scope.clone(), rest);
                 } else {
                     let _ = instructions.ref_null(HeapType::Concrete(supertype_index));
                 }
-                let cons_variant =
-                    self.variant_expect(PRELUDE_MODULE_NAME.into(), cons.name.clone());
-                let cons_fn = self.variant_constructor(
-                    vec![type_::list(item_type.clone()), item_type],
-                    type_.clone(),
-                    cons_variant,
-                );
+                let cons_fn = self.cons_constructor(type_);
                 for element in elements.iter().rev() {
                     // Stack: [rest]
                     // Cons(rest, first) — constructor takes (rest, first) and adds tag
@@ -174,35 +168,25 @@ impl<'a> Generator<'a> {
                 // Same as RecordAccess but by position
                 let (custom_type, args) = self.custom_type_expect(&record.type_());
                 match custom_type {
-                    CustomType::Struct {
-                        custom_type,
-                        constructor,
-                    } => {
-                        let (type_index, types) = self.mono_struct_type_index(
-                            &record.type_(),
-                            &custom_type,
-                            &constructor,
-                            &args,
-                        );
+                    CustomType::Struct { custom_type } => {
+                        let (type_index, types) =
+                            self.mono_struct_type_index(&record.type_(), &custom_type, &args);
                         let field = self.field_index(&types, *index);
                         let _ = instructions
                             .expression(self, scope, record)
                             .field_get(type_index, field);
                     }
-                    CustomType::Union { custom_type, .. } => {
+                    CustomType::Union { custom_type } => {
                         let layout = self.union_layout(&record.type_());
                         if let Some(variant) = record.type_().custom_type_inferred_variant() {
-                            let constructor = custom_type
-                                .constructors
-                                .get(variant as usize)
-                                .expect("constructor at index");
+                            let variant = variant as usize;
                             let (_, type_index, _) = self.mono_union_subtype_index(
                                 &record.type_(),
                                 &custom_type,
-                                constructor,
+                                variant,
                                 &args,
                             );
-                            let field_index = layout.field(variant as usize, *index);
+                            let field_index = layout.field(variant, *index);
                             let _ = instructions
                                 .expression(self, scope, record)
                                 .variant_field_get(type_index, field_index);
@@ -375,22 +359,15 @@ impl<'a> Generator<'a> {
             TypedExpr::RecordAccess { index, record, .. } => {
                 let (custom_type, args) = self.custom_type_expect(&record.type_());
                 match custom_type {
-                    CustomType::Struct {
-                        custom_type,
-                        constructor,
-                    } => {
-                        let (type_index, types) = self.mono_struct_type_index(
-                            &record.type_(),
-                            &custom_type,
-                            &constructor,
-                            &args,
-                        );
+                    CustomType::Struct { custom_type } => {
+                        let (type_index, types) =
+                            self.mono_struct_type_index(&record.type_(), &custom_type, &args);
                         let field = self.field_index(&types, *index);
                         let _ = instructions
                             .expression(self, scope, record)
                             .field_get(type_index, field);
                     }
-                    CustomType::Union { custom_type, .. } => {
+                    CustomType::Union { custom_type } => {
                         let _ = instructions.expression(self, scope, record);
                         self.union_field_get(
                             instructions,

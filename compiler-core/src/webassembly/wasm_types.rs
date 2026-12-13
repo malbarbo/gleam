@@ -267,19 +267,18 @@ impl<'a> Generator<'a> {
                     let element = args.first().expect("array element type");
                     self.array_type_index(element)
                 }
-                CustomType::Struct {
-                    custom_type,
-                    constructor,
-                } => {
-                    let (type_index, _) =
-                        self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
+                CustomType::Struct { custom_type } => {
+                    let (type_index, _) = self.mono_struct_type_index(type_, &custom_type, &args);
                     type_index
                 }
-                CustomType::Union { custom_type, .. } => {
-                    if let Some(constructor) = custom_type_inferred_constructor(&custom_type, type_)
-                    {
-                        let (_, type_index, _) =
-                            self.mono_union_subtype_index(type_, &custom_type, constructor, &args);
+                CustomType::Union { custom_type } => {
+                    if let Some(index) = type_.custom_type_inferred_variant() {
+                        let (_, type_index, _) = self.mono_union_subtype_index(
+                            type_,
+                            &custom_type,
+                            index as usize,
+                            &args,
+                        );
                         type_index
                     } else {
                         self.mono_union_supertype_index(type_, &custom_type)
@@ -373,9 +372,9 @@ impl<'a> Generator<'a> {
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
         args: &[Arc<Type>],
     ) -> (TypeId, Vec<Arc<Type>>) {
+        let constructor = constructor_at(custom_type, 0);
         let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
         let key = qualified_type_name(type_);
         if let Some(id) = self.custom_type_begin(&key) {
@@ -597,16 +596,11 @@ impl<'a> Generator<'a> {
                 let type_index = self.array_type_index(element);
                 self.val_type_ref(type_index)
             }
-            CustomType::Struct {
-                custom_type,
-                constructor,
-                ..
-            } => {
-                let (struct_index, _) =
-                    self.mono_struct_type_index(type_, custom_type, constructor, &args);
+            CustomType::Struct { custom_type } => {
+                let (struct_index, _) = self.mono_struct_type_index(type_, custom_type, &args);
                 self.composite_val_type(struct_index)
             }
-            CustomType::Union { custom_type, .. } => {
+            CustomType::Union { custom_type } => {
                 let struct_index = self.mono_union_supertype_index(type_, custom_type);
                 if self.union_layout(type_).null_tag.is_some() {
                     self.val_type_ref_nullable(struct_index)

@@ -539,12 +539,12 @@ impl<'a> Generator<'a> {
         let Some((CustomType::Union { custom_type }, args)) = self.custom_type(dynamic) else {
             panic!("Dynamic to be a union");
         };
-        let (index, constructor) = custom_type
+        let index = custom_type
             .constructors
             .iter()
-            .find_position(|constructor| constructor.name == "DOther")
+            .position(|constructor| constructor.name == "DOther")
             .expect("the variant DOther");
-        let (_, other, _) = self.union_subtype_index(dynamic, &custom_type, constructor, &args);
+        let (_, other, _) = self.union_subtype_index(dynamic, &custom_type, index, &args);
         let field = self
             .union_layout(dynamic)
             .fields(index)

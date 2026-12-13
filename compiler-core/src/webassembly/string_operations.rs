@@ -805,8 +805,7 @@ impl<'a> Generator<'a> {
     pub(super) fn string_list_cons(&mut self) -> StringListCons {
         let list_type = type_::list(type_::string());
         let list_vt = self.val_type(&list_type);
-        let (custom_type, cons, _, args) = self.list_type_cons(&list_type);
-        let (_, index, _) = self.mono_union_subtype_index(&list_type, &custom_type, &cons, &args);
+        let index = self.list_cons_type(&list_type);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         StringListCons {
             list_vt,

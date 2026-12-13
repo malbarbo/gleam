@@ -98,22 +98,16 @@ impl<'a> Generator<'a> {
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
-        constructor: &TypedRecordConstructor,
+        index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, FunctionId) {
-        let (_, type_index, types) =
-            self.union_subtype_index(type_, custom_type, constructor, args);
+        let (_, type_index, types) = self.union_subtype_index(type_, custom_type, index, args);
         let layout = self.union_layout(type_);
-        let variant_index = custom_type
-            .constructors
-            .iter()
-            .position(|c| c.name == constructor.name)
-            .expect("constructor in union");
-        let mapping = layout.fields(variant_index).to_vec();
-        let key = TypeKey::variant(type_, &constructor.name);
+        let mapping = layout.fields(index).to_vec();
+        let key = TypeKey::variant(type_, &constructor_at(custom_type, index).name);
         let builtin = BuiltinFunction::Equal(self.val_type_ref(type_index), key);
         let union_type = type_.clone();
-        let eq_index = self.get_function_constructor(builtin, type_, variant_index, move |s| {
+        let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
             s.code_composite_or_union_eq(type_index, Some(&mapping), types, Some(&union_type))
         });
         (type_index, eq_index)
@@ -130,15 +124,12 @@ impl<'a> Generator<'a> {
             self.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
-                CustomType::Struct {
-                    custom_type,
-                    constructor,
-                } => {
+                CustomType::Struct { custom_type } => {
                     let (type_index, types) =
-                        self.mono_struct_type_index(type_, &custom_type, &constructor, &args);
+                        self.mono_struct_type_index(type_, &custom_type, &args);
                     self.code_composite_or_union_eq(type_index, None, types, Some(type_))
                 }
-                CustomType::Union { custom_type, .. } => {
+                CustomType::Union { custom_type } => {
                     let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                     self.code_union_eq(type_, supertype_index, &custom_type, &args)
                 }
@@ -252,12 +243,11 @@ impl<'a> Generator<'a> {
         // Pre-compute variant eq pairs for non-null constructors
         let mut variant_eqs: Vec<Option<(TypeId, FunctionId)>> =
             Vec::with_capacity(custom_type.constructors.len());
-        for (i, constructor) in custom_type.constructors.iter().enumerate() {
+        for i in 0..custom_type.constructors.len() {
             if null_tag == Some(i) {
                 variant_eqs.push(None);
             } else {
-                let (type_index, eq_index) =
-                    self.function_variant_eq(type_, custom_type, constructor, args);
+                let (type_index, eq_index) = self.function_variant_eq(type_, custom_type, i, args);
                 variant_eqs.push(Some((type_index, eq_index)));
             }
         }

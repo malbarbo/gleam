@@ -12,6 +12,9 @@ const ERROR_GENERIC_ID: u64 = u64::MAX - 1;
 
 const LIST_ITEM_GENERIC_ID: u64 = u64::MAX - 2;
 
+/// The index of the constructor of the lists that are not empty.
+pub(super) const CONS_INDEX: usize = 1;
+
 #[derive(Debug, Clone)]
 pub(super) enum CustomType {
     External {
@@ -22,12 +25,12 @@ pub(super) enum CustomType {
     Enum {
         values: Vec<EcoString>,
     },
+    /// A type with one constructor, which has fields.
     Struct {
-        custom_type: TypedCustomType,
-        constructor: TypedRecordConstructor,
+        custom_type: Rc<TypedCustomType>,
     },
     Union {
-        custom_type: TypedCustomType,
+        custom_type: Rc<TypedCustomType>,
     },
     /// An external type represented by the public type `name` of the runtime
     /// module `module`, with the same arguments, see `runtime`.
@@ -39,11 +42,25 @@ pub(super) enum CustomType {
     Array,
 }
 
+/// The constructor at `index` of `custom_type`.
 #[derive(Clone, Debug)]
 pub(super) struct Variant {
     pub(super) custom_type: CustomType,
-    pub(super) constructor: TypedRecordConstructor,
-    pub(super) tag: Option<i32>,
+    pub(super) index: usize,
+}
+
+impl Variant {
+    pub(super) fn constructor(&self) -> &TypedRecordConstructor {
+        match &self.custom_type {
+            CustomType::Struct { custom_type } | CustomType::Union { custom_type } => {
+                constructor_at(custom_type, self.index)
+            }
+            CustomType::External { .. }
+            | CustomType::Enum { .. }
+            | CustomType::Runtime { .. }
+            | CustomType::Array => panic!("a constructor with fields"),
+        }
+    }
 }
 
 /// The custom types, their constructors and which ones are opaque, by module
@@ -268,7 +285,6 @@ impl<'a> Generator<'a> {
                     .opaque
                     .insert((module_name.into(), custom_type.name.clone()));
             }
-            let mut is_union = false;
             let type_ = if custom_type
                 .constructors
                 .iter()
@@ -294,25 +310,22 @@ impl<'a> Generator<'a> {
                         .map(|c| c.name.clone())
                         .collect(),
                 }
-            } else if let Some((constructor, [])) = custom_type.constructors.split_first() {
+            } else if custom_type.constructors.len() == 1 {
                 CustomType::Struct {
-                    custom_type: custom_type.clone(),
-                    constructor: constructor.clone(),
+                    custom_type: Rc::new(custom_type.clone()),
                 }
             } else {
-                is_union = true;
                 CustomType::Union {
-                    custom_type: custom_type.clone(),
+                    custom_type: Rc::new(custom_type.clone()),
                 }
             };
 
-            for (tag, constructor) in custom_type.constructors.iter().enumerate() {
+            for (index, constructor) in custom_type.constructors.iter().enumerate() {
                 let _ = self.types.variants.insert(
                     (module_name.into(), constructor.name.clone()),
                     Variant {
                         custom_type: type_.clone(),
-                        constructor: constructor.clone(),
-                        tag: if is_union { Some(tag as i32) } else { None },
+                        index,
                     },
                 );
             }
@@ -483,10 +496,8 @@ impl<'a> Generator<'a> {
     pub(super) fn custom_type_definition(&self, type_: &Arc<Type>) -> Option<(EcoString, SrcSpan)> {
         if let Some((module, _, _)) = type_.named_type_information()
             && module != PRELUDE_MODULE_NAME
-            && let Some((
-                CustomType::Struct { custom_type, .. } | CustomType::Union { custom_type, .. },
-                _,
-            )) = self.custom_type(type_)
+            && let Some((CustomType::Struct { custom_type } | CustomType::Union { custom_type }, _)) =
+                self.custom_type(type_)
         {
             return Some((module, custom_type.location));
         }
@@ -500,26 +511,22 @@ impl<'a> Generator<'a> {
             .unwrap_or_else(|| panic!("custom type to be registered for {type_:?}"))
     }
 
-    pub(super) fn list_type_cons(
+    /// The struct of the `Cons` of `list_type`. Records that the program
+    /// constructs values of it, see `constructed`.
+    pub(super) fn list_cons_type(&mut self, list_type: &Arc<Type>) -> TypeId {
+        let (custom_type, args) = self.list_custom_type(list_type);
+        self.mono_union_subtype_index(list_type, &custom_type, CONS_INDEX, &args)
+            .1
+    }
+
+    pub(super) fn list_custom_type(
         &self,
         list_type: &Arc<Type>,
-    ) -> (
-        TypedCustomType,
-        TypedRecordConstructor,
-        Arc<Type>,
-        Vec<Arc<Type>>,
-    ) {
-        let (custom_type, args) = self.custom_type_expect(list_type);
-        let CustomType::Union { custom_type, .. } = custom_type else {
-            panic!("list type to be a union")
-        };
-        let cons = custom_type
-            .constructors
-            .get(1)
-            .expect("Cons constructor for list type")
-            .clone();
-        let item_type = args.first().expect("list item type").clone();
-        (custom_type, cons, item_type, args)
+    ) -> (Rc<TypedCustomType>, Vec<Arc<Type>>) {
+        match self.custom_type_expect(list_type) {
+            (CustomType::Union { custom_type }, args) => (custom_type, args),
+            _ => panic!("list type to be a union"),
+        }
     }
 
     /// The indices of the fields `rest` and `first` in the struct of the
@@ -527,7 +534,7 @@ impl<'a> Generator<'a> {
     /// unit type.
     pub(super) fn list_cons_fields(&self, list_type: &Arc<Type>) -> (u32, Option<u32>) {
         let layout = self.union_layout(list_type);
-        let [Some(rest), first] = layout.fields(1) else {
+        let [Some(rest), first] = layout.fields(CONS_INDEX) else {
             panic!("Cons to have two fields")
         };
         (*rest, *first)
@@ -556,13 +563,15 @@ impl<'a> Generator<'a> {
     }
 }
 
-pub(super) fn custom_type_inferred_constructor<'a>(
-    custom_type: &'a TypedCustomType,
-    type_: &Arc<Type>,
-) -> Option<&'a TypedRecordConstructor> {
-    type_
-        .custom_type_inferred_variant()
-        .and_then(|index| custom_type.constructors.get(index as usize))
+/// The constructor at `index` of `custom_type`.
+pub(super) fn constructor_at(
+    custom_type: &TypedCustomType,
+    index: usize,
+) -> &TypedRecordConstructor {
+    custom_type
+        .constructors
+        .get(index)
+        .expect("constructor at index")
 }
 
 /// The label of each field of `constructor`, `None` for a field without one.

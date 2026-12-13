@@ -47,8 +47,7 @@ impl<'a> Generator<'a> {
         };
         let constructors = match &custom_type {
             CustomType::Enum { values } => values.clone(),
-            CustomType::Struct { constructor, .. } => vec![constructor.name.clone()],
-            CustomType::Union { custom_type } => custom_type
+            CustomType::Struct { custom_type } | CustomType::Union { custom_type } => custom_type
                 .constructors
                 .iter()
                 .map(|constructor| constructor.name.clone())
@@ -192,14 +191,9 @@ impl<'a> Generator<'a> {
                 let constructor = values.get(index).expect("an enum value").clone();
                 (None, ValType::I32, vec![], vec![], constructor)
             }
-            CustomType::Struct {
-                custom_type,
-                constructor,
-            } => {
-                let (type_index, types) =
-                    self.mono_struct_type_index(type_, custom_type, constructor, &args);
+            CustomType::Struct { custom_type } => {
+                let (type_index, types) = self.mono_struct_type_index(type_, custom_type, &args);
                 let fields = self.field_indices(&types);
-                let types = Monomorphizer::variant_constructor(custom_type, constructor, &args);
                 (
                     None,
                     self.val_type_ref(type_index),
@@ -208,11 +202,11 @@ impl<'a> Generator<'a> {
                         .map(|field| (type_index, field))
                         .collect(),
                     types,
-                    constructor.name.clone(),
+                    constructor_at(custom_type, 0).name.clone(),
                 )
             }
             CustomType::Union { custom_type } => {
-                let constructor = custom_type.constructors.get(index).expect("a variant");
+                let constructor = constructor_at(custom_type, index);
                 let layout = self.union_layout(type_);
                 let types = Monomorphizer::variant_constructor(custom_type, constructor, &args);
                 if layout.null_tag == Some(index) {
@@ -228,7 +222,7 @@ impl<'a> Generator<'a> {
                     )
                 } else {
                     let (_, type_index, _) =
-                        self.union_subtype_index(type_, custom_type, constructor, &args);
+                        self.union_subtype_index(type_, custom_type, index, &args);
                     let fields = layout
                         .fields(index)
                         .iter()

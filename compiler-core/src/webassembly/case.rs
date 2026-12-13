@@ -374,18 +374,15 @@ impl<'a> Generator<'a> {
                     | CustomType::Enum { .. } => {
                         panic!("external/enum types should not reach code generation")
                     }
-                    CustomType::Struct {
-                        custom_type,
-                        constructor,
-                    } => {
+                    CustomType::Struct { custom_type } => {
                         let (type_index, types) =
-                            self.mono_struct_type_index(&type_, &custom_type, &constructor, &args);
+                            self.mono_struct_type_index(&type_, &custom_type, &args);
                         let field = self.field_index(&types, index.into());
                         let _ = instructions
                             .clause_guard(self, scope, container)
                             .field_get(type_index, field);
                     }
-                    CustomType::Union { custom_type, .. } => {
+                    CustomType::Union { custom_type } => {
                         let _ = instructions.clause_guard(self, scope, container);
                         self.union_field_get(
                             instructions,
