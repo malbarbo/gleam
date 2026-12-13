@@ -247,10 +247,7 @@ impl<'a> Generator<'a> {
             "_int_bitwise_shift_right"
         };
         let mut function = Function::new(self, name, &[x, n], &[int_vt]);
-        let _ = function
-            .extend_instructions(self)
-            .int_shift(left, x, n)
-            .end();
+        let _ = function.extend_instructions(self).int_shift(left, x, n);
         function.finish(self)
     }
 
@@ -260,7 +257,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_float_round", &[x], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         self.float_rounded(&mut instructions, x);
-        let _ = instructions.float_to_int_sat().end();
+        let _ = instructions.float_to_int_sat();
         function.finish(self)
     }
 

@@ -135,8 +135,7 @@ impl<'a> Generator<'a> {
             .i32_const(3)
             .i32_shl()
             .i32_to_int()
-            .call(from_bytes)
-            .end();
+            .call(from_bytes);
         function.finish(self)
     }
 
@@ -168,7 +167,7 @@ impl<'a> Generator<'a> {
                 .i32_add()
                 .bytes_get();
         });
-        let _ = instructions.i32_const(0).end();
+        let _ = instructions.i32_const(0);
         function.finish(self)
     }
 
@@ -217,8 +216,7 @@ impl<'a> Generator<'a> {
             .local_get(bytes)
             .i32_const(0)
             .local_get(size)
-            .string_from_utf8()
-            .end();
+            .string_from_utf8();
         function.finish(self)
     }
 
@@ -261,16 +259,17 @@ impl<'a> Generator<'a> {
         };
         // When the first byte is `first`, sets `low` and `range`.
         let restrict = |instructions: &mut Instructions<'_, '_>, first: i32, l: i32, h: i32| {
-            let _ = instructions.local_get(byte).i32_const(first).i32_eq().if_(
-                InstrSeqType::Simple(None),
-                |then| {
+            let _ = instructions
+                .local_get(byte)
+                .i32_const(first)
+                .i32_eq()
+                .if_(|then| {
                     let _ = then
                         .i32_const(l)
                         .local_set(low)
                         .i32_const(h - l)
                         .local_set(range);
-                },
-            );
+                });
         };
         #[rustfmt::skip]
         let _ = instructions
@@ -279,7 +278,7 @@ impl<'a> Generator<'a> {
             .i32_const(0).local_set(need)
             // The word of the first byte, from it.
             .local_get(i).local_get(end).i32_lt_u()
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then
                     .local_get(words)
                     .local_get(i).i32_const(3).i32_shr_u()
@@ -293,11 +292,11 @@ impl<'a> Generator<'a> {
                 let loop_id = loop_s.id();
                 let _ = loop_s
                     .local_get(i).local_get(end).i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then.local_get(need).i32_eqz().return_();
                     })
                     .local_get(i).i32_const(7).i32_and().i32_eqz()
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then
                             .local_get(words)
                             .local_get(i).i32_const(3).i32_shr_u()
@@ -312,7 +311,7 @@ impl<'a> Generator<'a> {
                             .i64_and()
                             .i64_eqz()
                             .i32_and()
-                            .if_(InstrSeqType::Simple(None), |then| {
+                            .if_(|then| {
                                 let _ = then
                                     .local_get(i).i32_const(8).i32_add().local_set(i)
                                     .br(loop_id);
@@ -332,7 +331,7 @@ impl<'a> Generator<'a> {
                                 .i32_const(0xF4 - 0xC2)
                                 .i32_le_u()
                                 .i32_eqz()
-                                .if_(InstrSeqType::Simple(None), |then| {
+                                .if_(|then| {
                                     let _ = then.i32_const(0).return_();
                                 })
                                 .i32_const(1)
@@ -353,7 +352,7 @@ impl<'a> Generator<'a> {
                                 .local_get(range)
                                 .i32_le_u()
                                 .i32_eqz()
-                                .if_(InstrSeqType::Simple(None), |then| {
+                                .if_(|then| {
                                     let _ = then.i32_const(0).return_();
                                 })
                                 .local_get(need).i32_const(1).i32_sub().local_set(need);
@@ -362,8 +361,7 @@ impl<'a> Generator<'a> {
                     )
                     .br(loop_id);
             })
-            .unreachable()
-            .end();
+            .unreachable();
         function.finish(self)
     }
 
@@ -381,8 +379,7 @@ impl<'a> Generator<'a> {
             .local_get(i_int)
             .int_to_i32()
             .words_get_byte(i)
-            .i32_to_int()
-            .end();
+            .i32_to_int();
         function.finish(self)
     }
 
@@ -415,8 +412,7 @@ impl<'a> Generator<'a> {
             .local_get(shift).i64_shl()
             .i64_or()
             .array_set(words_index)
-            .i32_const(0)
-            .end();
+            .i32_const(0);
         function.finish(self)
     }
 
@@ -506,7 +502,7 @@ impl<'a> Generator<'a> {
         #[rustfmt::skip]
         let _ = instructions
             .local_get(count_int).int_to_i64().i64_const(0).i64_le_s()
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then.i32_const(0).return_();
             })
             .local_get(at_int).int_to_i64().local_tee(at)
@@ -524,7 +520,7 @@ impl<'a> Generator<'a> {
             .i64_const(63).local_get(last_bit).i64_const(63).i64_and().i64_sub()
             .i64_shl().local_set(last_mask)
             .local_get(first).local_get(last).i32_eq()
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then
                     .local_get(mask).local_get(last_mask).i64_and().local_set(mask);
             });
@@ -533,7 +529,7 @@ impl<'a> Generator<'a> {
             .local_get(first)
             .local_get(last)
             .i32_eq()
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then.i32_const(0).return_();
             })
             .local_get(last)
@@ -550,7 +546,7 @@ impl<'a> Generator<'a> {
                 |then| {
                     let _ = then
                         .local_get(k).local_get(last).i32_lt_u()
-                        .if_(InstrSeqType::Simple(None), |then| {
+                        .if_(|then| {
                             let _ = then
                                 .local_get(src).local_get(j).array_get(words_index)
                                 .local_set(current);
@@ -584,8 +580,7 @@ impl<'a> Generator<'a> {
                         .array_copy(words_index, words_index);
                 },
             )
-            .i32_const(0)
-            .end();
+            .i32_const(0);
         function.finish(self)
     }
 
@@ -634,7 +629,7 @@ impl<'a> Generator<'a> {
                         .local_get(j).i32_const(7).i32_and().i32_eqz()
                         .local_get(len).local_get(k).i32_sub().i32_const(8).i32_ge_u()
                         .i32_and()
-                        .if_(InstrSeqType::Simple(None), |then| {
+                        .if_(|then| {
                             let _ = then
                                 .local_get(words)
                                 .local_get(j).i32_const(3).i32_shr_u();
@@ -662,7 +657,7 @@ impl<'a> Generator<'a> {
                         .i32_inc(k)
                         .i32_inc(j)
                         .local_get(j).i32_const(7).i32_and().i32_eqz()
-                        .if_(InstrSeqType::Simple(None), |then| {
+                        .if_(|then| {
                             let _ = then
                                 .local_get(j).i32_const(3).i32_shr_u()
                                 .i32_const(1).i32_sub().local_set(index);
@@ -676,7 +671,7 @@ impl<'a> Generator<'a> {
             .local_get(j).i32_const(7).i32_and().i32_const(0).i32_ne()
             .local_get(len).i32_const(0).i32_ne()
             .i32_and()
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then
                     .local_get(word)
                     .i64_const(64)
@@ -738,7 +733,7 @@ impl<'a> Generator<'a> {
                         .local_get(i).i32_const(7).i32_and().i32_eqz()
                         .local_get(len).local_get(k).i32_sub().i32_const(8).i32_ge_u()
                         .i32_and()
-                        .if_(InstrSeqType::Simple(None), |then| {
+                        .if_(|then| {
                             let _ = then
                                 .local_get(words)
                                 .local_get(i).i32_const(3).i32_shr_u()
@@ -764,7 +759,7 @@ impl<'a> Generator<'a> {
                         .local_get(k).i32_eqz()
                         .local_get(i).i32_const(7).i32_and().i32_eqz()
                         .i32_or()
-                        .if_(InstrSeqType::Simple(None), load)
+                        .if_(load)
                         .local_get(word).i64_const(56).i64_shr_u().i32_wrap_i64()
                         .local_set(byte)
                         .local_get(word).i64_const(8).i64_shl().local_set(word);

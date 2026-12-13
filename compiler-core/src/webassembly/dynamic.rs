@@ -178,7 +178,7 @@ impl<'a> Generator<'a> {
                     .array_len()
                     .local_tee(size)
                     .i32_eqz()
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then
                             .array_new_fixed(dynamics_index, 0)
                             .call(from_array)
@@ -237,7 +237,6 @@ impl<'a> Generator<'a> {
                     .call(other)
             }
         };
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -462,7 +461,7 @@ impl<'a> Generator<'a> {
         boxed.unbox_value(&mut instructions);
         let _ = instructions.local_get(b);
         boxed.unbox_value(&mut instructions);
-        let _ = instructions.eq(eq).end();
+        let _ = instructions.eq(eq);
         function.finish(self)
     }
 
@@ -477,7 +476,7 @@ impl<'a> Generator<'a> {
         let _ = instructions.local_get(value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
         self.hash_instructions(&mut instructions, hash);
-        let _ = instructions.i32_to_int().end();
+        let _ = instructions.i32_to_int();
         function.finish(self)
     }
 
@@ -491,7 +490,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
-        let _ = instructions.call(inspect).end();
+        let _ = instructions.call(inspect);
         function.finish(self)
     }
 
@@ -546,7 +545,6 @@ impl<'a> Generator<'a> {
                 .global_as_non_null(name)
                 .call(function);
         }
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -564,19 +562,19 @@ impl<'a> Generator<'a> {
         let reflection_vt = self.val_type(&reflection);
         match custom_type {
             CustomType::Enum { values } => {
-                let _ = instructions.block_(InstrSeqType::Simple(Some(reflection_vt)), |block| {
-                    let block_id = block.id();
-                    for (index, constructor) in values.iter().enumerate() {
-                        let _ = block.local_get(value).i32_const(index as i32).i32_eq().if_(
-                            InstrSeqType::Simple(None),
-                            |then_| {
-                                self.view_constant(then_, type_, constructor, &[]);
-                                let _ = then_.br(block_id);
-                            },
-                        );
-                    }
-                    let _ = block.unreachable();
-                });
+                let _ =
+                    instructions.block_(InstrSeqType::Simple(Some(reflection_vt)), |block| {
+                        let block_id = block.id();
+                        for (index, constructor) in values.iter().enumerate() {
+                            let _ = block.local_get(value).i32_const(index as i32).i32_eq().if_(
+                                |then_| {
+                                    self.view_constant(then_, type_, constructor, &[]);
+                                    let _ = then_.br(block_id);
+                                },
+                            );
+                        }
+                        let _ = block.unreachable();
+                    });
             }
             CustomType::Struct { custom_type } => {
                 let (type_index, types) =
@@ -600,13 +598,10 @@ impl<'a> Generator<'a> {
                     let (_, type_index, types) =
                         self.union_subtype_index(type_, custom_type, index, arguments);
                     if layout.null() == Some(index) {
-                        let _ = instructions.local_get(value).ref_is_null().if_(
-                            InstrSeqType::Simple(None),
-                            |then_| {
-                                self.view_constant(then_, type_, &constructor.name, &types);
-                                let _ = then_.return_();
-                            },
-                        );
+                        let _ = instructions.local_get(value).ref_is_null().if_(|then_| {
+                            self.view_constant(then_, type_, &constructor.name, &types);
+                            let _ = then_.return_();
+                        });
                     } else {
                         let fields = layout.fields(index).to_vec();
                         let view = self.function_constructor_view(
@@ -642,7 +637,7 @@ impl<'a> Generator<'a> {
                         .local_get(tag)
                         .i32_const(index as i32)
                         .i32_eq()
-                        .if_(InstrSeqType::Simple(None), |then_| {
+                        .if_(|then_| {
                             let _ = then_
                                 .local_get(value)
                                 .ref_cast_non_null(HeapType::Concrete(type_index))
@@ -730,7 +725,6 @@ impl<'a> Generator<'a> {
                 .call(cast);
         }
         self.view_record_end(&mut instructions, type_, types.len());
-        let _ = instructions.end();
         function.finish(self)
     }
 

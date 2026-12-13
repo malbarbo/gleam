@@ -96,10 +96,10 @@ impl Generator<'_> {
             .float_const(&format!("-{limit}.0"))
             .float_lt()
             .i32_or()
-            .if_(InstrSeqType::Simple(None), |then_| {
+            .if_(|then_| {
                 self.int_overflow_failure_at(then_, function, module);
             });
-        let _ = instructions.local_get(result).float_to_int_sat().end();
+        let _ = instructions.local_get(result).float_to_int_sat();
         code.finish(self)
     }
 
@@ -119,7 +119,7 @@ impl Generator<'_> {
         let mut instructions = function.extend_instructions(self);
         let min = -(BigInt::from(1) << (instructions.int_bits() - 1));
         let fail = |generator: &mut Generator<'_>, instructions: &mut Instructions<'_, '_>| {
-            let _ = instructions.if_(InstrSeqType::Simple(None), |then_| {
+            let _ = instructions.if_(|then_| {
                 generator.int_overflow_failure(then_, &location);
             });
         };
@@ -184,12 +184,9 @@ impl Generator<'_> {
                     fail(self, &mut instructions);
                     // Otherwise the product overflows when dividing it by
                     // `a` does not give `b` back.
-                    let _ = instructions.local_get(a).int_eqz().if_(
-                        InstrSeqType::Simple(None),
-                        |then_| {
-                            let _ = then_.local_get(result).return_();
-                        },
-                    );
+                    let _ = instructions.local_get(a).int_eqz().if_(|then_| {
+                        let _ = then_.local_get(result).return_();
+                    });
                     let _ = instructions
                         .local_get(result)
                         .local_get(a)
@@ -213,7 +210,7 @@ impl Generator<'_> {
                 let _ = instructions.local_set(result);
             }
         }
-        let _ = instructions.local_get(result).end();
+        let _ = instructions.local_get(result);
         let function = function.finish(self);
         let _ = self.checked_int.insert(operation, function);
         function

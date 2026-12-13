@@ -390,7 +390,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .string_len()
             .i32_to_int()
             .int_ge_u()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s.int_const(&(-1).into()).return_();
             })
     }

@@ -63,7 +63,6 @@ impl<'a> Generator<'a> {
                 call_main(&mut instructions);
             }
         }
-        let _ = instructions.end();
         let start = function.finish(self);
         let _ = self.wasm_module.exports.add("_start", start);
     }
@@ -83,7 +82,7 @@ impl<'a> Generator<'a> {
             .call(self.rust_function(CONFIG));
         self.code_string_literals(&mut instructions);
         self.code_bit_arrays(&mut instructions);
-        let _ = instructions.call(constants).end();
+        let _ = instructions.call(constants);
         function.finish(self)
     }
 

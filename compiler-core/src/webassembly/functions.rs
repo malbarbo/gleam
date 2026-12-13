@@ -283,7 +283,6 @@ impl<'a> Generator<'a> {
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
         self.record_return(index, &return_, body);
-        let _ = instructions.end();
 
         self.context.local_names = local_names;
         let real_id = code.finish(self);

@@ -172,7 +172,6 @@ impl<'a> Generator<'a> {
                 instructions.struct_new(type_index)
             }
         };
-        let _ = instructions.end();
         function.finish(self)
     }
 

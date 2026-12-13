@@ -256,8 +256,7 @@ impl<'a> Generator<'a> {
                     .extend_instructions(self)
                     .local_get(array)
                     .array_len()
-                    .i32_to_int()
-                    .end();
+                    .i32_to_int();
                 function.finish(self)
             }
             ArrayFunction::Get => {
@@ -272,8 +271,7 @@ impl<'a> Generator<'a> {
                     .local_get(array)
                     .local_get(index)
                     .int_to_i32()
-                    .array_get(array_index)
-                    .end();
+                    .array_get(array_index);
                 function.finish(self)
             }
             ArrayFunction::Set => {
@@ -306,8 +304,7 @@ impl<'a> Generator<'a> {
                     .int_to_i32()
                     .local_get(value)
                     .array_set(array_index)
-                    .local_get(result)
-                    .end();
+                    .local_get(result);
                 function.finish(self)
             }
             ArrayFunction::Insert => {
@@ -352,8 +349,7 @@ impl<'a> Generator<'a> {
                     .local_get(at)
                     .i32_sub()
                     .array_copy(array_index, array_index)
-                    .local_get(result)
-                    .end();
+                    .local_get(result);
                 function.finish(self)
             }
             ArrayFunction::Remove => {
@@ -402,8 +398,7 @@ impl<'a> Generator<'a> {
                     .local_get(at)
                     .i32_sub()
                     .array_copy(array_index, array_index)
-                    .local_get(result)
-                    .end();
+                    .local_get(result);
                 function.finish(self)
             }
             ArrayFunction::FromList => self.code_array_from_list(element, array_index),
@@ -441,7 +436,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .local_get(list)
             .ref_is_null()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s.array_new_fixed(array_index, 0).return_();
             })
             // len = the length of the list
@@ -483,8 +478,7 @@ impl<'a> Generator<'a> {
                     let _ = loop_s.br(loop_id);
                 });
             })
-            .local_get(result)
-            .end();
+            .local_get(result);
         function.finish(self)
     }
 
@@ -506,27 +500,21 @@ impl<'a> Generator<'a> {
             .local_get(a)
             .local_get(b)
             .ref_eq()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body.bool_const(true).return_();
-            })
+            .return_if(true)
             .local_get(a)
             .array_len()
             .local_tee(len)
             .local_get(b)
             .array_len()
             .i32_ne()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body.bool_const(false).return_();
-            })
+            .return_if(false)
             .loop_(InstrSeqType::Simple(None), |loop_s| {
                 let loop_id = loop_s.id();
                 let _ = loop_s
                     .local_get(i)
                     .local_get(len)
                     .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(true).return_();
-                    })
+                    .return_if(true)
                     .local_get(a)
                     .local_get(i)
                     .array_get(array_index)
@@ -535,14 +523,11 @@ impl<'a> Generator<'a> {
                     .array_get(array_index)
                     .eq(eq)
                     .bool_not()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(false).return_();
-                    })
+                    .return_if(false)
                     .i32_inc(i)
                     .br(loop_id);
             })
-            .unreachable()
-            .end();
+            .unreachable();
         function.finish(self)
     }
 
@@ -589,8 +574,7 @@ impl<'a> Generator<'a> {
                 });
             })
             .local_get(h)
-            .call(mix)
-            .end();
+            .call(mix);
         function.finish(self)
     }
 
@@ -625,7 +609,7 @@ impl<'a> Generator<'a> {
                         .i32_ge_u()
                         .br_if(block_id)
                         .local_get(i)
-                        .if_(InstrSeqType::Simple(None), |then_s| {
+                        .if_(|then_s| {
                             let _ = then_s.write_byte(dest, b',').write_byte(dest, b' ');
                         })
                         .local_get(array)
@@ -643,8 +627,7 @@ impl<'a> Generator<'a> {
             .write_byte(dest, b')')
             .local_get(dest)
             .local_get(ptr)
-            .i32_sub()
-            .end();
+            .i32_sub();
         function.finish(self)
     }
 }
@@ -663,8 +646,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         if may_be_size {
             let _ = self.i32_const(1).i32_add();
         }
-        self.i32_to_int()
-            .int_ge_u()
-            .if_(InstrSeqType::Simple(None), then)
+        self.i32_to_int().int_ge_u().if_(then)
     }
 }

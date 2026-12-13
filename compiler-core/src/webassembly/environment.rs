@@ -127,7 +127,6 @@ impl<'a> Generator<'a> {
             }
             Some(result) => instructions.local_get(result),
         };
-        let _ = instructions.end();
         function.finish(self)
     }
 }

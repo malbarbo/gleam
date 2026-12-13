@@ -280,12 +280,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self.store(StoreKind::I64 { atomic: false }, arg)
     }
 
-    pub(super) fn if_(
-        &mut self,
-        ty: impl Into<InstrSeqType>,
-        then: impl FnOnce(&mut Instructions<'_, '_>),
-    ) -> &mut Self {
-        self.if_else(ty, then, |_| {})
+    /// Runs `then`, which leaves nothing on the stack, when the condition on
+    /// it is true.
+    pub(super) fn if_(&mut self, then: impl FnOnce(&mut Instructions<'_, '_>)) -> &mut Self {
+        self.if_else(InstrSeqType::Simple(None), then, |_| {})
     }
 
     pub(super) fn if_else(
@@ -387,8 +385,11 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self.i32_eqz()
     }
 
-    pub(super) fn end(&mut self) -> &mut Self {
-        self
+    /// Returns `value` from the function when the `Bool` on the stack is true.
+    pub(super) fn return_if(&mut self, value: bool) -> &mut Self {
+        self.if_(|then| {
+            let _ = then.bool_const(value).return_();
+        })
     }
 }
 

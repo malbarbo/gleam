@@ -533,7 +533,6 @@ impl<'a> Generator<'a> {
             let _ = instructions.call(text);
             self.exit_with_text(&mut instructions);
         }
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -546,7 +545,6 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(failure);
         self.exit_with_failure(&mut instructions);
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -696,7 +694,7 @@ impl<'a> Generator<'a> {
             })
             .local_set(failure);
         restore(&mut instructions);
-        let _ = instructions.local_get(failure).call(error).end();
+        let _ = instructions.local_get(failure).call(error);
         function.finish(self)
     }
 
@@ -782,7 +780,7 @@ impl<'a> Generator<'a> {
             .struct_new(cell)
             .local_tee(cell_local)
             .call(wasm_try)
-            .if_(InstrSeqType::Simple(None), |overflowed| {
+            .if_(|overflowed| {
                 let _ = overflowed
                     .local_get(mark)
                     .call(arena_release)
@@ -797,7 +795,7 @@ impl<'a> Generator<'a> {
         if non_null {
             let _ = instructions.ref_as_non_null();
         }
-        let _ = instructions.call(ok).end();
+        let _ = instructions.call(ok);
         function.finish(self)
     }
 
@@ -826,8 +824,7 @@ impl<'a> Generator<'a> {
             .local_get(run)
             .struct_get(run_closure.type_index, 0)
             .call_ref(run_closure.code_type_index)
-            .struct_set(cell, 1)
-            .end();
+            .struct_set(cell, 1);
         function.finish(self)
     }
 }

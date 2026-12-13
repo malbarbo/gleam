@@ -181,11 +181,7 @@ impl<'a> Generator<'a> {
             .local_get(a)
             .local_get(b)
             .ref_eq()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body
-                    .bool_const(true)
-                    .return_();
-            });
+            .return_if(true);
         let last = parent
             .and_then(|parent| fields.iter().rposition(|(type_, _)| type_.same_as(parent)))
             .or(fields.len().checked_sub(1));
@@ -203,20 +199,16 @@ impl<'a> Generator<'a> {
                 .local_get(b)
                 .struct_get(type_index, field_index);
             if Some(index) == last {
-                let _ = instructions.eq_tail(eq).end();
+                let _ = instructions.eq_tail(eq);
                 return function.finish(self);
             }
             #[rustfmt::skip]
             let _ = instructions
                 .eq(eq)
                 .bool_not()
-                .if_(InstrSeqType::Simple(None), |body| {
-                    let _ = body
-                        .bool_const(false)
-                        .return_();
-                });
+                .return_if(false);
         }
-        let _ = instructions.bool_const(true).end();
+        let _ = instructions.bool_const(true);
         function.finish(self)
     }
 
@@ -256,12 +248,11 @@ impl<'a> Generator<'a> {
 
         let mut function = Function::new(self, "_equal_union", &[a, b], &[BOOL_VALTYPE]);
         let mut instructions = function.extend_instructions(self);
-        let _ = instructions.local_get(a).local_get(b).ref_eq().if_(
-            InstrSeqType::Simple(None),
-            |body| {
-                let _ = body.bool_const(true).return_();
-            },
-        );
+        let _ = instructions
+            .local_get(a)
+            .local_get(b)
+            .ref_eq()
+            .return_if(true);
 
         if null_tag.is_some() {
             // If either is null but not both (ref_eq already handled both-null)
@@ -271,9 +262,7 @@ impl<'a> Generator<'a> {
                 .local_get(b)
                 .ref_is_null()
                 .i32_or()
-                .if_(InstrSeqType::Simple(None), |body| {
-                    let _ = body.bool_const(false).return_();
-                });
+                .return_if(false);
         }
 
         if !tagged {
@@ -288,8 +277,7 @@ impl<'a> Generator<'a> {
                 .ref_cast_non_null(HeapType::Concrete(type_index))
                 .local_get(b)
                 .ref_cast_non_null(HeapType::Concrete(type_index))
-                .return_call(eq_index)
-                .end();
+                .return_call(eq_index);
             return function.finish(self);
         }
 
@@ -302,9 +290,7 @@ impl<'a> Generator<'a> {
             .ref_as_non_null()
             .struct_get(supertype_index, 0)
             .i32_ne()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body.bool_const(false).return_();
-            });
+            .return_if(false);
 
         // Dispatch on tag: for each non-null variant, check tag == i and call its eq.
         for (i, info) in variant_eqs.iter().enumerate() {
@@ -315,7 +301,7 @@ impl<'a> Generator<'a> {
                     .local_get(tag)
                     .i32_const(i as i32)
                     .i32_eq()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         let _ = body
                             .local_get(a)
                             .ref_cast_non_null(HeapType::Concrete(type_index))
@@ -325,7 +311,7 @@ impl<'a> Generator<'a> {
                     });
             }
         }
-        let _ = instructions.bool_const(false).end();
+        let _ = instructions.bool_const(false);
         function.finish(self)
     }
 }

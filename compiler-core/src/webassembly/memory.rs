@@ -30,7 +30,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .local_tee(local)
             .i32_const(0)
             .i32_gt_s()
-            .if_(InstrSeqType::Simple(None), |body| {
+            .if_(|body| {
                 let _ = body
                     .local_get(local)
                     .i32_const(65535)
@@ -53,7 +53,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .i32_const(16)
             .i32_shl()
             .i32_ge_u()
-            .if_(InstrSeqType::Simple(None), |body| {
+            .if_(|body| {
                 let _ = body.i32_const(1).memory_grow().drop();
             })
             .local_get(dest)
@@ -101,7 +101,7 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(len)
                     .i32_lt_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         let _ = body
                             .local_get(dest)
                             // value
@@ -117,8 +117,7 @@ impl<'a> Generator<'a> {
                             .br(loop_id);
                     });
             })
-            .local_get(len)
-            .end();
+            .local_get(len);
         function.finish(self)
     }
 
@@ -146,7 +145,7 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(len)
                     .i32_lt_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         let _ = body
                             .local_get(s)
                             .local_get(i)
@@ -159,8 +158,7 @@ impl<'a> Generator<'a> {
                     });
             })
             .local_get(s)
-            .string_from_bytes()
-            .end();
+            .string_from_bytes();
         function.finish(self)
     }
 
@@ -209,7 +207,7 @@ impl<'a> Generator<'a> {
             },
         );
         // Nil
-        let _ = instructions.i32_const(0).end();
+        let _ = instructions.i32_const(0);
         function.finish(self)
     }
 
@@ -248,7 +246,7 @@ impl<'a> Generator<'a> {
                     align: 0,
                 });
         });
-        let _ = instructions.local_get(words).end();
+        let _ = instructions.local_get(words);
         function.finish(self)
     }
 }

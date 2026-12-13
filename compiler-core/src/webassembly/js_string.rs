@@ -707,7 +707,6 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, name, &[a, b], &[result]);
         let mut instructions = function.extend_instructions(self);
         body(&mut instructions, a, b);
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -744,8 +743,7 @@ impl<'a> Generator<'a> {
                     .call(js.concat)
                     .local_set(joined);
             })
-            .local_get(joined)
-            .end();
+            .local_get(joined);
         function.finish(self)
     }
 }

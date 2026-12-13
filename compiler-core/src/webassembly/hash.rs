@@ -51,7 +51,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.hash_instructions(&mut instructions, hash);
-        let _ = instructions.i32_to_int().end();
+        let _ = instructions.i32_to_int();
         function.finish(self)
     }
 
@@ -104,7 +104,7 @@ impl<'a> Generator<'a> {
             // params
             let value = s.wasm_local(ValType::I64);
             let mut function = Function::new(s, "_fold_i64", &[value], &[ValType::I32]);
-            let _ = function.extend_instructions(s).fold_i64(value).end();
+            let _ = function.extend_instructions(s).fold_i64(value);
             function.finish(s)
         })
     }
@@ -182,8 +182,7 @@ impl<'a> Generator<'a> {
             .local_get(h)
             .i32_const(16)
             .i32_shr_u()
-            .i32_xor()
-            .end();
+            .i32_xor();
         function.finish(self)
     }
 
@@ -272,8 +271,7 @@ impl<'a> Generator<'a> {
                 });
             })
             .local_get(h)
-            .call(mix)
-            .end();
+            .call(mix);
         function.finish(self)
     }
 
@@ -311,7 +309,7 @@ impl<'a> Generator<'a> {
                 .i32_mul()
                 .local_set(h);
         }
-        let _ = instructions.local_get(h).call(mix).end();
+        let _ = instructions.local_get(h).call(mix);
         function.finish(self)
     }
 
@@ -328,8 +326,7 @@ impl<'a> Generator<'a> {
             .local_get(value)
             .i32_const(SEED)
             .call(hash_into)
-            .call(mix)
-            .end();
+            .call(mix);
         function.finish(self)
     }
 
@@ -383,26 +380,23 @@ impl<'a> Generator<'a> {
                 .iter()
                 .map(|type_| self.function_hash(type_))
                 .collect_vec();
-            let _ = instructions.local_get(value).ref_is_null().if_(
-                InstrSeqType::Simple(None),
-                |body| {
-                    // h = (h ^ (SEED ^ tag)) * MULTIPLIER
-                    let _ = body
-                        .local_get(h)
-                        .i32_const(SEED ^ null_tag as i32)
-                        .i32_xor()
-                        .i32_const(MULTIPLIER)
-                        .i32_mul()
-                        .local_set(h);
-                    for hash in hashes {
-                        // h = (h ^ hash(0)) * MULTIPLIER
-                        let _ = body.local_get(h).i32_const(0);
-                        self.hash_instructions(body, hash);
-                        let _ = body.i32_xor().i32_const(MULTIPLIER).i32_mul().local_set(h);
-                    }
-                    let _ = body.local_get(h).return_();
-                },
-            );
+            let _ = instructions.local_get(value).ref_is_null().if_(|body| {
+                // h = (h ^ (SEED ^ tag)) * MULTIPLIER
+                let _ = body
+                    .local_get(h)
+                    .i32_const(SEED ^ null_tag as i32)
+                    .i32_xor()
+                    .i32_const(MULTIPLIER)
+                    .i32_mul()
+                    .local_set(h);
+                for hash in hashes {
+                    // h = (h ^ hash(0)) * MULTIPLIER
+                    let _ = body.local_get(h).i32_const(0);
+                    self.hash_instructions(body, hash);
+                    let _ = body.i32_xor().i32_const(MULTIPLIER).i32_mul().local_set(h);
+                }
+                let _ = body.local_get(h).return_();
+            });
         }
         if !layout.is_tagged() {
             // The value is of the only variant that is not null.
@@ -415,8 +409,7 @@ impl<'a> Generator<'a> {
                 .local_get(value)
                 .ref_cast_non_null(HeapType::Concrete(type_index))
                 .local_get(h)
-                .return_call(hash_index)
-                .end();
+                .return_call(hash_index);
             return function.finish(self);
         }
         let _ = instructions
@@ -430,7 +423,7 @@ impl<'a> Generator<'a> {
                     .local_get(tag)
                     .i32_const(i as i32)
                     .i32_eq()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         let _ = body
                             .local_get(value)
                             .ref_cast_non_null(HeapType::Concrete(type_index))
@@ -439,7 +432,7 @@ impl<'a> Generator<'a> {
                     });
             }
         }
-        let _ = instructions.unreachable().end();
+        let _ = instructions.unreachable();
         function.finish(self)
     }
 
@@ -501,10 +494,9 @@ impl<'a> Generator<'a> {
                 .local_get(value)
                 .field_get(type_index, field_index(last))
                 .local_get(h)
-                .return_call(hash_into)
-                .end();
+                .return_call(hash_into);
         } else {
-            let _ = instructions.local_get(h).end();
+            let _ = instructions.local_get(h);
         }
         function.finish(self)
     }

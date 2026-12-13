@@ -69,7 +69,7 @@ impl Generator<'_> {
             .global_get(depth)
             .global_get(limit)
             .i32_gt_s()
-            .if_(InstrSeqType::Simple(None), |then_| {
+            .if_(|then_| {
                 self.panic(then_, scope, Failure::StackOverflow, start, None);
             });
     }

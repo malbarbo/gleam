@@ -194,8 +194,7 @@ impl<'a> Generator<'a> {
             .local_set(result)
             .local_get(mark)
             .call(arena_release)
-            .local_get(result)
-            .end();
+            .local_get(result);
         function.finish(self)
     }
 
@@ -265,8 +264,7 @@ impl<'a> Generator<'a> {
                 });
             })
             .local_get(ptr)
-            .local_get(len)
-            .end();
+            .local_get(len);
         function.finish(self)
     }
 
@@ -318,8 +316,7 @@ impl<'a> Generator<'a> {
                 });
             })
             .local_get(r)
-            .string_from_bytes()
-            .end();
+            .string_from_bytes();
         function.finish(self)
     }
 
@@ -369,8 +366,7 @@ impl<'a> Generator<'a> {
                     lift_error(else_s, payload);
                     let _ = else_s.call(error_fn);
                 },
-            )
-            .end();
+            );
         function.finish(self)
     }
 

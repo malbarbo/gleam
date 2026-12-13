@@ -501,7 +501,7 @@ impl Generator<'_> {
             .int_const(&width.into())
             .call(fits)
             .bool_not()
-            .if_(InstrSeqType::Simple(None), |then_| {
+            .if_(|then_| {
                 self.int_overflow_failure_at_start(then_, segment.location.start);
             });
     }

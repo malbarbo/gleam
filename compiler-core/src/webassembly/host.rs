@@ -162,7 +162,6 @@ impl<'a> Generator<'a> {
         if let Some(from_js) = from_js {
             let _ = instructions.call(from_js);
         }
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -305,14 +304,14 @@ impl<'a> Generator<'a> {
                 let _ = instructions
                     .local_get(value)
                     .ref_test(false, HeapType::Concrete(other))
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then
                             .local_get(value)
                             .ref_cast_non_null(HeapType::Concrete(other))
                             .struct_get(other, field)
                             .local_tee(other_value)
                             .ref_test(false, HeapType::Concrete(box_))
-                            .if_(InstrSeqType::Simple(None), |then| {
+                            .if_(|then| {
                                 let _ = then
                                     .local_get(other_value)
                                     .ref_cast_non_null(HeapType::Concrete(box_))
@@ -336,7 +335,7 @@ impl<'a> Generator<'a> {
                     .any_convert_extern()
                     .local_tee(other_value)
                     .ref_test(false, HeapType::Concrete(dynamic_box))
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then
                             .local_get(other_value)
                             .ref_cast_non_null(HeapType::Concrete(dynamic_box))
@@ -350,7 +349,6 @@ impl<'a> Generator<'a> {
                 instructions.call(function)
             }
         };
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -512,21 +510,21 @@ impl<'a> Generator<'a> {
             .any_convert_extern()
             .local_tee(other)
             .ref_test(false, HeapType::Concrete(self_box))
-            .if_(InstrSeqType::Simple(None), |then| {
+            .if_(|then| {
                 let _ = then
                     .local_get(other)
                     .ref_cast_non_null(HeapType::Concrete(self_box))
                     .struct_get(self_box, 0)
                     .local_tee(other)
                     .ref_test(false, HeapType::Concrete(d_other))
-                    .if_(InstrSeqType::Simple(None), |then| {
+                    .if_(|then| {
                         let _ = then
                             .local_get(other)
                             .ref_cast_non_null(HeapType::Concrete(d_other))
                             .struct_get(d_other, field)
                             .local_tee(other)
                             .ref_test(nullable, heap_type)
-                            .if_(InstrSeqType::Simple(None), |then| {
+                            .if_(|then| {
                                 let _ = then.local_get(other);
                                 boxed.unbox_value(then);
                                 let _ = then.return_();
@@ -636,8 +634,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .local_get(value)
             .struct_new(dynamic_box)
-            .extern_convert_any()
-            .end();
+            .extern_convert_any();
         function.finish(self)
     }
 
@@ -737,7 +734,7 @@ impl<'a> Generator<'a> {
         for closure in closures {
             let _ = instructions.global_get(closure);
         }
-        let _ = instructions.call(fields).end();
+        let _ = instructions.call(fields);
         function.finish(self)
     }
 
@@ -835,8 +832,7 @@ impl<'a> Generator<'a> {
                     .local_get(value)
                     .extern_convert_any()
                     .ref_func(trampoline)
-                    .call(function)
-                    .end();
+                    .call(function);
                 function_.finish(self)
             }
             Direction::FromJs => {
@@ -880,8 +876,7 @@ impl<'a> Generator<'a> {
                                 .any_convert_extern()
                                 .ref_cast_non_null(HeapType::Concrete(closure.type_index));
                         },
-                    )
-                    .end();
+                    );
                 function.finish(self)
             }
         }
@@ -934,7 +929,6 @@ impl<'a> Generator<'a> {
             if let Some(to_js) = to_js {
                 let _ = instructions.call(to_js);
             }
-            let _ = instructions.end();
             function.finish(s)
         })
     }
@@ -982,7 +976,6 @@ impl<'a> Generator<'a> {
             if let Some(from_js) = from_js {
                 let _ = instructions.call(from_js);
             }
-            let _ = instructions.end();
             function.finish(s)
         })
     }

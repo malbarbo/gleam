@@ -16,19 +16,15 @@ impl Generator<'_> {
         let dynamic_vt = self.val_type(&dynamic);
         let mut function = Function::new(self, "_global_get", &[], &[dynamic_vt]);
         let mut instructions = function.extend_instructions(self);
-        let _ = instructions
-            .global_get(global)
-            .ref_is_null()
-            .if_else(
-                dynamic_vt,
-                |then_| {
-                    let _ = then_.call(dynamic_nil);
-                },
-                |else_| {
-                    let _ = else_.global_as_non_null(global);
-                },
-            )
-            .end();
+        let _ = instructions.global_get(global).ref_is_null().if_else(
+            dynamic_vt,
+            |then_| {
+                let _ = then_.call(dynamic_nil);
+            },
+            |else_| {
+                let _ = else_.global_as_non_null(global);
+            },
+        );
         function.finish(self)
     }
 
@@ -44,8 +40,7 @@ impl Generator<'_> {
         let _ = instructions
             .local_get(value)
             .global_set(global)
-            .i32_const(0)
-            .end();
+            .i32_const(0);
         function.finish(self)
     }
 

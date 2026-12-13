@@ -59,7 +59,7 @@ impl Instructions<'_, '_> {
         body: &dyn Fn(&mut Instructions<'_, '_>),
     ) -> &mut Self {
         self.local_get(seen)
-            .if_(InstrSeqType::Simple(None), |then_s| body(then_s))
+            .if_(|then_s| body(then_s))
             .i32_const(1)
             .local_set(seen)
     }
@@ -109,7 +109,7 @@ impl<'a> Generator<'a> {
             .local_tee(len_a)
             // if len_a == 0: return b
             .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s.local_get(b).return_();
             })
             // len_b = b.len
@@ -118,7 +118,7 @@ impl<'a> Generator<'a> {
             .local_tee(len_b)
             // if len_b == 0: return a
             .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s.local_get(a).return_();
             })
             .local_get(len_a)
@@ -139,7 +139,7 @@ impl<'a> Generator<'a> {
             .local_tee(written)
             .ref_is_null()
             .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s
                     // written.value == end
                     .local_get(written)
@@ -155,7 +155,7 @@ impl<'a> Generator<'a> {
                     .i32_sub()
                     .i32_le_u()
                     .i32_and()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
+                    .if_(|then_s| {
                         let _ = then_s
                             // bytes[end..] = b
                             .local_get(bytes)
@@ -212,8 +212,7 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .i64_extend_i32_u()
             .struct_new(utf8.cell)
-            .struct_new(utf8.type_index)
-            .end();
+            .struct_new(utf8.type_index);
         function.finish(self)
     }
 
@@ -237,11 +236,7 @@ impl<'a> Generator<'a> {
             .local_get(b)
             .ref_eq()
             // if ref a == ref b
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body
-                    .bool_const(true)
-                    .return_();
-            })
+            .return_if(true)
             // len = a.len; push len
             .local_get(a)
             .string_len()
@@ -251,11 +246,7 @@ impl<'a> Generator<'a> {
             .string_len()
             .i32_ne()
             // if a.len != b.len
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body
-                    .bool_const(false)
-                    .return_();
-            })
+            .return_if(false)
             // i = 0
             .i32_const(0)
             .local_set(i)
@@ -267,11 +258,7 @@ impl<'a> Generator<'a> {
                     .local_get(len)
                     .i32_ge_u()
                     // if i >= len
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body
-                            .bool_const(true)
-                            .return_();
-                    })
+                    .return_if(true)
                     // a[i]
                     .local_get(a)
                     .local_get(i)
@@ -282,17 +269,12 @@ impl<'a> Generator<'a> {
                     .string_get()
                     .i32_ne()
                     // if a[i] != b[i]
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body
-                            .bool_const(false)
-                            .return_();
-                    })
+                    .return_if(false)
                     .i32_inc(i)
                     // loop
                     .br(loop_id);
             })
-            .bool_const(true)
-            .end();
+            .bool_const(true);
         function.finish(self)
     }
 
@@ -316,11 +298,7 @@ impl<'a> Generator<'a> {
             .string_len()
             .local_get(prefix_len)
             .i32_lt_u()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body
-                    .bool_const(false)
-                    .return_();
-            })
+            .return_if(false)
             .i32_const(0)
             .local_set(i)
             // loop
@@ -330,11 +308,7 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(prefix_len)
                     .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body
-                            .bool_const(true)
-                            .return_();
-                    })
+                    .return_if(true)
                     // a[i]
                     .local_get(a)
                     .local_get(i)
@@ -345,17 +319,12 @@ impl<'a> Generator<'a> {
                     .string_get()
                     .i32_ne()
                     // if a[i] != b[i]
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body
-                            .bool_const(false)
-                            .return_();
-                    })
+                    .return_if(false)
                     .i32_inc(i)
                     // loop
                     .br(loop_id);
             })
-            .bool_const(true)
-            .end();
+            .bool_const(true);
         function.finish(self)
     }
 
@@ -383,8 +352,7 @@ impl<'a> Generator<'a> {
             .int_to_i32()
             .local_get(len)
             .int_to_i32()
-            .string_slice()
-            .end();
+            .string_slice();
         function.finish(self)
     }
 
@@ -403,8 +371,7 @@ impl<'a> Generator<'a> {
             .local_get(index)
             .int_to_i32()
             .string_get()
-            .i32_to_int()
-            .end();
+            .i32_to_int();
         function.finish(self)
     }
 
@@ -443,7 +410,7 @@ impl<'a> Generator<'a> {
                 .i32_lt_u()
                 .select(None),
         };
-        let _ = instructions.i32_to_int().end();
+        let _ = instructions.i32_to_int();
         function.finish(self)
     }
 
@@ -476,43 +443,40 @@ impl<'a> Generator<'a> {
             .local_set(i)
             .loop_(InstrSeqType::Simple(None), |loop_s| {
                 let loop_id = loop_s.id();
-                let _ = loop_s
-                    .local_get(i)
-                    .if_(InstrSeqType::Simple(None), |then_s| {
+                let _ = loop_s.local_get(i).if_(|then_s| {
+                    let _ = then_s
+                        .local_get(s)
+                        .local_get(i)
+                        .string_get()
+                        .i32_const(mask)
+                        .i32_and()
+                        .i32_const(value)
+                        .i32_eq();
+                    // A low surrogate without a high one before it is a
+                    // code point.
+                    if let StringType::Js(js) = string {
                         let _ = then_s
                             .local_get(s)
                             .local_get(i)
-                            .string_get()
-                            .i32_const(mask)
-                            .i32_and()
-                            .i32_const(value)
-                            .i32_eq();
-                        // A low surrogate without a high one before it is a
-                        // code point.
-                        if let StringType::Js(js) = string {
-                            let _ = then_s
-                                .local_get(s)
-                                .local_get(i)
-                                .i32_const(1)
-                                .i32_sub()
-                                .call(js.code_point_at)
-                                .i32_const(0x10000)
-                                .i32_ge_u()
-                                .i32_and();
-                        }
-                        let _ = then_s.if_(InstrSeqType::Simple(None), |then_s| {
-                            let _ = then_s
-                                .local_get(i)
-                                .i32_const(1)
-                                .i32_sub()
-                                .local_set(i)
-                                .br(loop_id);
-                        });
+                            .i32_const(1)
+                            .i32_sub()
+                            .call(js.code_point_at)
+                            .i32_const(0x10000)
+                            .i32_ge_u()
+                            .i32_and();
+                    }
+                    let _ = then_s.if_(|then_s| {
+                        let _ = then_s
+                            .local_get(i)
+                            .i32_const(1)
+                            .i32_sub()
+                            .local_set(i)
+                            .br(loop_id);
                     });
+                });
             })
             .local_get(i)
-            .i32_to_int()
-            .end();
+            .i32_to_int();
         function.finish(self)
     }
 
@@ -538,7 +502,7 @@ impl<'a> Generator<'a> {
                 .int_ge()
                 .i32_add();
         }
-        let _ = instructions.i32_to_int().end();
+        let _ = instructions.i32_to_int();
         function.finish(self)
     }
 
@@ -572,7 +536,7 @@ impl<'a> Generator<'a> {
             .string_len()
             .local_tee(needle_len)
             .i32_eqz()
-            .if_(InstrSeqType::Simple(None), |body| {
+            .if_(|body| {
                 let _ = body
                     .local_get(from)
                     .return_();
@@ -593,7 +557,7 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(last)
                     .i32_gt_s()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         let _ = body
                             .int_const(&(-1).into())
                             .return_();
@@ -604,7 +568,7 @@ impl<'a> Generator<'a> {
                     .string_get()
                     .local_get(first)
                     .i32_eq()
-                    .if_(InstrSeqType::Simple(None), |then_s| {
+                    .if_(|then_s| {
                         let _ = then_s
                             .i32_const(1)
                             .local_set(j)
@@ -617,7 +581,7 @@ impl<'a> Generator<'a> {
                                         .local_get(j)
                                         .local_get(needle_len)
                                         .i32_ge_u()
-                                        .if_(InstrSeqType::Simple(None), |body| {
+                                        .if_(|body| {
                                             let _ = body
                                                 .local_get(i)
                                                 .i32_to_int()
@@ -642,8 +606,7 @@ impl<'a> Generator<'a> {
                     .i32_inc(i)
                     .br(outer_id);
             })
-            .unreachable()
-            .end();
+            .unreachable();
         function.finish(self)
     }
 
@@ -670,18 +633,14 @@ impl<'a> Generator<'a> {
             .local_tee(offset)
             .i32_const(0)
             .i32_lt_s()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body.bool_const(false).return_();
-            })
+            .return_if(false)
             .loop_(InstrSeqType::Simple(None), |loop_s| {
                 let loop_id = loop_s.id();
                 let _ = loop_s
                     .local_get(i)
                     .local_get(b_len)
                     .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(true).return_();
-                    })
+                    .return_if(true)
                     // a[offset + i] != b[i]
                     .local_get(a)
                     .local_get(offset)
@@ -692,14 +651,11 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .string_get()
                     .i32_ne()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(false).return_();
-                    })
+                    .return_if(false)
                     .i32_inc(i)
                     .br(loop_id);
             })
-            .unreachable()
-            .end();
+            .unreachable();
         function.finish(self)
     }
 
@@ -771,15 +727,11 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(b_len)
                     .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(false).return_();
-                    })
+                    .return_if(false)
                     .local_get(i)
                     .local_get(a_len)
                     .i32_ge_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
-                        let _ = body.bool_const(true).return_();
-                    })
+                    .return_if(true)
                     .local_get(a)
                     .local_get(i)
                     .string_get()
@@ -789,7 +741,7 @@ impl<'a> Generator<'a> {
                     .string_get()
                     .local_tee(y)
                     .i32_ne()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         code_point_order(body, x);
                         code_point_order(body, y);
                         let _ = body.i32_lt_u().return_();
@@ -797,8 +749,7 @@ impl<'a> Generator<'a> {
                     .i32_inc(i)
                     .br(loop_id);
             })
-            .unreachable()
-            .end();
+            .unreachable();
         function.finish(self)
     }
 
@@ -888,7 +839,7 @@ impl<'a> Generator<'a> {
                 .i32_add()
                 .local_set(pos);
         });
-        let _ = instructions.local_get(r).string_from_bytes().end();
+        let _ = instructions.local_get(r).string_from_bytes();
         function.finish(self)
     }
 }

@@ -44,8 +44,7 @@ impl<'a> Generator<'a> {
                 .extend_instructions(s)
                 .local_get(value)
                 .call(cast)
-                .call(function)
-                .end();
+                .call(function);
             code.finish(s)
         })
     }
@@ -72,8 +71,7 @@ impl<'a> Generator<'a> {
             .local_get(value)
             .local_get(ptr)
             .call(repr_index)
-            .call(memory_to_string)
-            .end();
+            .call(memory_to_string);
         function.finish(self)
     }
 
@@ -150,8 +148,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(value)
             .local_get(ptr)
-            .call(id)
-            .end();
+            .call(id);
         function.finish(self)
     }
 
@@ -174,8 +171,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(value)
             .local_get(ptr)
-            .call(id)
-            .end();
+            .call(id);
         function.finish(self)
     }
 
@@ -223,7 +219,7 @@ impl<'a> Generator<'a> {
                     .local_get(i)
                     .local_get(len)
                     .i32_lt_u()
-                    .if_(InstrSeqType::Simple(None), |body| {
+                    .if_(|body| {
                         // value = s[i]
                         let _ = body
                             .local_get(bytes)
@@ -331,8 +327,7 @@ impl<'a> Generator<'a> {
             .write_byte(dest, b'"')
             .local_get(dest)
             .local_get(ptr)
-            .i32_sub()
-            .end();
+            .i32_sub();
 
         trait Escape {
             fn try_escape(&mut self, dest: LocalId, byte: u8, escape: u8) -> &mut Self;
@@ -446,8 +441,7 @@ impl<'a> Generator<'a> {
             .call(arena_release)
             .local_get(text)
             .local_get(ptr)
-            .call(string_to_memory)
-            .end();
+            .call(string_to_memory);
         function.finish(self)
     }
 
@@ -512,7 +506,7 @@ impl<'a> Generator<'a> {
             // an empty list is `[]`
             .local_get(list)
             .ref_is_null()
-            .if_(InstrSeqType::Simple(None), |then_s| {
+            .if_(|then_s| {
                 let _ = then_s
                     .local_get(list)
                     .local_get(ptr)
@@ -536,7 +530,7 @@ impl<'a> Generator<'a> {
                         .int_const(&126.into())
                         .int_gt()
                         .i32_or()
-                        .if_(InstrSeqType::Simple(None), |then_s| {
+                        .if_(|then_s| {
                             let _ = then_s
                                 .local_get(list)
                                 .local_get(ptr)
@@ -585,8 +579,7 @@ impl<'a> Generator<'a> {
             .write_byte(dest, b')')
             .local_get(dest)
             .local_get(ptr)
-            .i32_sub()
-            .end();
+            .i32_sub();
         function.finish(self)
     }
 
@@ -660,8 +653,7 @@ impl<'a> Generator<'a> {
             })
             .local_get(dest)
             .local_get(ptr)
-            .i32_sub()
-            .end();
+            .i32_sub();
         function.finish(self)
     }
 
@@ -689,8 +681,7 @@ impl<'a> Generator<'a> {
             .extend_instructions(self)
             .global_as_non_null(string_index)
             .local_get(ptr)
-            .call(string_to_memory)
-            .end();
+            .call(string_to_memory);
         function.finish(self)
     }
 
@@ -756,7 +747,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.write_byte(dest, b')');
         }
 
-        let _ = instructions.local_get(dest).local_get(ptr).i32_sub().end();
+        let _ = instructions.local_get(dest).local_get(ptr).i32_sub();
         function.finish(self)
     }
 
@@ -793,8 +784,7 @@ impl<'a> Generator<'a> {
             .ensure_memory(needed)
             .local_get(codepoint)
             .local_get(ptr)
-            .call(repr)
-            .end();
+            .call(repr);
         function.finish(self)
     }
 
@@ -834,8 +824,7 @@ impl<'a> Generator<'a> {
                     .ensure_memory(needed)
                     .local_get(value)
                     .local_get(ptr)
-                    .call(to_str_fn)
-                    .end();
+                    .call(to_str_fn);
                 function.finish(self)
             }
             CustomType::Enum { values } => {
@@ -854,7 +843,7 @@ impl<'a> Generator<'a> {
                                 .local_get(value)
                                 .i32_const(enum_value as i32)
                                 .i32_eq()
-                                .if_(InstrSeqType::Simple(None), |body| {
+                                .if_(|body| {
                                     let _ = body
                                         .global_as_non_null(*string_index)
                                         .br(block_id);
@@ -863,8 +852,7 @@ impl<'a> Generator<'a> {
                         let _ = block_b.unreachable();
                     })
                     .local_get(ptr)
-                    .call(string_to_memory)
-                    .end();
+                    .call(string_to_memory);
                 function.finish(self)
             }
             CustomType::Struct { custom_type } => {
@@ -928,16 +916,13 @@ impl<'a> Generator<'a> {
                     Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
                 let mut instructions = function.extend_instructions(self);
                 if let Some(string_index) = null_name_and_index {
-                    let _ = instructions.local_get(value).ref_is_null().if_(
-                        InstrSeqType::Simple(None),
-                        |body| {
-                            let _ = body
-                                .global_as_non_null(string_index)
-                                .local_get(ptr)
-                                .call(string_to_memory)
-                                .return_();
-                        },
-                    );
+                    let _ = instructions.local_get(value).ref_is_null().if_(|body| {
+                        let _ = body
+                            .global_as_non_null(string_index)
+                            .local_get(ptr)
+                            .call(string_to_memory)
+                            .return_();
+                    });
                 }
                 if !tagged {
                     // The value is of the only variant that is not null.
@@ -950,8 +935,7 @@ impl<'a> Generator<'a> {
                         .local_get(value)
                         .ref_cast_non_null(HeapType::Concrete(type_index))
                         .local_get(ptr)
-                        .return_call(repr_index)
-                        .end();
+                        .return_call(repr_index);
                     return function.finish(self);
                 }
                 let _ = instructions
@@ -967,7 +951,7 @@ impl<'a> Generator<'a> {
                             .local_get(tag_local)
                             .i32_const(i as i32)
                             .i32_eq()
-                            .if_(InstrSeqType::Simple(None), |body| {
+                            .if_(|body| {
                                 let _ = body
                                     .local_get(value)
                                     .ref_cast_non_null(HeapType::Concrete(type_index))
@@ -977,7 +961,7 @@ impl<'a> Generator<'a> {
                             });
                     }
                 }
-                let _ = instructions.unreachable().end();
+                let _ = instructions.unreachable();
                 function.finish(self)
             }
         }

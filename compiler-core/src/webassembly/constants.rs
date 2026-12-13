@@ -604,7 +604,6 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        let _ = instructions.end();
         function.finish(self)
     }
 }

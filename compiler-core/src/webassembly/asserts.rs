@@ -374,7 +374,7 @@ impl<'a> Generator<'a> {
                             .i32_eqz()
                             .br_if(short_id)
                             .expression(self, scope.clone(), right)
-                            .if_(InstrSeqType::Simple(None), |then_s| {
+                            .if_(|then_s| {
                                 let _ = then_s.bool_const(true).br(outer_id);
                             });
                         let kind = AssertKind::BinaryOperator {

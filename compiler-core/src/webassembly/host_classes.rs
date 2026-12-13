@@ -132,7 +132,7 @@ impl<'a> Generator<'a> {
                         .local_get(tag)
                         .i32_const(index as i32)
                         .i32_eq()
-                        .if_(InstrSeqType::Simple(None), |then| {
+                        .if_(|then| {
                             let _ = then.local_get(value);
                             if let Some(type_index) = variant_type {
                                 let _ = then.ref_cast_non_null(HeapType::Concrete(type_index));
@@ -150,12 +150,9 @@ impl<'a> Generator<'a> {
             Direction::FromJs => {
                 self.return_wasm_value(&mut instructions, value, type_);
                 for ((_, conversion), check) in variants.into_iter().zip(checks) {
-                    let _ = instructions.local_get(value).call(check).if_(
-                        InstrSeqType::Simple(None),
-                        |then| {
-                            let _ = then.local_get(value).return_call(conversion);
-                        },
-                    );
+                    let _ = instructions.local_get(value).call(check).if_(|then| {
+                        let _ = then.local_get(value).return_call(conversion);
+                    });
                 }
                 let _ = instructions
                     .local_get(value)
@@ -164,7 +161,6 @@ impl<'a> Generator<'a> {
                     .unreachable();
             }
         }
-        let _ = instructions.end();
         function.finish(self)
     }
 
@@ -271,7 +267,7 @@ impl<'a> Generator<'a> {
                             let _ = instructions.call(conversion);
                         }
                     }
-                    let _ = instructions.call(new).end();
+                    let _ = instructions.call(new);
                     function.finish(s)
                 };
                 // The fields are read only from the values that the program
@@ -325,7 +321,6 @@ impl<'a> Generator<'a> {
                     Some(new) => instructions.call(new),
                     None => instructions.i32_const(index as i32),
                 };
-                let _ = instructions.end();
                 (variant_type, function.finish(self))
             }
         }

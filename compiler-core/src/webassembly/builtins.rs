@@ -441,7 +441,7 @@ impl<'a> Generator<'a> {
             .map(|val_type| self.wasm_local(*val_type))
             .collect_vec();
         let mut function = Function::new(self, "_never", &params, results);
-        let _ = function.extend_instructions(self).unreachable().end();
+        let _ = function.extend_instructions(self).unreachable();
         function.finish(self)
     }
 

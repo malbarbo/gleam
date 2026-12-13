@@ -243,7 +243,7 @@ impl<'a> Generator<'a> {
         for param in params {
             let _ = instructions.local_get(param);
         }
-        let _ = instructions.return_call(function).end();
+        let _ = instructions.return_call(function);
         let code = adapter.finish(self);
         let _ = self.closures.adapters.insert(key, code);
         if let Some(known) = self.specializations.returned(function) {
