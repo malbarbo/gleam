@@ -66,4 +66,33 @@ impl Generator<'_> {
             first: first.index,
         }
     }
+
+    /// Pushes the list of type `list_type` with `elements` and then `tail`, the
+    /// empty list without it. `push` evaluates each one of them.
+    pub(super) fn list_literal<V>(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        list_type: &Arc<Type>,
+        elements: &[V],
+        tail: Option<&V>,
+        mut push: impl FnMut(&mut Self, &mut Instructions<'_, '_>, &V),
+    ) {
+        let (custom_type, _) = self.definition_expect(list_type);
+        let supertype_index = self.mono_union_supertype_index(list_type, &custom_type);
+        match tail {
+            Some(tail) => push(self, instructions, tail),
+            None => {
+                let _ = instructions.ref_null(HeapType::Concrete(supertype_index));
+            }
+        }
+        if elements.is_empty() {
+            // `[]` is not a `Cons`, see `constructed`.
+            return;
+        }
+        let cons = self.cons_constructor(list_type);
+        for element in elements.iter().rev() {
+            push(self, instructions, element);
+            let _ = instructions.call(cons);
+        }
+    }
 }

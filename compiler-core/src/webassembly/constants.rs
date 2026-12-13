@@ -357,20 +357,16 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, _) = self.definition_expect(type_);
-                let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                let _ = match tail {
-                    Some(tail) => instructions.constant(self, scope, tail),
-                    None => instructions.ref_null(HeapType::Concrete(supertype_index)),
-                };
-                if elements.is_empty() {
-                    // `[]` is not a `Cons`, see `constructed`.
-                    return;
-                }
-                let cons_fn = self.cons_constructor(type_);
-                for element in elements.iter().rev() {
-                    let _ = instructions.constant(self, scope, element).call(cons_fn);
-                }
+                let tail = tail.as_deref();
+                self.list_literal(
+                    instructions,
+                    type_,
+                    elements,
+                    tail,
+                    |s, instructions, value| {
+                        let _ = instructions.constant(s, scope, value);
+                    },
+                );
             }
             Constant::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();

@@ -109,25 +109,16 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, _) = self.definition_expect(type_);
-                let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                if let Some(rest) = tail {
-                    let _ = instructions.expression(self, scope.clone(), rest);
-                } else {
-                    let _ = instructions.ref_null(HeapType::Concrete(supertype_index));
-                }
-                if elements.is_empty() {
-                    // `[]` is not a `Cons`, see `constructed`.
-                    return;
-                }
-                let cons_fn = self.cons_constructor(type_);
-                for element in elements.iter().rev() {
-                    // Stack: [rest]
-                    // Cons(rest, first) — constructor takes (rest, first) and adds tag
-                    let _ = instructions
-                        .expression(self, scope.clone(), element)
-                        .call(cons_fn);
-                }
+                let tail = tail.as_deref();
+                self.list_literal(
+                    instructions,
+                    type_,
+                    elements,
+                    tail,
+                    |s, instructions, value| {
+                        let _ = instructions.expression(s, scope.clone(), value);
+                    },
+                );
             }
             TypedExpr::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
