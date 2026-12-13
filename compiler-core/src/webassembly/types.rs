@@ -48,6 +48,13 @@ impl<'a> Generator<'a> {
     }
 }
 
+/// The type of the only param of `fn_type`, the type `fn(a) -> b` of a builtin
+/// for any `a`.
+pub(super) fn only_param(fn_type: &Arc<Type>) -> Arc<Type> {
+    let (params, _) = fn_type.fn_types().expect("a function type");
+    params.into_iter().exactly_one().expect("one param")
+}
+
 /// The type of the type variables that are not bound to a type, which has no
 /// values. It is not a unit type, so the representation of a type with such a
 /// variable is the one of the types where it is bound (see

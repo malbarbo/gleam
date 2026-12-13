@@ -9,12 +9,7 @@ use super::*;
 
 impl<'a> Generator<'a> {
     pub(super) fn function_inspect(&mut self, fn_type: &Arc<Type>) -> FunctionId {
-        let (params, _) = fn_type.fn_types().expect("inspect must be a function type");
-        let arg_type = params
-            .into_iter()
-            .next()
-            .expect("inspect takes one argument");
-
+        let arg_type = only_param(fn_type);
         let builtin = BuiltinFunction::Inspect(self.val_type(&arg_type), TypeKey::new(&arg_type));
         self.get_function_builtin(builtin, |s| s.code_inspect(&arg_type))
     }
@@ -26,11 +21,7 @@ impl<'a> Generator<'a> {
         fn_type: &Arc<Type>,
         hook: &HookFunction,
     ) -> FunctionId {
-        let (params, _) = fn_type.fn_types().expect("inspect must be a function type");
-        let arg_type = params
-            .into_iter()
-            .next()
-            .expect("inspect takes one argument");
+        let arg_type = only_param(fn_type);
         let builtin =
             BuiltinFunction::InspectHook(self.val_type(&arg_type), TypeKey::new(&arg_type));
         self.get_function_builtin(builtin, |s| {

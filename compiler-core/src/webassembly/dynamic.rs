@@ -110,9 +110,7 @@ pub(super) fn dynamic_fields_type() -> Arc<Type> {
 impl<'a> Generator<'a> {
     /// The `dynamic_cast` external with the type `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
-        let (params, _) = fn_type.fn_types().expect("cast must be a function type");
-        let arg_type = params.into_iter().next().expect("cast takes one argument");
-        self.function_dynamic_cast(&arg_type)
+        self.function_dynamic_cast(&only_param(fn_type))
     }
 
     /// `dynamic_cast(T)`, `fn(T) -> Dynamic`.
