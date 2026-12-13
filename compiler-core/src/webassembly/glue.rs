@@ -19,8 +19,7 @@ pub(super) const CONFIG: &str = "_config";
 enum Abi {
     Int,
     Float,
-    /// `Bool` and `UtfCodepoint`: an `i32`.
-    I32,
+    /// Only in a result.
     Nil,
     String,
     Result(Arc<Type>, Arc<Type>),
@@ -31,8 +30,6 @@ fn abi(type_: &Arc<Type>) -> Option<Abi> {
         Some(Abi::Int)
     } else if type_.is_float() {
         Some(Abi::Float)
-    } else if type_.is_bool() || type_.is_utf_codepoint() {
-        Some(Abi::I32)
     } else if type_.is_nil() {
         Some(Abi::Nil)
     } else if type_.is_string() {
@@ -48,7 +45,7 @@ fn abi(type_: &Arc<Type>) -> Option<Abi> {
 /// of 8.
 fn size(abi_: &Abi) -> u32 {
     match abi_ {
-        Abi::Int | Abi::Float | Abi::I32 | Abi::String => 8,
+        Abi::Int | Abi::Float | Abi::String => 8,
         Abi::Nil => 0,
         Abi::Result(ok, error) => 8 + size(&abi_expect(ok)).max(size(&abi_expect(error))),
     }
@@ -64,10 +61,8 @@ fn param_val_types(abi_: &Abi) -> Option<Vec<ValType>> {
     match abi_ {
         Abi::Int => Some(vec![ValType::I64]),
         Abi::Float => Some(vec![ValType::F64]),
-        Abi::I32 => Some(vec![ValType::I32]),
-        Abi::Nil => Some(vec![]),
         Abi::String => Some(vec![ValType::I32, ValType::I32]),
-        Abi::Result(_, _) => None,
+        Abi::Nil | Abi::Result(_, _) => None,
     }
 }
 
@@ -83,7 +78,6 @@ pub(super) fn rust_signature(
     let results = match abi(return_)? {
         Abi::Int => vec![ValType::I64],
         Abi::Float => vec![ValType::F64],
-        Abi::I32 => vec![ValType::I32],
         Abi::Nil => vec![],
         Abi::String | Abi::Result(_, _) => {
             wasm_params.push(ValType::I32);
@@ -178,10 +172,8 @@ impl<'a> Generator<'a> {
             let _ = match abi_expect(type_) {
                 Abi::Int => instructions.local_get(*local).int_to_i64(),
                 Abi::Float => instructions.local_get(*local).float_to_f64(),
-                Abi::I32 => instructions.local_get(*local),
-                Abi::Nil => &mut instructions,
                 Abi::String => instructions.local_get(*local).call(lower_string),
-                Abi::Result(_, _) => {
+                Abi::Nil | Abi::Result(_, _) => {
                     panic!("unsupported rust param type should have been rejected")
                 }
             };
@@ -189,7 +181,6 @@ impl<'a> Generator<'a> {
         let _ = match &return_abi {
             Abi::Int => instructions.call(target).i64_to_int(),
             Abi::Float => instructions.call(target).f64_to_float(),
-            Abi::I32 => instructions.call(target),
             Abi::Nil => instructions.call(target).nil_const(),
             Abi::String | Abi::Result(_, _) => instructions
                 // the return area
@@ -216,7 +207,7 @@ impl<'a> Generator<'a> {
     /// for the types returned through memory.
     fn lift_function(&mut self, abi_: &Abi) -> Option<FunctionId> {
         match abi_ {
-            Abi::Int | Abi::Float | Abi::I32 | Abi::Nil => None,
+            Abi::Int | Abi::Float | Abi::Nil => None,
             Abi::String => Some(self.function_lift_string_at()),
             Abi::Result(ok, error) => Some(self.function_lift_result_at(ok, error)),
         }
@@ -412,7 +403,6 @@ impl<'a> Generator<'a> {
             let _ = match &abi_ {
                 Abi::Int => s.local_get(addr).i64_load(mem_arg(0)).i64_to_int(),
                 Abi::Float => s.local_get(addr).f64_load(mem_arg(0)).f64_to_float(),
-                Abi::I32 => s.local_get(addr).i32_load(mem_arg(0)),
                 Abi::Nil => s.nil_const(),
                 Abi::String | Abi::Result(_, _) => {
                     s.local_get(addr).call(lift.expect("lift function"))

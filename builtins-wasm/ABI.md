@@ -76,8 +76,6 @@ All sizes are multiples of 8 and every value is 8-aligned. Little endian.
 |---|---|---|
 | `Int` | 8 | `i64` (sign-extended from `i32` when `Int` is 32 bits) |
 | `Float` | 8 | `f64` (widened from `f32` when `Float` is 32 bits) |
-| `Bool` | 8 | `u32` 0/1 at +0 |
-| `UtfCodepoint` | 8 | `u32` at +0 |
 | `Nil` | 0 | — |
 | `String` | 8 | `ptr: u32` at +0, `len: u32` at +4 (bytes, valid UTF-8) |
 | `Result(T, E)` | `8 + max(size T, size E)` | `u32` tag at +0 (0 = Ok, 1 = Error), payload at +8 |
@@ -93,16 +91,14 @@ Parameters are flattened into wasm values:
 |---|---|
 | `Int` | `i64` |
 | `Float` | `f64` |
-| `Bool`, `UtfCodepoint` | `i32` |
-| `Nil` | none |
 | `String` | `ptr: i32, len: i32` |
 
 Any other parameter type is a compile error.
 
-Results of type `Int`, `Float`, `Bool`, `UtfCodepoint` are returned directly as
-`i64`, `f64`, `i32`, `i32`; `Nil` returns nothing. `String` and `Result` add a
-last parameter `ret: i32`, pointing to an 8-aligned area of `size(T)` bytes that
-Rust fills with the layout above. Any other result type is a compile error.
+Results of type `Int` and `Float` are returned directly as `i64` and `f64`;
+`Nil` returns nothing. `String` and `Result` add a last parameter `ret: i32`,
+pointing to an 8-aligned area of `size(T)` bytes that Rust fills with the layout
+above. Any other result type is a compile error.
 
 ### Panics
 

@@ -173,29 +173,12 @@ mod exports {
     //////////////
     // glue exports: arguments flattened, non scalar results in `ret`
 
-    /// A `String` result, borrowed from the arguments or owned.
-    trait StrResult {
-        fn write(self, out: Out);
-    }
-
-    impl StrResult for &str {
-        fn write(self, out: Out) {
-            out.str(self)
-        }
-    }
-
-    impl StrResult for alloc::string::String {
-        fn write(self, out: Out) {
-            out.string(self)
-        }
-    }
-
     macro_rules! str_fn {
         ($name:ident, $f:expr) => {
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $name(ptr: i32, len: i32, ret: i32) {
                 let s = unsafe { str_arg(ptr, len) };
-                $f(s).write(Out::new(ret))
+                Out::new(ret).string($f(s))
             }
         };
     }

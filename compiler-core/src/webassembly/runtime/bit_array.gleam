@@ -49,11 +49,6 @@ pub fn bit_array_from_bytes(bytes: Words, size: Int) -> Bits {
   Bits(bytes, 0, size, cell_new(2 * size))
 }
 
-/// The bytes of `string`.
-pub fn bit_array_from_string(string: String) -> Bits {
-  string_to_bits(string)
-}
-
 /// `bits` followed by `size` bits, which are zero, to be written after
 /// `bits`: in the same bytes when `bits` ends where they are written and
 /// they have room, and otherwise in new bytes, with 64 bytes more when

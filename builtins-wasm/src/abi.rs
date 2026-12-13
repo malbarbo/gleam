@@ -44,19 +44,11 @@ impl Out {
         unsafe { (self.0 as *mut f64).write(v) }
     }
 
-    pub fn ptr_len(self, ptr: *const u8, len: usize) {
-        self.u32(ptr as usize as u32);
-        self.at(4).u32(len as u32);
-    }
-
-    /// A `String` pointing to `s`, which must outlive the glue call.
-    pub fn str(self, s: &str) {
-        self.ptr_len(s.as_ptr(), s.len());
-    }
-
     /// A `String` owning `s`; its bytes stay in the arena until released.
     pub fn string(self, s: String) {
-        self.str(s.leak());
+        let s = s.leak();
+        self.u32(s.as_ptr() as usize as u32);
+        self.at(4).u32(s.len() as u32);
     }
 
     /// `Ok(payload)`, the payload written by `write` at +8.
