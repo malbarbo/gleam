@@ -316,23 +316,22 @@ impl<'a> Generator<'a> {
                         .float_le();
                 }
                 BinOp::Eq => {
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     let eq = self.function_eq(&left.type_());
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .eq(eq);
+                    let _ = instructions.eq(eq);
                 }
                 BinOp::NotEq => {
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     let eq = self.function_eq(&left.type_());
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .eq(eq)
-                        .bool_not();
+                    let _ = instructions.eq(eq).bool_not();
                 }
                 BinOp::Concatenate => {
+                    let _ =
+                        instructions.clause_guards(self, scope, [left.as_ref(), right.as_ref()]);
                     let concat = self.function_string_concat();
-                    let _ = instructions
-                        .clause_guards(self, scope, [left.as_ref(), right.as_ref()])
-                        .call(concat);
+                    let _ = instructions.call(concat);
                 }
             },
             ClauseGuard::Not { expression, .. } => {
