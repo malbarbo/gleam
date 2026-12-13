@@ -8,7 +8,8 @@ error: Wrong WASI function signature
 1 │ pub fn main() {}
   │     ^^^^
 
-The function "proc_exit" of WASI has another signature in the runtime of the WebAssembly target.
+The function "proc_exit" of WASI has another signature in the runtime of
+the WebAssembly target.
 
 Expected: fn(I32) -> Nil
      Got: fn(F64) -> Nil

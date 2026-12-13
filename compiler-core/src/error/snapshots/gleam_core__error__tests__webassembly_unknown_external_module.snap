@@ -8,4 +8,5 @@ error: Unknown external module
 1 │ pub fn main() {}
   │     ^^^^
 
-The module "wibble" can't provide external types. Only "builtins" provides them for the WebAssembly target.
+The module "wibble" can't provide external types. Only "builtins" provides
+them for the WebAssembly target.

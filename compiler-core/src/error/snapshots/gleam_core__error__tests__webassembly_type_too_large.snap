@@ -8,6 +8,9 @@ error: Type too large
 1 │ pub fn main() {}
   │     ^^^^
 
-The type Tree(#(Int, Int)) is too large for the WebAssembly target, which generates code for each type a function or a custom type is used with.
+The type Tree(#(Int, Int)) is too large for the WebAssembly target, which
+generates code for each type a function or a custom type is used with.
 
-A type grows without bound when a function calls itself, through other functions, with a larger type, or when a custom type has a field that is a function that returns the same custom type with a larger type.
+A type grows without bound when a function calls itself, through other
+functions, with a larger type, or when a custom type has a field that is a
+function that returns the same custom type with a larger type.

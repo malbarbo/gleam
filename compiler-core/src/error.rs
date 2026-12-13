@@ -5647,13 +5647,15 @@ fn webassembly_error_details(
     match error {
         Error::UnknownExternalType { location, name } => (
             "Unknown external type",
-            format!("The external type \"{name}\" is not supported by the WebAssembly target."),
+            wrap_format!(
+                "The external type \"{name}\" is not supported by the WebAssembly target."
+            ),
             None,
             Some(*location),
         ),
         Error::UnknownBuiltinFunction { location, name } => (
             "Unknown builtin function",
-            format!("The function \"{name}\" is not available in the builtins module."),
+            wrap_format!("The function \"{name}\" is not available in the builtins module."),
             did_you_mean(name, &crate::webassembly::builtin_function_names()),
             Some(*location),
         ),
@@ -5664,8 +5666,13 @@ fn webassembly_error_details(
             got,
         } => (
             "Wrong builtin function signature",
-            format!(
-                "The function \"{name}\" has an incorrect signature for the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
+            wrong_signature_text(
+                &format!(
+                    "The function \"{name}\" has an incorrect signature for the \
+WebAssembly target."
+                ),
+                expected,
+                got,
             ),
             None,
             Some(*location),
@@ -5677,15 +5684,20 @@ fn webassembly_error_details(
             got,
         } => (
             "Wrong WASI function signature",
-            format!(
-                "The function \"{name}\" of WASI has another signature in the runtime of the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
+            wrong_signature_text(
+                &format!(
+                    "The function \"{name}\" of WASI has another signature in the \
+runtime of the WebAssembly target."
+                ),
+                expected,
+                got,
             ),
             None,
             Some(*location),
         ),
         Error::UnknownExternalModule { location, module } => (
             "Unknown external module",
-            format!(
+            wrap_format!(
                 "The module \"{module}\" can't provide external types. Only \"builtins\" provides them for the WebAssembly target."
             ),
             None,
@@ -5693,14 +5705,16 @@ fn webassembly_error_details(
         ),
         Error::ExternalOutsideStdlib { location } => (
             "Unsupported external",
-            "On the WebAssembly target, only the standard library can use the module \"builtins\"."
-                .into(),
+            wrap(
+                "On the WebAssembly target, only the standard library can use the \
+module \"builtins\".",
+            ),
             None,
             Some(*location),
         ),
         Error::ReservedModuleName { name } => (
             "Reserved module name",
-            format!(
+            wrap_format!(
                 "The module name \"{name}\" is reserved by the WebAssembly target, \
 which provides a module with this name."
             ),
@@ -5714,7 +5728,7 @@ which provides a module with this name."
             got,
         } => (
             "Wrong external type arity",
-            format!(
+            wrap_format!(
                 "The external type \"{name}\" of the WebAssembly target takes {expected} type parameters, but this one has {got}."
             ),
             None,
@@ -5722,7 +5736,7 @@ which provides a module with this name."
         ),
         Error::UnsupportedFeature { location, feature } => (
             "Unsupported feature",
-            format!("{feature} is not yet supported by the WebAssembly target."),
+            wrap_format!("{feature} is not yet supported by the WebAssembly target."),
             None,
             Some(*location),
         ),
@@ -5733,7 +5747,7 @@ which provides a module with this name."
             target,
         } => (
             "Integer literal out of range",
-            format!("The value {value} does not fit in {target}."),
+            wrap_format!("The value {value} does not fit in {target}."),
             None,
             Some(*location),
         ),
@@ -5744,13 +5758,13 @@ which provides a module with this name."
             target,
         } => (
             "Float literal out of range",
-            format!("The value {value} does not fit in {target}."),
+            wrap_format!("The value {value} does not fit in {target}."),
             None,
             Some(*location),
         ),
         Error::TypeTooLarge { type_, definition } => (
             "Type too large",
-            format!(
+            wrap_format!(
                 "The type {type_} is too large for the WebAssembly target, \
 which generates code for each type a function or a custom type is used with.
 
@@ -5763,7 +5777,7 @@ function that returns the same custom type with a larger type."
         ),
         Error::ExternalTypeWithoutRepresentation { type_, definition } => (
             "External type without representation",
-            format!(
+            wrap_format!(
                 "The type {type_} has no constructors, so it is an external type, \
 but it is not declared for the WebAssembly target with \
 `@external(webassembly, ...)`, so its values have no representation in it."
@@ -5798,11 +5812,11 @@ failure only raises an exception that can be caught with \
             function,
         } => (
             "Unknown hook function",
-            wrap(&format!(
+            wrap_format!(
                 "The `{option}` option of the `[webassembly]` section of \
 `gleam.toml` names the function `{module}.{function}`, but the program has no \
 public function with this name."
-            )),
+            ),
             None,
             None,
         ),
@@ -5815,15 +5829,20 @@ public function with this name."
             got,
         } => (
             "Wrong hook function signature",
-            format!(
-                "The function `{module}.{function}` of the `{option}` option of the `[webassembly]` section of `gleam.toml` has an incorrect signature.\n\nExpected: {expected}\n     Got: {got}"
+            wrong_signature_text(
+                &format!(
+                    "The function `{module}.{function}` of the `{option}` option of \
+the `[webassembly]` section of `gleam.toml` has an incorrect signature."
+                ),
+                expected,
+                got,
             ),
             None,
             Some(*location),
         ),
         Error::GenericLocalVariable { name, location, .. } => (
             "Local variable used with different types",
-            format!(
+            wrap_format!(
                 "The variable \"{name}\" is used here with a different type than \
 in another use.
 
@@ -5836,6 +5855,11 @@ once, so it can be used with only one type."
             Some(*location),
         ),
     }
+}
+
+/// `text` followed by the type that a function should have and the one it has.
+fn wrong_signature_text(text: &str, expected: &str, got: &str) -> String {
+    format!("{}\n\nExpected: {expected}\n     Got: {got}", wrap(text))
 }
 
 pub fn wrap(text: &str) -> String {

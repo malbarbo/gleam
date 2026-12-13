@@ -8,4 +8,5 @@ error: Unsupported external
 1 │ pub fn main() {}
   │     ^^^^
 
-On the WebAssembly target, only the standard library can use the module "builtins".
+On the WebAssembly target, only the standard library can use the module
+"builtins".

@@ -8,4 +8,5 @@ error: Wrong external type arity
 1 │ pub fn main() {}
   │     ^^^^
 
-The external type "Array" of the WebAssembly target takes 1 type parameters, but this one has 2.
+The external type "Array" of the WebAssembly target takes 1 type
+parameters, but this one has 2.

@@ -8,8 +8,12 @@ error: Local variable used with different types
 1 │ pub fn main() {}
   │     ^^^^
 
-The variable "identity" is used here with a different type than in another use.
+The variable "identity" is used here with a different type than in another
+use.
 
-Gleam does not generalise `let`, but a value whose type has a type variable of an annotation, like the local function `fn(x: a) -> a { x }`, can be used with different types. The WebAssembly target generates the code of a value once, so it can be used with only one type.
+Gleam does not generalise `let`, but a value whose type has a type variable
+of an annotation, like the local function `fn(x: a) -> a { x }`, can be
+used with different types. The WebAssembly target generates the code of a
+value once, so it can be used with only one type.
 
 Hint: Define the function at the top level of the module.

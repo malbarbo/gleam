@@ -8,7 +8,8 @@ error: Wrong hook function signature
 1 │ pub fn main() {}
   │     ^^^^
 
-The function `my/mod.begin` of the `start` option of the `[webassembly]` section of `gleam.toml` has an incorrect signature.
+The function `my/mod.begin` of the `start` option of the `[webassembly]`
+section of `gleam.toml` has an incorrect signature.
 
 Expected: fn(fn() -> a) -> Nil
      Got: fn() -> Nil

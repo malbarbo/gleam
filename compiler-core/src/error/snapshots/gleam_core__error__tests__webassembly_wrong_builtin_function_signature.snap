@@ -8,7 +8,8 @@ error: Wrong builtin function signature
 1 │ pub fn main() {}
   │     ^^^^
 
-The function "inspect" has an incorrect signature for the WebAssembly target.
+The function "inspect" has an incorrect signature for the WebAssembly
+target.
 
 Expected: fn(a) -> String
      Got: fn(a) -> Int

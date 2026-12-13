@@ -8,4 +8,5 @@ error: Unsupported feature
 1 │ pub fn main() {}
   │     ^^^^
 
-the type fn(List(Int)) -> Int in a Rust builtin is not yet supported by the WebAssembly target.
+the type fn(List(Int)) -> Int in a Rust builtin is not yet supported by the
+WebAssembly target.
