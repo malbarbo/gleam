@@ -244,18 +244,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn memory_size(&mut self) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().memory_size(memory);
-        self
-    }
-
-    pub(super) fn memory_grow(&mut self) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().memory_grow(memory);
-        self
-    }
-
     pub(super) fn i32_store(&mut self, arg: MemArg) -> &mut Self {
         let memory = self.repr.memory.expect("memory available");
         let _ = self
@@ -426,57 +414,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[bytes, i] -> [byte]`.
     pub(super) fn bytes_get(&mut self) -> &mut Self {
         self.array_get_u(self.repr.bytes.index)
-    }
-
-    /// Ensure linear memory is large enough to access the given address.
-    /// Takes the required end address on the stack, leaves nothing.
-    pub(super) fn ensure_memory(&mut self, local: LocalId) -> &mut Self {
-        #[rustfmt::skip]
-        let _ = self
-            .memory_size()
-            .i32_const(16)
-            .i32_shl()
-            .i32_sub()
-            .local_tee(local)
-            .i32_const(0)
-            .i32_gt_s()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body
-                    .local_get(local)
-                    .i32_const(65535)
-                    .i32_add()
-                    .i32_const(16)
-                    .i32_shr_u()
-                    .memory_grow()
-                    .drop();
-            });
-        self
-    }
-
-    /// Writes `byte` at the address in `dest` and increments it, growing the
-    /// memory when `dest` is past its end.
-    pub(super) fn write_byte(&mut self, dest: LocalId, byte: u8) -> &mut Self {
-        #[rustfmt::skip]
-        let _ = self
-            .local_get(dest)
-            .memory_size()
-            .i32_const(16)
-            .i32_shl()
-            .i32_ge_u()
-            .if_(InstrSeqType::Simple(None), |body| {
-                let _ = body.i32_const(1).memory_grow().drop();
-            })
-            .local_get(dest)
-            .byte_store(byte)
-            .i32_inc(dest);
-        self
-    }
-
-    pub(super) fn byte_store(&mut self, byte: u8) -> &mut Self {
-        self.i32_const(byte as i32).i32_store8(MemArg {
-            offset: 0,
-            align: 0,
-        })
     }
 
     pub(super) fn global_as_non_null(&mut self, index: GlobalId) -> &mut Self {

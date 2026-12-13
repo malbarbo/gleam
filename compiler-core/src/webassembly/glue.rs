@@ -396,8 +396,3 @@ impl<'a> Generator<'a> {
         }
     }
 }
-
-/// The access to the memory at any address, `offset` bytes after it.
-pub(super) fn mem_arg(offset: u64) -> MemArg {
-    MemArg { align: 1, offset }
-}
