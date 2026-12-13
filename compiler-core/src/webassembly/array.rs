@@ -51,6 +51,12 @@ enum Shape {
     List,
 }
 
+/// Which numbers a function of `Array` accepts as a position.
+enum InRange {
+    Index,
+    IndexOrSize,
+}
+
 impl ArrayFunction {
     pub(super) fn all() -> &'static [ArrayFunction] {
         &[
@@ -198,21 +204,16 @@ impl<'a> Generator<'a> {
         array_function: ArrayFunction,
         element: &Arc<Type>,
     ) -> FunctionId {
-        let int = self.repr.int.val_type();
-        let element_vt = self.val_type(element);
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
-        let list_vt = self.val_type(&type_::list(element.clone()));
         let (shapes, return_shape) = array_function.shape();
-        let val_type = |shape: &Shape| match shape {
-            Shape::Array => array_vt,
-            Shape::Element => element_vt,
-            Shape::Int => int,
-            Shape::List => list_vt,
+        let mut val_type = |shape: &Shape| match shape {
+            Shape::Array => val_type_ref(self.array_type_index(element)),
+            Shape::Element => self.val_type(element),
+            Shape::Int => self.repr.int.val_type(),
+            Shape::List => self.val_type(&type_::list(element.clone())),
         };
         let builtin = BuiltinFunction::Array {
             function: array_function,
-            params: shapes.iter().map(val_type).collect(),
+            params: shapes.iter().map(&mut val_type).collect(),
             result: val_type(&return_shape),
             element: TypeKey::new(element),
         };
@@ -234,169 +235,193 @@ impl<'a> Generator<'a> {
     }
 
     fn code_array(&mut self, array_function: ArrayFunction, element: &Arc<Type>) -> FunctionId {
+        let name = array_function.name();
+        match array_function {
+            ArrayFunction::Size => self.code_array_size(name, element),
+            ArrayFunction::Get => self.code_array_get(name, element),
+            ArrayFunction::Set => self.code_array_set(name, element),
+            ArrayFunction::Insert => self.code_array_insert(name, element),
+            ArrayFunction::Remove => self.code_array_remove(name, element),
+            ArrayFunction::FromList => self.code_array_from_list(element),
+        }
+    }
+
+    fn code_array_size(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
+        let array_vt = val_type_ref(self.array_type_index(element));
+        let int_vt = self.repr.int.val_type();
+        let array = self.wasm_local(array_vt);
+        let mut function = Function::new(self, name, &[array], &[int_vt]);
+        let _ = function
+            .extend_instructions(self)
+            .local_get(array)
+            .array_len()
+            .i32_to_int();
+        function.finish(self)
+    }
+
+    fn code_array_get(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
         let array_vt = val_type_ref(array_index);
         let element_vt = self.val_type(element);
         let int_vt = self.repr.int.val_type();
-        let name = array_function.name();
-        match array_function {
-            ArrayFunction::Size => {
-                let array = self.wasm_local(array_vt);
-                let mut function = Function::new(self, name, &[array], &[int_vt]);
-                let _ = function
-                    .extend_instructions(self)
-                    .local_get(array)
-                    .array_len()
-                    .i32_to_int();
-                function.finish(self)
-            }
-            ArrayFunction::Get => {
-                let array = self.wasm_local(array_vt);
-                let index = self.wasm_local(int_vt);
-                let mut function = Function::new(self, name, &[array, index], &[element_vt]);
-                let _ = function
-                    .extend_instructions(self)
-                    .array_out_of_range(array, index, false, |then_s| {
-                        let _ = then_s.unreachable();
-                    })
-                    .local_get(array)
-                    .local_get(index)
-                    .int_to_i32()
-                    .array_get(array_index);
-                function.finish(self)
-            }
-            ArrayFunction::Set => {
-                let array = self.wasm_local(array_vt);
-                let index = self.wasm_local(int_vt);
-                let value = self.wasm_local(element_vt);
-                let result = self.wasm_local(array_vt);
-                let mut function = Function::new(self, name, &[array, index, value], &[array_vt]);
-                #[rustfmt::skip]
-                let _ = function
-                    .extend_instructions(self)
-                    .array_out_of_range(array, index, false, |then_s| {
-                        let _ = then_s.local_get(array).return_();
-                    })
-                    // result = a copy of array
-                    .local_get(value)
-                    .local_get(array)
-                    .array_len()
-                    .array_new(array_index)
-                    .local_tee(result)
-                    .i32_const(0)
-                    .local_get(array)
-                    .i32_const(0)
-                    .local_get(array)
-                    .array_len()
-                    .array_copy(array_index, array_index)
-                    // result[index] = value
-                    .local_get(result)
-                    .local_get(index)
-                    .int_to_i32()
-                    .local_get(value)
-                    .array_set(array_index)
-                    .local_get(result);
-                function.finish(self)
-            }
-            ArrayFunction::Insert => {
-                let array = self.wasm_local(array_vt);
-                let index = self.wasm_local(int_vt);
-                let value = self.wasm_local(element_vt);
-                let at = self.wasm_local(ValType::I32);
-                let result = self.wasm_local(array_vt);
-                let mut function = Function::new(self, name, &[array, index, value], &[array_vt]);
-                #[rustfmt::skip]
-                let _ = function
-                    .extend_instructions(self)
-                    .array_out_of_range(array, index, true, |then_s| {
-                        let _ = then_s.local_get(array).return_();
-                    })
-                    .local_get(index)
-                    .int_to_i32()
-                    .local_set(at)
-                    // result = [value] * (len + 1)
-                    .local_get(value)
-                    .local_get(array)
-                    .array_len()
-                    .i32_const(1)
-                    .i32_add()
-                    .array_new(array_index)
-                    // result[0..at] = array[0..at]
-                    .local_tee(result)
-                    .i32_const(0)
-                    .local_get(array)
-                    .i32_const(0)
-                    .local_get(at)
-                    .array_copy(array_index, array_index)
-                    // result[at + 1..] = array[at..]
-                    .local_get(result)
-                    .local_get(at)
-                    .i32_const(1)
-                    .i32_add()
-                    .local_get(array)
-                    .local_get(at)
-                    .local_get(array)
-                    .array_len()
-                    .local_get(at)
-                    .i32_sub()
-                    .array_copy(array_index, array_index)
-                    .local_get(result);
-                function.finish(self)
-            }
-            ArrayFunction::Remove => {
-                let array = self.wasm_local(array_vt);
-                let index = self.wasm_local(int_vt);
-                let at = self.wasm_local(ValType::I32);
-                let len = self.wasm_local(ValType::I32);
-                let result = self.wasm_local(array_vt);
-                let mut function = Function::new(self, name, &[array, index], &[array_vt]);
-                #[rustfmt::skip]
-                let _ = function
-                    .extend_instructions(self)
-                    .array_out_of_range(array, index, false, |then_s| {
-                        let _ = then_s.local_get(array).return_();
-                    })
-                    .local_get(index)
-                    .int_to_i32()
-                    .local_set(at)
-                    // len = array.len - 1
-                    .local_get(array)
-                    .array_len()
-                    .i32_const(1)
-                    .i32_sub()
-                    .local_set(len)
-                    // result = [array[0]] * len, array has an element at `at`
-                    .local_get(array)
-                    .i32_const(0)
-                    .array_get(array_index)
-                    .local_get(len)
-                    .array_new(array_index)
-                    // result[0..at] = array[0..at]
-                    .local_tee(result)
-                    .i32_const(0)
-                    .local_get(array)
-                    .i32_const(0)
-                    .local_get(at)
-                    .array_copy(array_index, array_index)
-                    // result[at..] = array[at + 1..]
-                    .local_get(result)
-                    .local_get(at)
-                    .local_get(array)
-                    .local_get(at)
-                    .i32_const(1)
-                    .i32_add()
-                    .local_get(len)
-                    .local_get(at)
-                    .i32_sub()
-                    .array_copy(array_index, array_index)
-                    .local_get(result);
-                function.finish(self)
-            }
-            ArrayFunction::FromList => self.code_array_from_list(element, array_index),
-        }
+        let array = self.wasm_local(array_vt);
+        let index = self.wasm_local(int_vt);
+        let mut function = Function::new(self, name, &[array, index], &[element_vt]);
+        let _ = function
+            .extend_instructions(self)
+            .array_out_of_range(array, index, InRange::Index, |then_s| {
+                let _ = then_s.unreachable();
+            })
+            .local_get(array)
+            .local_get(index)
+            .int_to_i32()
+            .array_get(array_index);
+        function.finish(self)
     }
 
-    fn code_array_from_list(&mut self, element: &Arc<Type>, array_index: TypeId) -> FunctionId {
+    fn code_array_set(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
+        let array_index = self.array_type_index(element);
+        let array_vt = val_type_ref(array_index);
+        let element_vt = self.val_type(element);
+        let int_vt = self.repr.int.val_type();
+        let array = self.wasm_local(array_vt);
+        let index = self.wasm_local(int_vt);
+        let value = self.wasm_local(element_vt);
+        let result = self.wasm_local(array_vt);
+        let mut function = Function::new(self, name, &[array, index, value], &[array_vt]);
+        #[rustfmt::skip]
+        let _ = function
+            .extend_instructions(self)
+            .array_out_of_range(array, index, InRange::Index, |then_s| {
+                let _ = then_s.local_get(array).return_();
+            })
+            // result = a copy of array
+            .local_get(value)
+            .local_get(array)
+            .array_len()
+            .array_new(array_index)
+            .local_tee(result)
+            .i32_const(0)
+            .local_get(array)
+            .i32_const(0)
+            .local_get(array)
+            .array_len()
+            .array_copy(array_index, array_index)
+            // result[index] = value
+            .local_get(result)
+            .local_get(index)
+            .int_to_i32()
+            .local_get(value)
+            .array_set(array_index)
+            .local_get(result);
+        function.finish(self)
+    }
+
+    fn code_array_insert(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
+        let array_index = self.array_type_index(element);
+        let array_vt = val_type_ref(array_index);
+        let element_vt = self.val_type(element);
+        let int_vt = self.repr.int.val_type();
+        let array = self.wasm_local(array_vt);
+        let index = self.wasm_local(int_vt);
+        let value = self.wasm_local(element_vt);
+        let at = self.wasm_local(ValType::I32);
+        let result = self.wasm_local(array_vt);
+        let mut function = Function::new(self, name, &[array, index, value], &[array_vt]);
+        #[rustfmt::skip]
+        let _ = function
+            .extend_instructions(self)
+            .array_out_of_range(array, index, InRange::IndexOrSize, |then_s| {
+                let _ = then_s.local_get(array).return_();
+            })
+            .local_get(index)
+            .int_to_i32()
+            .local_set(at)
+            // result = [value] * (len + 1)
+            .local_get(value)
+            .local_get(array)
+            .array_len()
+            .i32_const(1)
+            .i32_add()
+            .array_new(array_index)
+            // result[0..at] = array[0..at]
+            .local_tee(result)
+            .i32_const(0)
+            .local_get(array)
+            .i32_const(0)
+            .local_get(at)
+            .array_copy(array_index, array_index)
+            // result[at + 1..] = array[at..]
+            .local_get(result)
+            .local_get(at)
+            .i32_const(1)
+            .i32_add()
+            .local_get(array)
+            .local_get(at)
+            .local_get(array)
+            .array_len()
+            .local_get(at)
+            .i32_sub()
+            .array_copy(array_index, array_index)
+            .local_get(result);
+        function.finish(self)
+    }
+
+    fn code_array_remove(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
+        let array_index = self.array_type_index(element);
+        let array_vt = val_type_ref(array_index);
+        let int_vt = self.repr.int.val_type();
+        let array = self.wasm_local(array_vt);
+        let index = self.wasm_local(int_vt);
+        let at = self.wasm_local(ValType::I32);
+        let len = self.wasm_local(ValType::I32);
+        let result = self.wasm_local(array_vt);
+        let mut function = Function::new(self, name, &[array, index], &[array_vt]);
+        #[rustfmt::skip]
+        let _ = function
+            .extend_instructions(self)
+            .array_out_of_range(array, index, InRange::Index, |then_s| {
+                let _ = then_s.local_get(array).return_();
+            })
+            .local_get(index)
+            .int_to_i32()
+            .local_set(at)
+            // len = array.len - 1
+            .local_get(array)
+            .array_len()
+            .i32_const(1)
+            .i32_sub()
+            .local_set(len)
+            // result = [array[0]] * len, array has an element at `at`
+            .local_get(array)
+            .i32_const(0)
+            .array_get(array_index)
+            .local_get(len)
+            .array_new(array_index)
+            // result[0..at] = array[0..at]
+            .local_tee(result)
+            .i32_const(0)
+            .local_get(array)
+            .i32_const(0)
+            .local_get(at)
+            .array_copy(array_index, array_index)
+            // result[at..] = array[at + 1..]
+            .local_get(result)
+            .local_get(at)
+            .local_get(array)
+            .local_get(at)
+            .i32_const(1)
+            .i32_add()
+            .local_get(len)
+            .local_get(at)
+            .i32_sub()
+            .array_copy(array_index, array_index)
+            .local_get(result);
+        function.finish(self)
+    }
+
+    fn code_array_from_list(&mut self, element: &Arc<Type>) -> FunctionId {
+        let array_index = self.array_type_index(element);
         let list_type = type_::list(element.clone());
         let cons = self.list_cons(&list_type);
         let array_vt = val_type_ref(array_index);
@@ -572,17 +597,20 @@ impl<'a> Generator<'a> {
 
 impl<'a, 'b> Instructions<'a, 'b> {
     /// Runs `then`, which leaves the function, unless the `Int` in `index`
-    /// is an index of `array`, or its size when `may_be_size`.
+    /// is `in_range` of `array`.
     fn array_out_of_range(
         &mut self,
         array: LocalId,
         index: LocalId,
-        may_be_size: bool,
+        in_range: InRange,
         then: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
         let _ = self.local_get(index).local_get(array).array_len();
-        if may_be_size {
-            let _ = self.i32_const(1).i32_add();
+        match in_range {
+            InRange::Index => {}
+            InRange::IndexOrSize => {
+                let _ = self.i32_const(1).i32_add();
+            }
         }
         self.i32_to_int().int_ge_u().if_(then)
     }
