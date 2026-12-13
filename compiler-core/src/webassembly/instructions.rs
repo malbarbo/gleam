@@ -151,7 +151,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         }
     }
 
-    /// Calls `function`, as a tail call when `tail`.
     /// A tail call, which leaves the function, so it decrements the depth of
     /// the calls first, and the function called counts itself.
     pub(super) fn return_call(&mut self, function: FunctionId) -> &mut Self {
@@ -201,6 +200,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
+    /// Calls `function`, as a tail call when `tail`.
     pub(super) fn call_maybe_tail(&mut self, function: FunctionId, tail: bool) -> &mut Self {
         if tail {
             self.return_call(function)

@@ -7101,8 +7101,6 @@ fn function_literal_name(location: SrcSpan, type_: &Arc<Type>, specialization: u
     .into()
 }
 
-/// The name of `type_` with the types qualified by their module, except
-/// the prelude ones, so different types have different names.
 /// Whether `specific` is `general` with its type variables replaced by some
 /// types, given the replacements already made in `bound`.
 fn is_instance(
@@ -7175,6 +7173,8 @@ fn are_instances(
             .all(|(general, specific)| is_instance(general, specific, bound))
 }
 
+/// The name of `type_` with the types qualified by their module, except
+/// the prelude ones, so different types have different names.
 fn qualified_type_name(type_: &Arc<Type>) -> EcoString {
     let mut name = EcoString::new();
     write_qualified_type_name(&mut name, &mut vec![], type_);
