@@ -12,13 +12,38 @@ use host::Direction;
 struct HostVariant {
     /// The name of its constructor.
     constructor: EcoString,
-    /// The type of the value that its conversion to JavaScript receives.
-    val_type: ValType,
-    /// The struct that a value of the custom type is cast to for it, when it is
-    /// cast.
-    cast: Option<TypeId>,
-    /// Its fields, which a value of an enum does not have.
-    record: Option<Record>,
+    value: HostValue,
+}
+
+/// What a value of a variant is.
+enum HostValue {
+    /// A value of an enum, which has no fields.
+    Enum,
+    /// The only variant of a type.
+    Struct(Record),
+    /// The variant of a union that is null, whose fields are not stored.
+    Null(Record),
+    /// A variant of a union with a struct, to which the value is cast.
+    Variant(Record),
+}
+
+impl HostValue {
+    fn record(&self) -> Option<&Record> {
+        match self {
+            HostValue::Enum => None,
+            HostValue::Struct(record) | HostValue::Null(record) | HostValue::Variant(record) => {
+                Some(record)
+            }
+        }
+    }
+
+    /// The struct to which a value of the union is cast.
+    fn cast(&self) -> Option<TypeId> {
+        match self {
+            HostValue::Enum | HostValue::Struct(_) | HostValue::Null(_) => None,
+            HostValue::Variant(record) => Some(record.type_index),
+        }
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -54,7 +79,7 @@ impl<'a> Generator<'a> {
             .into_iter()
             .enumerate()
             .map(|(index, variant)| {
-                let cast = variant.cast;
+                let cast = variant.value.cast();
                 (cast, self.function_variant_to_js(type_, index, variant))
             })
             .collect();
@@ -138,18 +163,14 @@ impl<'a> Generator<'a> {
                 .into_iter()
                 .map(|constructor| HostVariant {
                     constructor,
-                    val_type: ValType::I32,
-                    cast: None,
-                    record: None,
+                    value: HostValue::Enum,
                 })
                 .collect(),
             CustomType::Struct { custom_type } => {
                 let record = self.struct_record(type_, &custom_type, &args);
                 vec![HostVariant {
                     constructor: constructor_at(&custom_type, 0).name.clone(),
-                    val_type: val_type_ref(record.type_index),
-                    cast: None,
-                    record: Some(record),
+                    value: HostValue::Struct(record),
                 }]
             }
             CustomType::Union { custom_type } => {
@@ -157,15 +178,13 @@ impl<'a> Generator<'a> {
                 (0..custom_type.constructors.len())
                     .map(|index| {
                         let record = self.variant_record(type_, &custom_type, index, &args);
-                        let cast = (null != Some(index)).then_some(record.type_index);
                         HostVariant {
                             constructor: constructor_at(&custom_type, index).name.clone(),
-                            val_type: match cast {
-                                Some(type_index) => val_type_ref(type_index),
-                                None => self.val_type(type_),
+                            value: if null == Some(index) {
+                                HostValue::Null(record)
+                            } else {
+                                HostValue::Variant(record)
                             },
-                            cast,
-                            record: Some(record),
                         }
                     })
                     .collect()
@@ -230,8 +249,9 @@ impl<'a> Generator<'a> {
     /// the params of a function of the host.
     fn host_field_types(&self, variant: &HostVariant) -> Vec<Arc<Type>> {
         variant
-            .record
-            .iter()
+            .value
+            .record()
+            .into_iter()
             .flat_map(Record::types)
             .map(|type_| self.represent(type_))
             .collect()
@@ -248,12 +268,14 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let (module, name, _) = type_.named_type_information().expect("a named type");
         let types = self.host_field_types(&variant);
-        let HostVariant {
-            constructor,
-            val_type,
-            record,
-            ..
-        } = variant;
+        let HostVariant { constructor, value } = variant;
+        let val_type = match &value {
+            HostValue::Enum => ValType::I32,
+            HostValue::Null(_) => self.val_type(type_),
+            HostValue::Struct(record) | HostValue::Variant(record) => {
+                val_type_ref(record.type_index)
+            }
+        };
         let js_vts = self.js_val_types(&types, Direction::ToJs);
         let new = self.class_function(
             &module,
@@ -265,6 +287,7 @@ impl<'a> Generator<'a> {
         let has_fields = !types.is_empty();
         let code = move |s: &mut Self| {
             let conversions = s.conversion_calls(&types, Direction::ToJs);
+            let record = value.record();
             // params
             let value = s.wasm_local(val_type);
             let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
@@ -273,7 +296,7 @@ impl<'a> Generator<'a> {
                 for (field, conversion) in fields.iter().zip_eq(conversions) {
                     let _ = instructions
                         .local_get(value)
-                        .field_get(type_index, field.index)
+                        .field_get(*type_index, field.index)
                         .call_optional(conversion);
                 }
             }
@@ -300,7 +323,7 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let (module, name, _) = type_.named_type_information().expect("a named type");
         let types = self.host_field_types(&variant);
-        let constructor = variant.constructor;
+        let constructor = &variant.constructor;
         let getters: Vec<_> = types
             .iter()
             .enumerate()
@@ -316,7 +339,8 @@ impl<'a> Generator<'a> {
             .collect();
         let conversions = self.conversion_calls(&types, Direction::FromJs);
         let new = variant
-            .record
+            .value
+            .record()
             .map(|_| self.variant_constructor(types, type_.clone(), index));
         // params
         let value = self.wasm_local(EXTERNREF);
