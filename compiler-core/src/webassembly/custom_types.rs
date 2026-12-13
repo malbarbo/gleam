@@ -5,6 +5,7 @@
 //! represented, and their constructors.
 
 use super::*;
+use strum::{EnumString, IntoStaticStr};
 
 const OK_GENERIC_ID: u64 = u64::MAX;
 
@@ -39,7 +40,7 @@ pub(super) enum CustomType {
 }
 
 /// The external types of the builtins module whose values are wasm values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, IntoStaticStr)]
 pub(super) enum WasmExternal {
     I32,
     I64,
@@ -53,37 +54,7 @@ pub(super) enum WasmExternal {
 }
 
 impl WasmExternal {
-    pub(super) fn by_name(name: &str) -> Option<Self> {
-        match name {
-            "I32" => Some(WasmExternal::I32),
-            "I64" => Some(WasmExternal::I64),
-            "F32" => Some(WasmExternal::F32),
-            "F64" => Some(WasmExternal::F64),
-            "AnyRef" => Some(WasmExternal::AnyRef),
-            "Words" => Some(WasmExternal::Words),
-            "Cell" => Some(WasmExternal::Cell),
-            "JsValue" => Some(WasmExternal::JsValue),
-            _ => None,
-        }
-    }
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            WasmExternal::I32 => "I32",
-            WasmExternal::I64 => "I64",
-            WasmExternal::F32 => "F32",
-            WasmExternal::F64 => "F64",
-            WasmExternal::AnyRef => "AnyRef",
-            WasmExternal::Words => "Words",
-            WasmExternal::Cell => "Cell",
-            WasmExternal::JsValue => "JsValue",
-        }
-    }
-
-    /// Whether its values are numbers. The other types are only for the
-    /// runtime, which compares an `AnyRef` by the functions of its type, writes
-    /// only the bytes it creates, shares a cell by the bit arrays of the same
-    /// bytes, and converts the values of the host.
+    /// Whether its values are numbers.
     pub(super) fn is_number(self) -> bool {
         match self {
             WasmExternal::I32 | WasmExternal::I64 | WasmExternal::F32 | WasmExternal::F64 => true,
@@ -580,9 +551,13 @@ impl<'a> Generator<'a> {
 }
 
 /// The representation of the external type `name` of `package` whose values
-/// are wasm values.
+/// are wasm values. The ones that are not numbers are only for the runtime,
+/// which compares an `AnyRef` by the functions of its type, writes only the
+/// bytes it creates, shares a cell by the bit arrays of the same bytes, and
+/// converts the values of the host.
 fn wasm_external_type(package: &str, name: &str) -> Option<CustomType> {
-    WasmExternal::by_name(name)
+    name.parse::<WasmExternal>()
+        .ok()
         .filter(|external| package == RUNTIME_PACKAGE || external.is_number())
         .map(CustomType::External)
 }

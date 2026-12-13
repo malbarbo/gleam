@@ -161,7 +161,9 @@ pub fn is_wasm_number(type_: &Type) -> bool {
         .named_type_information()
         .is_some_and(|(_, name, arguments)| {
             arguments.is_empty()
-                && WasmExternal::by_name(&name).is_some_and(WasmExternal::is_number)
+                && name
+                    .parse::<WasmExternal>()
+                    .is_ok_and(WasmExternal::is_number)
         })
 }
 

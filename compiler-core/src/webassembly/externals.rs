@@ -367,7 +367,7 @@ impl<'a> Generator<'a> {
         }
         let show = |type_: &BuiltinType| match type_ {
             BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
-            BuiltinType::External(external) => external.name().into(),
+            BuiltinType::External(external) => <&str>::from(external).into(),
         };
         Err(Error::WrongBuiltinFunctionSignature {
             location: function.location,
