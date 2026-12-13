@@ -143,8 +143,8 @@ use crate::{
     STDLIB_PACKAGE_NAME,
     ast::{
         AssignName, AssignmentKind, BinOp, BitArrayOption, CallArg, ClauseGuard, Constant,
-        PIPE_VARIABLE, Pattern, Publicity, Statement, StringPrefixLeftSideAssignment, TypeAst,
-        TypeAstVar, TypedArg, TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant,
+        PIPE_VARIABLE, Pattern, Publicity, Statement, TypeAst, TypeAstVar, TypedArg,
+        TypedAssignment, TypedClause, TypedClauseGuard, TypedConstant,
         TypedConstantBitArraySegment, TypedCustomType, TypedExpr, TypedExprBitArraySegment,
         TypedFunction, TypedModule, TypedModuleConstant, TypedPattern, TypedPatternBitArraySegment,
         TypedRecordConstructor, TypedRecordConstructorArg, TypedStatement,

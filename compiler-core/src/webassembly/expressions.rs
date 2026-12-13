@@ -541,7 +541,7 @@ impl<'a> Generator<'a> {
 
     fn assignment(
         &mut self,
-        mut scope: Scope,
+        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
         assignment: &TypedAssignment,
         result: bool,
@@ -549,22 +549,25 @@ impl<'a> Generator<'a> {
         if let Pattern::Variable { location, .. } = &assignment.pattern {
             self.bind(*location, &assignment.value);
         }
-        let fail_target = instructions.no_fail_target();
         let _ = instructions.expression(self, scope.clone(), &assignment.value);
+        let mut match_ = Match {
+            scope,
+            fail_target: instructions.no_fail_target(),
+        };
         // The value of the assignment is the value of its expression
         if !result {
-            let _ = instructions.pattern(self, &mut scope, &assignment.pattern, fail_target);
+            let _ = instructions.pattern(self, &mut match_, &assignment.pattern);
         } else if let Pattern::Variable { name, .. } = &assignment.pattern {
             let _ = instructions
-                .pattern(self, &mut scope, &assignment.pattern, fail_target)
-                .local_get(scope.local(name));
+                .pattern(self, &mut match_, &assignment.pattern)
+                .local_get(match_.scope.local(name));
         } else {
             let right = self.named_local(&assignment.type_(), "assignment", assignment.location);
             let _ = instructions
                 .local_tee(right)
-                .pattern(self, &mut scope, &assignment.pattern, fail_target)
+                .pattern(self, &mut match_, &assignment.pattern)
                 .local_get(right);
         }
-        scope
+        match_.scope
     }
 }

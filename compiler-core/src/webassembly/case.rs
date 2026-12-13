@@ -87,24 +87,26 @@ impl<'a> Generator<'a> {
         patterns: &[TypedPattern],
         guard: Option<&TypedClauseGuard>,
     ) -> Scope {
-        let mut scope = scope.clone();
-        let block_id = block_b.id();
+        let mut match_ = Match {
+            scope: scope.clone(),
+            fail_target: block_b.id(),
+        };
         for (pattern, subject_local) in patterns
             .iter()
             .zip(subjects_locals)
             .filter(|(pattern, _)| !pattern.is_discard())
         {
             let _ = block_b.local_get(*subject_local);
-            scope = self._pattern(scope, block_b, pattern, block_id);
+            self._pattern(&mut match_, block_b, pattern);
         }
         // All patterns matched — check guard if present
         if let Some(guard) = guard {
             let _ = block_b
-                .clause_guard(self, &scope, guard)
+                .clause_guard(self, &match_.scope, guard)
                 .bool_not()
-                .br_if(block_id);
+                .br_if(match_.fail_target);
         }
-        scope
+        match_.scope
     }
 
     /// Tries the alternative patterns of `clause` in order, and branches out

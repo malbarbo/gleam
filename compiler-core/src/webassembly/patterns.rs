@@ -6,6 +6,20 @@
 
 use super::*;
 
+/// A value being matched with its pattern.
+pub(super) struct Match {
+    /// The variables in scope, with the ones that the pattern binds.
+    pub(super) scope: Scope,
+    /// The block to branch out of when the value does not match.
+    pub(super) fail_target: InstrSeqId,
+}
+
+impl Match {
+    pub(super) fn bind(&mut self, name: &EcoString, local: LocalId) {
+        self.scope = self.scope.insert_local(name.clone(), local);
+    }
+}
+
 /// A matched tuple or record, held in the local `value`, whose fields are
 /// matched against sub-patterns.
 #[derive(Clone, Copy)]
@@ -97,18 +111,19 @@ impl<'a> Generator<'a> {
         };
         // The message does not see the variables of the pattern.
         let message_scope = scope.clone();
-        let mut scope = scope;
         let _ = instructions.block_(result_type, |skip_b| {
             let skip_id = skip_b.id();
             let _ = skip_b.block_(InstrSeqType::Simple(None), |fail_b| {
-                let fail_id = fail_b.id();
-                let _ =
-                    fail_b
-                        .local_get(right)
-                        .pattern(self, &mut scope, &assignment.pattern, fail_id);
+                let mut match_ = Match {
+                    scope,
+                    fail_target: fail_b.id(),
+                };
+                let _ = fail_b
+                    .local_get(right)
+                    .pattern(self, &mut match_, &assignment.pattern);
                 // Pattern matched — remaining statements run here.
                 if !remaining.is_empty() {
-                    self.statements(fail_b, scope.clone(), remaining, tail);
+                    self.statements(fail_b, match_.scope, remaining, tail);
                 } else {
                     let _ = fail_b.local_get(right);
                 }
@@ -142,11 +157,10 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn _pattern(
         &mut self,
-        mut scope: Scope,
+        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
-        fail_target: InstrSeqId,
-    ) -> Scope {
+    ) {
         match pattern {
             Pattern::Discard { .. } => {
                 let _ = instructions.drop();
@@ -155,13 +169,13 @@ impl<'a> Generator<'a> {
                 let _ = instructions
                     .int_const(int_value)
                     .int_ne()
-                    .br_if(fail_target);
+                    .br_if(match_.fail_target);
             }
             Pattern::Float { value, .. } => {
                 let _ = instructions
                     .float_const(value)
                     .float_ne()
-                    .br_if(fail_target);
+                    .br_if(match_.fail_target);
             }
             Pattern::String { value, .. } => {
                 let index = self.string_index(value);
@@ -170,7 +184,7 @@ impl<'a> Generator<'a> {
                     .global_as_non_null(index)
                     .eq(eq)
                     .bool_not()
-                    .br_if(fail_target);
+                    .br_if(match_.fail_target);
             }
             Pattern::List {
                 elements,
@@ -178,43 +192,8 @@ impl<'a> Generator<'a> {
                 type_,
                 ..
             } => {
-                let cons_index = self.list_cons_type(type_);
-                let (rest_field, first_field) = self.list_cons_fields(type_);
-                let right = self.pattern_local(pattern);
-                let _ = instructions.local_set(right);
-                // The rest after the last element is needed only to check or bind it.
-                let rest = tail.as_ref().is_none_or(|tail| !tail.pattern.is_discard());
-                for (i, element) in elements.iter().enumerate() {
-                    let _ = instructions
-                        .local_get(right)
-                        .ref_is_null()
-                        .br_if(fail_target);
-                    if !element.is_discard() {
-                        let _ = instructions
-                            .local_get(right)
-                            .variant_field_get(cons_index, first_field);
-                        scope = self._pattern(scope, instructions, element, fail_target);
-                    }
-                    if rest || i + 1 < elements.len() {
-                        let _ = instructions
-                            .local_get(right)
-                            .ref_cast_non_null(HeapType::Concrete(cons_index))
-                            .struct_get(cons_index, rest_field)
-                            .local_set(right);
-                    }
-                }
-                if let Some(tail) = tail {
-                    if !tail.pattern.is_discard() {
-                        let _ = instructions.local_get(right);
-                        scope = self._pattern(scope, instructions, &tail.pattern, fail_target);
-                    }
-                } else {
-                    let _ = instructions
-                        .local_get(right)
-                        .ref_is_null()
-                        .bool_not()
-                        .br_if(fail_target);
-                }
+                let tail = tail.as_ref().map(|tail| &tail.pattern);
+                self.list_pattern(match_, instructions, pattern, type_, elements, tail);
             }
             Pattern::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
@@ -222,13 +201,12 @@ impl<'a> Generator<'a> {
                 let value = self.pattern_local(pattern);
                 let _ = instructions.local_set(value).patterns(
                     self,
-                    &mut scope,
+                    match_,
                     Fields::Struct {
                         value,
                         record: &record,
                     },
                     elements.iter(),
-                    fail_target,
                 );
             }
             Pattern::Constructor {
@@ -239,87 +217,11 @@ impl<'a> Generator<'a> {
             } => {
                 // The name as written can be an alias of an imported constructor.
                 let name = &constructor.expect_ref("inferred pattern constructor").name;
-                let (custom_type, args) = self.custom_type_expect(type_);
-                match custom_type {
-                    // The value of an enum with one value is that value, so
-                    // it matches without a check, as an irrefutable `let`.
-                    CustomType::Enum { values } if values.len() == 1 => {
-                        let _ = instructions.drop();
-                    }
-                    CustomType::Enum { values } => {
-                        let value = Self::enum_value_index(&values, name);
-                        let _ = instructions
-                            .i32_const(value as i32)
-                            .i32_ne()
-                            .br_if(fail_target);
-                    }
-                    CustomType::Struct { custom_type } => {
-                        let record = self.struct_record(type_, &custom_type, &args);
-                        assert_eq!(record.fields.len(), arguments.len());
-                        let value = self.pattern_local(pattern);
-                        let _ = instructions.local_set(value).patterns(
-                            self,
-                            &mut scope,
-                            Fields::Struct {
-                                value,
-                                record: &record,
-                            },
-                            arguments.iter().map(|arg| &arg.value),
-                            fail_target,
-                        );
-                    }
-                    CustomType::Union { custom_type } => {
-                        let tag = constructor_position(&custom_type, name);
-                        let layout = self.union_layout(type_);
-                        let record = self.variant_record(type_, &custom_type, tag, &args);
-                        let right = self.pattern_local(pattern);
-                        if layout.null() == Some(tag) {
-                            // The variant is null, its fields, of unit types,
-                            // are not stored.
-                            let _ = instructions
-                                .local_tee(right)
-                                .ref_is_null()
-                                .bool_not()
-                                .br_if(fail_target);
-                        } else {
-                            let supertype_index =
-                                self.mono_union_supertype_index(type_, &custom_type);
-                            self.constructed(type_, tag);
-                            let _ = instructions.local_tee(right);
-                            if layout.null().is_some() {
-                                let _ = instructions.ref_is_null().br_if(fail_target);
-                                if layout.is_tagged() {
-                                    let _ = instructions.local_get(right);
-                                }
-                            }
-                            if layout.is_tagged() {
-                                let _ = instructions
-                                    .struct_get(supertype_index, 0)
-                                    .i32_const(tag as i32)
-                                    .i32_ne()
-                                    .br_if(fail_target);
-                            }
-                        }
-                        let fields = Fields::Variant {
-                            value: right,
-                            record: &record,
-                        };
-                        let _ = instructions.patterns(
-                            self,
-                            &mut scope,
-                            fields,
-                            arguments.iter().map(|arg| &arg.value),
-                            fail_target,
-                        );
-                    }
-                    CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
-                        panic!("external types should not reach code generation")
-                    }
-                };
+                self.constructor_pattern(match_, instructions, pattern, name, type_, arguments);
             }
             Pattern::Variable { name, .. } => {
                 let right = self.named_local(&pattern.type_(), name, pattern.location());
-                scope = scope.insert_local(name.clone(), right);
+                match_.bind(name, right);
                 let _ = instructions.local_set(right);
             }
             Pattern::StringPrefix {
@@ -328,36 +230,22 @@ impl<'a> Generator<'a> {
                 right_side_assignment,
                 ..
             } => {
-                let subject = self.pattern_local(pattern);
-                let starts_with =
-                    self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
-                let prefix_index = self.string_index(left_side_string);
-
-                let _ = instructions
-                    .local_tee(subject)
-                    .global_as_non_null(prefix_index)
-                    .call(starts_with)
-                    .bool_not()
-                    .br_if(fail_target);
-
-                if let Some(StringPrefixLeftSideAssignment { name, .. }) = left_side_assignment {
-                    let local = self.wasm_local(self.repr.string.val_type());
-                    scope = scope.insert_local(name.clone(), local);
-                    let _ = instructions
-                        .global_as_non_null(prefix_index)
-                        .local_set(local);
-                }
-
-                if let AssignName::Variable(name) = right_side_assignment {
-                    let rest_local = self.wasm_local(self.repr.string.val_type());
-                    scope = scope.insert_local(name.clone(), rest_local);
-                    let _ = instructions
-                        .string_drop_prefix(subject, &convert_string_escape_chars(left_side_string))
-                        .local_set(rest_local);
-                }
+                let prefix = left_side_assignment.as_ref().map(|prefix| &prefix.name);
+                let rest = match right_side_assignment {
+                    AssignName::Variable(name) => Some(name),
+                    AssignName::Discard(_) => None,
+                };
+                self.string_prefix_pattern(
+                    match_,
+                    instructions,
+                    pattern,
+                    left_side_string,
+                    prefix,
+                    rest,
+                );
             }
             Pattern::BitArray { segments, .. } => {
-                scope = self.pattern_bit_array(scope, instructions, pattern, segments, fail_target);
+                self.pattern_bit_array(match_, instructions, pattern, segments);
             }
             Pattern::BitArraySize(_) => {
                 panic!("bit array sizes are matched with their segments")
@@ -368,24 +256,198 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let right = self.pattern_local(pattern);
-                scope = scope.insert_local(name.clone(), right);
+                match_.bind(name, right);
                 let _ = instructions.local_tee(right);
-                scope = self._pattern(scope, instructions, inner, fail_target);
+                self._pattern(match_, instructions, inner);
             }
             Pattern::Invalid { .. } => {
                 panic!("invalid patterns should not reach code generation")
             }
         }
-        scope
+    }
+
+    /// Matches the list on the stack with the list `pattern`.
+    fn list_pattern(
+        &mut self,
+        match_: &mut Match,
+        instructions: &mut Instructions<'_, '_>,
+        pattern: &TypedPattern,
+        type_: &Arc<Type>,
+        elements: &[TypedPattern],
+        tail: Option<&TypedPattern>,
+    ) {
+        let cons_index = self.list_cons_type(type_);
+        let (rest_field, first_field) = self.list_cons_fields(type_);
+        let right = self.pattern_local(pattern);
+        let _ = instructions.local_set(right);
+        // The rest after the last element is needed only to check or bind it.
+        let rest = tail.is_none_or(|tail| !tail.is_discard());
+        for (i, element) in elements.iter().enumerate() {
+            let _ = instructions
+                .local_get(right)
+                .ref_is_null()
+                .br_if(match_.fail_target);
+            if !element.is_discard() {
+                let _ = instructions
+                    .local_get(right)
+                    .variant_field_get(cons_index, first_field);
+                self._pattern(match_, instructions, element);
+            }
+            if rest || i + 1 < elements.len() {
+                let _ = instructions
+                    .local_get(right)
+                    .ref_cast_non_null(HeapType::Concrete(cons_index))
+                    .struct_get(cons_index, rest_field)
+                    .local_set(right);
+            }
+        }
+        if let Some(tail) = tail {
+            if !tail.is_discard() {
+                let _ = instructions.local_get(right);
+                self._pattern(match_, instructions, tail);
+            }
+        } else {
+            let _ = instructions
+                .local_get(right)
+                .ref_is_null()
+                .bool_not()
+                .br_if(match_.fail_target);
+        }
+    }
+
+    /// Matches the value on the stack with `pattern`, of the constructor `name`
+    /// of `type_`.
+    fn constructor_pattern(
+        &mut self,
+        match_: &mut Match,
+        instructions: &mut Instructions<'_, '_>,
+        pattern: &TypedPattern,
+        name: &EcoString,
+        type_: &Arc<Type>,
+        arguments: &[CallArg<TypedPattern>],
+    ) {
+        let (custom_type, args) = self.custom_type_expect(type_);
+        match custom_type {
+            // The value of an enum with one value is that value, so it matches
+            // without a check, as an irrefutable `let`.
+            CustomType::Enum { values } if values.len() == 1 => {
+                let _ = instructions.drop();
+            }
+            CustomType::Enum { values } => {
+                let value = Self::enum_value_index(&values, name);
+                let _ = instructions
+                    .i32_const(value as i32)
+                    .i32_ne()
+                    .br_if(match_.fail_target);
+            }
+            CustomType::Struct { custom_type } => {
+                let record = self.struct_record(type_, &custom_type, &args);
+                assert_eq!(record.fields.len(), arguments.len());
+                let value = self.pattern_local(pattern);
+                let _ = instructions.local_set(value).patterns(
+                    self,
+                    match_,
+                    Fields::Struct {
+                        value,
+                        record: &record,
+                    },
+                    arguments.iter().map(|arg| &arg.value),
+                );
+            }
+            CustomType::Union { custom_type } => {
+                let tag = constructor_position(&custom_type, name);
+                let layout = self.union_layout(type_);
+                let record = self.variant_record(type_, &custom_type, tag, &args);
+                let right = self.pattern_local(pattern);
+                if layout.null() == Some(tag) {
+                    // The variant is null, its fields, of unit types, are not
+                    // stored.
+                    let _ = instructions
+                        .local_tee(right)
+                        .ref_is_null()
+                        .bool_not()
+                        .br_if(match_.fail_target);
+                } else {
+                    let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
+                    self.constructed(type_, tag);
+                    let _ = instructions.local_tee(right);
+                    if layout.null().is_some() {
+                        let _ = instructions.ref_is_null().br_if(match_.fail_target);
+                        if layout.is_tagged() {
+                            let _ = instructions.local_get(right);
+                        }
+                    }
+                    if layout.is_tagged() {
+                        let _ = instructions
+                            .struct_get(supertype_index, 0)
+                            .i32_const(tag as i32)
+                            .i32_ne()
+                            .br_if(match_.fail_target);
+                    }
+                }
+                let fields = Fields::Variant {
+                    value: right,
+                    record: &record,
+                };
+                let _ = instructions.patterns(
+                    self,
+                    match_,
+                    fields,
+                    arguments.iter().map(|arg| &arg.value),
+                );
+            }
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
+                panic!("external types should not reach code generation")
+            }
+        }
+    }
+
+    /// Matches the string on the stack with `pattern`, the literal `prefix` and
+    /// a rest, and binds them to `prefix_name` and `rest_name`.
+    fn string_prefix_pattern(
+        &mut self,
+        match_: &mut Match,
+        instructions: &mut Instructions<'_, '_>,
+        pattern: &TypedPattern,
+        prefix: &EcoString,
+        prefix_name: Option<&EcoString>,
+        rest_name: Option<&EcoString>,
+    ) {
+        let subject = self.pattern_local(pattern);
+        let starts_with =
+            self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
+        let prefix_index = self.string_index(prefix);
+
+        let _ = instructions
+            .local_tee(subject)
+            .global_as_non_null(prefix_index)
+            .call(starts_with)
+            .bool_not()
+            .br_if(match_.fail_target);
+
+        if let Some(name) = prefix_name {
+            let local = self.wasm_local(self.repr.string.val_type());
+            match_.bind(name, local);
+            let _ = instructions
+                .global_as_non_null(prefix_index)
+                .local_set(local);
+        }
+
+        if let Some(name) = rest_name {
+            let rest_local = self.wasm_local(self.repr.string.val_type());
+            match_.bind(name, rest_local);
+            let _ = instructions
+                .string_drop_prefix(subject, &convert_string_escape_chars(prefix))
+                .local_set(rest_local);
+        }
     }
 
     pub(super) fn _patterns<'b>(
         &mut self,
-        scope: &mut Scope,
+        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'b Pattern<Arc<Type>>>,
-        fail_target: InstrSeqId,
     ) {
         for (index, element) in elements
             .into_iter()
@@ -404,7 +466,7 @@ impl<'a> Generator<'a> {
                     .ref_cast_non_null(HeapType::Concrete(type_index))
                     .struct_get(type_index, field),
             };
-            *scope = self._pattern(scope.clone(), instructions, element, fail_target);
+            self._pattern(match_, instructions, element);
         }
     }
 }

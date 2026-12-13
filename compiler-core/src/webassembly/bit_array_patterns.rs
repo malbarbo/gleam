@@ -17,14 +17,14 @@ struct Position {
     local: Option<LocalId>,
 }
 
-/// The locals of a bit array pattern while its segments are matched.
-struct Matching {
+/// A bit array being matched with the segments of its pattern.
+struct BitArrayMatch<'m> {
+    match_: &'m mut Match,
     /// The bit array.
     bits: LocalId,
     /// Its size.
     size: LocalId,
     position: Position,
-    fail_target: InstrSeqId,
 }
 
 impl Generator<'_> {
@@ -34,17 +34,16 @@ impl Generator<'_> {
     /// other one checks that the bit array has its bits before reading them.
     pub(super) fn pattern_bit_array(
         &mut self,
-        mut scope: Scope,
+        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
         segments: &[TypedPatternBitArraySegment],
-        fail_target: InstrSeqId,
-    ) -> Scope {
-        let mut matching = Matching {
+    ) {
+        let mut matching = BitArrayMatch {
+            match_,
             bits: self.pattern_local(pattern),
             size: self.wasm_local(self.repr.int.val_type()),
             position: Position::default(),
-            fail_target,
         };
         let _ = instructions.local_set(matching.bits);
         self.push_bit_size(instructions, matching.bits);
@@ -66,12 +65,11 @@ impl Generator<'_> {
                 );
             }
             let last = index + 1 == segments.len();
-            scope = self.pattern_segment(scope, instructions, &mut matching, segment, last);
+            self.pattern_segment(instructions, &mut matching, segment, last);
         }
         if ends_with_literal {
             self.pattern_literal(instructions, &mut matching, literal, true);
         }
-        scope
     }
 
     /// Compares the bits of the bit array at the position with `bits`, the
@@ -81,7 +79,7 @@ impl Generator<'_> {
     fn pattern_literal(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        matching: &mut Matching,
+        matching: &mut BitArrayMatch<'_>,
         bits: Bits,
         last: bool,
     ) {
@@ -109,7 +107,7 @@ impl Generator<'_> {
                 .call(read)
                 .int_const(&bits.unsigned())
                 .int_ne()
-                .br_if(matching.fail_target);
+                .br_if(matching.match_.fail_target);
         } else {
             let match_ = self.runtime_function_id(
                 BIT_ARRAY_MODULE,
@@ -123,7 +121,7 @@ impl Generator<'_> {
                 .global_as_non_null(global)
                 .call(match_)
                 .bool_not()
-                .br_if(matching.fail_target);
+                .br_if(matching.match_.fail_target);
         }
         if !last {
             self.advance(instructions, matching, size);
@@ -134,15 +132,14 @@ impl Generator<'_> {
     /// pattern when it is.
     fn pattern_segment(
         &mut self,
-        mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
-        matching: &mut Matching,
+        matching: &mut BitArrayMatch<'_>,
         segment: &TypedPatternBitArraySegment,
         last: bool,
-    ) -> Scope {
+    ) {
         let kind = SegmentKind::of(segment);
         if let SegmentKind::Codepoint(encoding) = kind {
-            return self.pattern_codepoint(scope, instructions, matching, segment, encoding, last);
+            return self.pattern_codepoint(instructions, matching, segment, encoding, last);
         }
         let value = segment.value.as_ref();
         if let Pattern::Assign { name, pattern, .. } = value
@@ -159,23 +156,20 @@ impl Generator<'_> {
             let local = self.pattern_local(value);
             let index = self.string_index(string);
             let _ = instructions.global_as_non_null(index).local_set(local);
-            return scope.insert_local(name.clone(), local);
+            matching.match_.bind(name, local);
+            return;
         }
         if let Pattern::Int { int_value, .. } = value
             && !self.repr.int.fits(int_value)
         {
             // No bits that are read are the value.
-            let _ = instructions.br(matching.fail_target);
-            return scope;
+            let _ = instructions.br(matching.match_.fail_target);
+            return;
         }
         let size = match segment.size() {
-            Some(Pattern::BitArraySize(size)) => Some(self.pattern_segment_size(
-                &scope,
-                instructions,
-                matching,
-                size,
-                segment.unit(),
-            )),
+            Some(Pattern::BitArraySize(size)) => {
+                Some(self.pattern_segment_size(instructions, matching, size, segment.unit()))
+            }
             Some(size) => panic!("invalid bit array segment size {size:?}"),
             None => match kind {
                 SegmentKind::Int(_) => Some(SegmentSize::Constant(8)),
@@ -200,7 +194,7 @@ impl Generator<'_> {
                         .int_and()
                         .int_eqz()
                         .bool_not()
-                        .br_if(matching.fail_target);
+                        .br_if(matching.match_.fail_target);
                 } else {
                     let _ = instructions.drop();
                 }
@@ -244,7 +238,7 @@ impl Generator<'_> {
                     .float_sub()
                     .float_const("0.0")
                     .float_ne()
-                    .br_if(matching.fail_target)
+                    .br_if(matching.match_.fail_target)
                     .local_get(float);
             }
             if let Pattern::Float { value, .. } = value {
@@ -261,28 +255,26 @@ impl Generator<'_> {
                         .i64_const(value.to_bits() as i64)
                         .i64_ne(),
                 };
-                let _ = instructions.br_if(matching.fail_target);
+                let _ = instructions.br_if(matching.match_.fail_target);
             } else {
-                scope = self._pattern(scope, instructions, value, matching.fail_target);
+                self._pattern(matching.match_, instructions, value);
             }
         }
         if !last {
             self.advance(instructions, matching, size);
         }
-        scope
     }
 
     /// Matches the code point `segment`, whose size is the size of the code
     /// point that is read.
     fn pattern_codepoint(
         &mut self,
-        mut scope: Scope,
         instructions: &mut Instructions<'_, '_>,
-        matching: &mut Matching,
+        matching: &mut BitArrayMatch<'_>,
         segment: &TypedPatternBitArraySegment,
         encoding: Encoding,
         last: bool,
-    ) -> Scope {
+    ) {
         let read = match encoding {
             Encoding::Utf8 => "bit_array_read_codepoint_utf8",
             Encoding::Utf16(_) => "bit_array_read_codepoint_utf16",
@@ -301,7 +293,7 @@ impl Generator<'_> {
             .local_tee(codepoint)
             .int_const(&0.into())
             .int_lt()
-            .br_if(matching.fail_target);
+            .br_if(matching.match_.fail_target);
         let size = if let Encoding::Utf32(_) = encoding {
             SegmentSize::Constant(32)
         } else {
@@ -315,21 +307,19 @@ impl Generator<'_> {
         }
         if !segment.value.is_discard() {
             let _ = instructions.local_get(codepoint).int_to_i32();
-            scope = self._pattern(scope, instructions, &segment.value, matching.fail_target);
+            self._pattern(matching.match_, instructions, &segment.value);
         }
         if !last {
             self.advance(instructions, matching, size);
         }
-        scope
     }
 
     /// The size in bits of a segment of `size` in `unit`s, in a local that
     /// fails the match when it is negative, unless it is constant.
     fn pattern_segment_size(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
-        matching: &Matching,
+        matching: &BitArrayMatch<'_>,
         size: &TypedBitArraySize,
         unit: u8,
     ) -> SegmentSize {
@@ -340,13 +330,15 @@ impl Generator<'_> {
             return match (size * unit).to_u64() {
                 Some(size) => SegmentSize::Constant(size.min(max)),
                 None => {
-                    let _ = instructions.bool_const(true).br_if(matching.fail_target);
+                    let _ = instructions
+                        .bool_const(true)
+                        .br_if(matching.match_.fail_target);
                     SegmentSize::Constant(0)
                 }
             };
         }
         let local = self.wasm_local(self.repr.int.val_type());
-        self.bit_array_size(scope, instructions, size);
+        self.bit_array_size(&matching.match_.scope, instructions, size);
         if unit != 1 {
             let _ = instructions.int_const(&unit.into());
             self.int_operation(instructions, IntOperation::Mul, size.location().start);
@@ -355,7 +347,7 @@ impl Generator<'_> {
             .local_tee(local)
             .int_const(&0.into())
             .int_lt()
-            .br_if(matching.fail_target);
+            .br_if(matching.match_.fail_target);
         SegmentSize::Local(local)
     }
 
@@ -431,7 +423,7 @@ impl Generator<'_> {
     fn check_room(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        matching: &Matching,
+        matching: &BitArrayMatch<'_>,
         size: &SegmentSize,
         last: bool,
     ) {
@@ -446,7 +438,7 @@ impl Generator<'_> {
         } else {
             instructions.int_lt()
         };
-        let _ = instructions.br_if(matching.fail_target);
+        let _ = instructions.br_if(matching.match_.fail_target);
     }
 
     /// Returns `true` if the module checks `Int` overflow and the integer of
@@ -475,7 +467,7 @@ impl Generator<'_> {
     fn check_int_fits(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        matching: &Matching,
+        matching: &BitArrayMatch<'_>,
         size: &SegmentSize,
         endianness: Endianness,
         segment: &TypedPatternBitArraySegment,
@@ -511,7 +503,7 @@ impl Generator<'_> {
     fn push_read_arguments(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        matching: &Matching,
+        matching: &BitArrayMatch<'_>,
         size: &SegmentSize,
     ) {
         push_bits_at(instructions, matching);
@@ -531,7 +523,7 @@ impl Generator<'_> {
     fn advance(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        matching: &mut Matching,
+        matching: &mut BitArrayMatch<'_>,
         size: SegmentSize,
     ) {
         match size {
@@ -557,7 +549,7 @@ impl Generator<'_> {
 }
 
 /// Pushes the bit array of a pattern and the position.
-fn push_bits_at(instructions: &mut Instructions<'_, '_>, matching: &Matching) {
+fn push_bits_at(instructions: &mut Instructions<'_, '_>, matching: &BitArrayMatch<'_>) {
     let _ = instructions.local_get(matching.bits);
     push_position(instructions, &matching.position);
 }

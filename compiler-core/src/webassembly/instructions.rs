@@ -521,11 +521,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn pattern(
         &mut self,
         generator: &mut Generator<'_>,
-        scope: &mut Scope,
+        match_: &mut Match,
         pattern: &TypedPattern,
-        fail_target: InstrSeqId,
     ) -> &mut Self {
-        *scope = generator._pattern(scope.clone(), self, pattern, fail_target);
+        generator._pattern(match_, self, pattern);
         self
     }
 
@@ -539,12 +538,11 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn patterns<'c>(
         &mut self,
         generator: &mut Generator<'_>,
-        scope: &mut Scope,
+        match_: &mut Match,
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'c Pattern<Arc<Type>>>,
-        fail_target: InstrSeqId,
     ) -> &mut Self {
-        generator._patterns(scope, self, fields, elements, fail_target);
+        generator._patterns(match_, self, fields, elements);
         self
     }
 
