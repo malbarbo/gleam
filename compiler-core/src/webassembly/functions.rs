@@ -222,7 +222,7 @@ impl<'a> Generator<'a> {
         let mut code = Function::new(self, &name, &all_param_ids, &results);
         let counts_stack_depth = self.counts_stack_depth();
         if counts_stack_depth {
-            code.count_stack_depth(self.stack_depth().0);
+            code.count_stack_depth(self.stack_depth().depth);
         }
         let mut instructions = code.extend_instructions(self);
         let captures_locals = match (closure, first_locals.as_slice()) {

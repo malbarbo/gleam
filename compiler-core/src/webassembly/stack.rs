@@ -21,6 +21,14 @@ use super::*;
 /// The global that the host can change, see `stack`.
 const STACK_LIMIT: &str = "_stack_limit";
 
+/// The globals that limit the depth of the calls.
+#[derive(Clone, Copy)]
+pub(super) struct StackDepth {
+    pub(super) depth: GlobalId,
+    /// Exported, so the host can change it.
+    pub(super) limit: GlobalId,
+}
+
 impl Generator<'_> {
     /// Returns `true` if the functions of the module that is being compiled
     /// count in the depth of the calls, `false` otherwise.
@@ -28,9 +36,7 @@ impl Generator<'_> {
         self.config.stack_overflow == WasmStackOverflow::Fail && !self.in_runtime()
     }
 
-    /// The global of the depth of the calls, and the exported global of its
-    /// limit.
-    pub(super) fn stack_depth(&mut self) -> (GlobalId, GlobalId) {
+    pub(super) fn stack_depth(&mut self) -> StackDepth {
         if let Some(globals) = self.stack_depth {
             return globals;
         }
@@ -41,8 +47,9 @@ impl Generator<'_> {
         let limit = ConstExpr::Value(Value::I32(limit));
         let limit = self.add_global(STACK_LIMIT, ValType::I32, limit, true);
         let _ = self.wasm_module.exports.add(STACK_LIMIT, limit);
-        self.stack_depth = Some((depth, limit));
-        (depth, limit)
+        let globals = StackDepth { depth, limit };
+        self.stack_depth = Some(globals);
+        globals
     }
 
     /// Adds 1 to the depth of the calls when a function starts at `start`,
@@ -53,7 +60,7 @@ impl Generator<'_> {
         scope: Scope,
         start: u32,
     ) {
-        let (depth, limit) = self.stack_depth();
+        let StackDepth { depth, limit } = self.stack_depth();
         let _ = instructions
             .global_get(depth)
             .i32_const(1)

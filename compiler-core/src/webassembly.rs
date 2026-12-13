@@ -420,8 +420,8 @@ struct Generator<'a> {
     state_global: Option<GlobalId>,
     /// The functions that check the `Int` operations, see `overflow`.
     checked_int: HashMap<IntOperation, FunctionId>,
-    /// The globals of the depth of the calls and of its limit, see `stack`.
-    stack_depth: Option<(GlobalId, GlobalId)>,
+    /// With `stack_overflow = "fail"`, see `stack`.
+    stack_depth: Option<stack::StackDepth>,
     /// With `call_lines`, see `lines`.
     lines: Option<lines::LineRecords>,
     /// Whether the program runs in a JavaScript host, see `panic`: always

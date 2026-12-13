@@ -42,18 +42,25 @@ pub(super) enum Failure<'e> {
     StackOverflow,
 }
 
+/// What represents a failure in the runtime.
+struct FailureNames {
+    /// The variant of `Cause`.
+    cause: &'static str,
+    /// The function that gives its `Kind`.
+    kind: &'static str,
+}
+
 impl Failure<'_> {
-    /// The variant of `Cause` in the runtime, and the function of the runtime
-    /// that gives its `Kind`.
-    fn names(&self) -> (&'static str, &'static str) {
-        match self {
+    fn names(&self) -> FailureNames {
+        let (cause, kind) = match self {
             Failure::Panic => ("Panic", "kind_panic"),
             Failure::Todo => ("Todo", "kind_todo"),
             Failure::LetAssert { .. } => ("LetAssert", "kind_let_assert"),
             Failure::Assert { .. } => ("Assert", "kind_assert"),
             Failure::IntOverflow => ("IntOverflow", "kind_int_overflow"),
             Failure::StackOverflow => ("StackOverflow", "kind_stack_overflow"),
-        }
+        };
+        FailureNames { cause, kind }
     }
 }
 
@@ -198,12 +205,12 @@ impl<'a> Generator<'a> {
 
     /// Makes the `Cause` of the failure with `names`, whose values are on the
     /// stack, or pushes its `Kind`, see `keeps_failures`.
-    fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, (cause, kind): (&str, &str)) {
+    fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, names: FailureNames) {
         let function = if self.keeps_failures() {
-            self.failure_constructor("Cause", cause)
+            self.failure_constructor("Cause", names.cause)
         } else {
             let type_ = self.runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
-            self.runtime_function_id(FAILURE_MODULE, kind, vec![], type_)
+            self.runtime_function_id(FAILURE_MODULE, names.kind, vec![], type_)
         };
         let _ = instructions.call(function);
     }
@@ -636,8 +643,8 @@ impl<'a> Generator<'a> {
         let arena_mark = self.rust_function(ARENA_MARK);
         let arena_release = self.rust_function(ARENA_RELEASE);
         // The depth of the calls goes back with the arena.
-        let stack_depth =
-            (self.config.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
+        let stack_depth = (self.config.stack_overflow == WasmStackOverflow::Fail)
+            .then(|| self.stack_depth().depth);
         // params
         let run = self.wasm_local(run_vt);
         // locals
@@ -748,8 +755,8 @@ impl<'a> Generator<'a> {
         let arena_mark = self.rust_function(ARENA_MARK);
         let arena_release = self.rust_function(ARENA_RELEASE);
         let reset_stack_pointer = self.linker.reset_stack_pointer(&mut self.wasm_module);
-        let stack_depth =
-            (self.config.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
+        let stack_depth = (self.config.stack_overflow == WasmStackOverflow::Fail)
+            .then(|| self.stack_depth().depth);
         // params
         let run = self.wasm_local(run_vt);
         // locals
