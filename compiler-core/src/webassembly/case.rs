@@ -363,33 +363,9 @@ impl<'a> Generator<'a> {
             ClauseGuard::FieldAccess {
                 index, container, ..
             } => {
-                let type_ = container.type_();
-                let index = index.expect("FieldAccess index") as u32;
-                let (custom_type, args) = self.custom_type_expect(&type_);
-                match custom_type {
-                    CustomType::External(_)
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array
-                    | CustomType::Enum { .. } => {
-                        panic!("external/enum types should not reach code generation")
-                    }
-                    CustomType::Struct { custom_type } => {
-                        let record = self.struct_record(&type_, &custom_type, &args);
-                        let _ = instructions
-                            .clause_guard(self, scope, container)
-                            .field_get(record.type_index, record.field(index as usize).index);
-                    }
-                    CustomType::Union { custom_type } => {
-                        let _ = instructions.clause_guard(self, scope, container);
-                        self.union_field_get(
-                            instructions,
-                            &type_,
-                            &custom_type,
-                            &args,
-                            index.into(),
-                        );
-                    }
-                }
+                let index = index.expect("FieldAccess index");
+                let _ = instructions.clause_guard(self, scope, container);
+                self.record_field_get(instructions, &container.type_(), index);
             }
             ClauseGuard::ModuleSelect { literal, type_, .. } => {
                 self.constant_value(instructions, literal, type_);

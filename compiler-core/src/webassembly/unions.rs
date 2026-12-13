@@ -351,28 +351,38 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Replaces the value of the union type `type_` on the stack by its field
-    /// `index`, from its variant, when `type_` infers it, or else from the
-    /// supertype, which has the fields shared by all the variants.
-    pub(super) fn union_field_get(
+    /// Replaces the record of type `type_` on the stack by its field `index`. The
+    /// field of a union is read from its variant, when `type_` infers it, or
+    /// else from the struct of the union, which has the fields shared by all the
+    /// variants.
+    pub(super) fn record_field_get(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        args: &[Arc<Type>],
         index: u64,
     ) {
-        if let Some(variant) = type_.custom_type_inferred_variant() {
-            let variant = variant as usize;
-            let record = self.variant_record(type_, custom_type, variant, args);
-            self.constructed(type_, variant);
-            let field = record.field(index as usize).index;
-            let _ = instructions.variant_field_get(record.type_index, field);
-        } else {
-            let layout = self.union_layout(type_);
-            let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-            let field_index = layout.shared_field(index);
-            let _ = instructions.field_get(supertype_index, field_index);
-        }
+        let (custom_type, args) = self.custom_type_expect(type_);
+        let _ = match custom_type {
+            CustomType::Struct { custom_type } => {
+                let record = self.struct_record(type_, &custom_type, &args);
+                instructions.field_get(record.type_index, record.field(index as usize).index)
+            }
+            CustomType::Union { custom_type } => {
+                if let Some(variant) = type_.custom_type_inferred_variant() {
+                    let variant = variant as usize;
+                    let record = self.variant_record(type_, &custom_type, variant, &args);
+                    self.constructed(type_, variant);
+                    let field = record.field(index as usize).index;
+                    instructions.variant_field_get(record.type_index, field)
+                } else {
+                    let union = self.mono_union_supertype_index(type_, &custom_type);
+                    instructions.field_get(union, self.union_layout(type_).shared_field(index))
+                }
+            }
+            CustomType::External(_)
+            | CustomType::Runtime { .. }
+            | CustomType::Array
+            | CustomType::Enum { .. } => panic!("a type without fields: {type_:?}"),
+        };
     }
 }

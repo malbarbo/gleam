@@ -143,34 +143,6 @@ impl<'a> Generator<'a> {
                     .expression(self, scope.clone(), tuple)
                     .field_get(record.type_index, record.field(*index as usize).index);
             }
-            TypedExpr::PositionalAccess { index, record, .. } => {
-                // Same as RecordAccess but by position
-                let (custom_type, args) = self.custom_type_expect(&record.type_());
-                match custom_type {
-                    CustomType::Struct { custom_type } => {
-                        let fields = self.struct_record(&record.type_(), &custom_type, &args);
-                        let _ = instructions
-                            .expression(self, scope, record)
-                            .field_get(fields.type_index, fields.field(*index as usize).index);
-                    }
-                    CustomType::Union { custom_type } => {
-                        let _ = instructions.expression(self, scope, record);
-                        self.union_field_get(
-                            instructions,
-                            &record.type_(),
-                            &custom_type,
-                            &args,
-                            *index,
-                        );
-                    }
-                    CustomType::External(_)
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array
-                    | CustomType::Enum { .. } => {
-                        panic!("external/enum types should not reach code generation")
-                    }
-                }
-            }
             TypedExpr::BinOp {
                 operator: BinOp::And,
                 left,
@@ -320,32 +292,10 @@ impl<'a> Generator<'a> {
             } => {
                 self.expression_echo(&scope, instructions, echo, expression, message);
             }
-            TypedExpr::RecordAccess { index, record, .. } => {
-                let (custom_type, args) = self.custom_type_expect(&record.type_());
-                match custom_type {
-                    CustomType::Struct { custom_type } => {
-                        let fields = self.struct_record(&record.type_(), &custom_type, &args);
-                        let _ = instructions
-                            .expression(self, scope, record)
-                            .field_get(fields.type_index, fields.field(*index as usize).index);
-                    }
-                    CustomType::Union { custom_type } => {
-                        let _ = instructions.expression(self, scope, record);
-                        self.union_field_get(
-                            instructions,
-                            &record.type_(),
-                            &custom_type,
-                            &args,
-                            *index,
-                        );
-                    }
-                    CustomType::External(_)
-                    | CustomType::Runtime { .. }
-                    | CustomType::Array
-                    | CustomType::Enum { .. } => {
-                        panic!("external/enum types should not reach code generation")
-                    }
-                }
+            TypedExpr::RecordAccess { index, record, .. }
+            | TypedExpr::PositionalAccess { index, record, .. } => {
+                let _ = instructions.expression(self, scope, record);
+                self.record_field_get(instructions, &record.type_(), *index);
             }
             TypedExpr::RecordUpdate {
                 type_,
