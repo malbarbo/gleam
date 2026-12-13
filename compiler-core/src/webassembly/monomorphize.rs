@@ -29,6 +29,16 @@ pub(super) struct Monomorphizer {
     map: HashMap<u64, Arc<Type>>,
 }
 
+/// Which variables `Monomorphizer::bind_pass` binds.
+#[derive(Clone, Copy)]
+enum Pass {
+    /// The ones whose uses have no free type variables.
+    ResolvedUses,
+    /// Also the ones whose uses have type variables that no other variable can
+    /// bind.
+    UnbindableUses,
+}
+
 impl Monomorphizer {
     pub(super) fn new() -> Monomorphizer {
         Monomorphizer {
@@ -135,53 +145,63 @@ impl Monomorphizer {
             .iter()
             .map(|variable| (variable.location, variable.type_.clone()))
             .collect();
-        let mut unbindable = false;
-        loop {
-            let count = unbound.len();
-            // The type variables of each variable not bound yet.
-            let pending: Vec<_> = unbound
-                .iter()
-                .map(|(location, type_)| {
-                    let mut ids = HashSet::new();
-                    self.free_variables(type_, &mut ids);
-                    (*location, ids)
-                })
-                .collect();
-            unbound.retain(|(location, type_)| {
-                if !self.has_free_variables(type_) {
-                    return false;
-                }
-                let uses = uses.get(location).map_or(&[][..], Vec::as_slice);
-                let Some(first) = uses.first() else {
-                    return true;
-                };
-                let mut free = HashSet::new();
-                for use_ in uses {
-                    self.free_variables(use_, &mut free);
-                }
-                let bindable = free.is_empty()
-                    || unbindable
-                        && pending
-                            .iter()
-                            .filter(|(other, _)| other != location)
-                            .all(|(_, ids)| ids.is_disjoint(&free));
-                if bindable {
-                    let first = self.type_(first);
-                    if uses.iter().all(|other| self.type_(other).same_as(&first)) {
-                        let _ = self.bound(type_, &first);
-                        return false;
-                    }
-                }
-                true
-            });
-            if unbound.len() < count {
-                unbindable = false;
-            } else if unbindable {
-                break;
-            } else {
-                unbindable = true;
+        while self.bind_pass(&mut unbound, &uses, Pass::ResolvedUses)
+            || self.bind_pass(&mut unbound, &uses, Pass::UnbindableUses)
+        {}
+    }
+
+    /// Binds the variables of `unbound`, each with its location and its type, that
+    /// `pass` allows, by their `uses`, and removes them. Returns whether it
+    /// removed any.
+    fn bind_pass(
+        &mut self,
+        unbound: &mut Vec<(SrcSpan, Arc<Type>)>,
+        uses: &HashMap<SrcSpan, Vec<&Arc<Type>>>,
+        pass: Pass,
+    ) -> bool {
+        let count = unbound.len();
+        // The type variables of each variable not bound yet.
+        let pending: Vec<_> = unbound
+            .iter()
+            .map(|(location, type_)| {
+                let mut ids = HashSet::new();
+                self.free_variables(type_, &mut ids);
+                (*location, ids)
+            })
+            .collect();
+        unbound.retain(|(location, type_)| {
+            if !self.has_free_variables(type_) {
+                return false;
             }
+            let uses = uses.get(location).map_or(&[][..], Vec::as_slice);
+            let mut free = HashSet::new();
+            for use_ in uses {
+                self.free_variables(use_, &mut free);
+            }
+            let allowed = free.is_empty()
+                || match pass {
+                    Pass::ResolvedUses => false,
+                    Pass::UnbindableUses => pending
+                        .iter()
+                        .filter(|(other, _)| other != location)
+                        .all(|(_, ids)| ids.is_disjoint(&free)),
+                };
+            !(allowed && self.bind_to_uses(type_, uses))
+        });
+        unbound.len() < count
+    }
+
+    /// Binds the type variables of `type_` by the type of `uses`, if there is a
+    /// single one. Returns whether there is.
+    fn bind_to_uses(&mut self, type_: &Arc<Type>, uses: &[&Arc<Type>]) -> bool {
+        let Some(first) = uses.first().map(|first| self.type_(first)) else {
+            return false;
+        };
+        let single = uses.iter().all(|other| self.type_(other).same_as(&first));
+        if single {
+            let _ = self.bound(type_, &first);
         }
+        single
     }
 
     /// A reference of `variables` to a variable that has a different type than
