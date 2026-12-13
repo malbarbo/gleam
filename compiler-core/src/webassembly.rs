@@ -98,7 +98,11 @@ use panic::{
 };
 use patterns::*;
 use program::*;
-use runtime::RUNTIME_PACKAGE;
+use runtime::{
+    BIT_ARRAY_MODULE, DYNAMIC_MODULE, FAILURE_MODULE, JS_MODULE, RUNTIME_PACKAGE, RuntimeType,
+    STRING_TREE_MODULE, any_ref_type, array_type, bits_type, dynamic_dict_type, dynamic_type,
+    failure_type, js_value_type, reflection_type, runtime_named_type, words_type,
+};
 use scope::*;
 use specialization::*;
 use start::Entry;

@@ -12,8 +12,7 @@ impl Generator<'_> {
     pub(super) fn code_global_get(&mut self) -> FunctionId {
         let global = self.state_global();
         let dynamic_nil = self.dynamic_nil();
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        let dynamic_vt = self.val_type(&dynamic);
+        let dynamic_vt = self.val_type(&dynamic_type());
         let mut function = Function::new(self, "_global_get", &[], &[dynamic_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.global_get(global).ref_is_null().if_else(
@@ -31,8 +30,7 @@ impl Generator<'_> {
     /// `global_set(value)`.
     pub(super) fn code_global_set(&mut self) -> FunctionId {
         let global = self.state_global();
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        let dynamic_vt = self.val_type(&dynamic);
+        let dynamic_vt = self.val_type(&dynamic_type());
         let value = self.wasm_local(dynamic_vt);
         let nil_vt = self.val_type(&type_::nil());
         let mut function = Function::new(self, "_global_set", &[value], &[nil_vt]);
@@ -48,8 +46,7 @@ impl Generator<'_> {
         if let Some(global) = self.state_global {
             return global;
         }
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        let type_index = self.type_index(&dynamic);
+        let type_index = self.type_index(&dynamic_type());
         let global = self.add_global(
             "_global",
             val_type_ref_nullable(type_index),

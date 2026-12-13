@@ -34,7 +34,7 @@ impl<'a> Generator<'a> {
             return;
         };
         let uncaught = self.failures.uncaught().map(|(tag, panic_exit)| {
-            let failure = self.val_type(&self.failure_type());
+            let failure = self.val_type(&failure_type());
             (panic_exit, tag, InstrSeqType::Simple(Some(failure)))
         });
         let call_main = |instructions: &mut Instructions<'_, '_>| {

@@ -57,9 +57,9 @@ impl<'a> Generator<'a> {
     pub(super) fn function_eq(&mut self, type_: &Arc<Type>) -> Eq {
         if let Some(representation) = self.representation(type_) {
             return self.function_eq(&representation);
-        } else if let Some((module, hooks)) = self.type_hooks(type_) {
+        } else if let Some(runtime_type) = self.hooked_type(type_) {
             let fn_type = type_::fn_(vec![type_.clone(), type_.clone()], type_::bool());
-            return Eq::Call(self.function_hook(&module, hooks.equal, fn_type));
+            return Eq::Call(self.function_hook(runtime_type, runtime_type.hooks().equal, fn_type));
         } else if type_.fn_types().is_some() {
             // Functions are equal when they are the same closure
             return Eq::Ref;

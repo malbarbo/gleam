@@ -13,9 +13,6 @@ use crate::ast::{BitArraySegment, Endianness};
 use crate::strings::{string_to_utf16_bytes, string_to_utf32_bytes};
 use num_traits::ToPrimitive;
 
-/// The runtime module of bit arrays.
-pub(super) const BIT_ARRAY_MODULE: &str = "builtins/bit_array";
-
 /// The largest literal integer segment whose bits are computed when
 /// compiling: in an expression, they are part of the literal bits, and in a
 /// pattern, they are compared with the bits of the other literals, instead
@@ -539,7 +536,7 @@ impl Generator<'_> {
             parts.push(self.literal_segment(literal));
         }
 
-        let bytes_type = self.runtime_named_type(BIT_ARRAY_MODULE, "Words", vec![]);
+        let bytes_type = words_type();
         let bytes = self.wasm_local(self.repr.words.val_type());
         // The size of the segments, after the extended bit array if any.
         let constant: u64 = parts
@@ -631,17 +628,12 @@ impl Generator<'_> {
         }
     }
 
-    /// The type `Bits` of the runtime, which represents `BitArray`.
-    fn bits_type(&mut self) -> Arc<Type> {
-        self.runtime_named_type(BIT_ARRAY_MODULE, "Bits", vec![])
-    }
-
     /// The `bit_array_from_bytes` of the runtime.
     pub(super) fn bit_array_from_bytes_id(&mut self) -> FunctionId {
         if let Some(id) = self.bit_arrays.from_bytes {
             return id;
         }
-        let bytes_type = self.runtime_named_type(BIT_ARRAY_MODULE, "Words", vec![]);
+        let bytes_type = words_type();
         let id = self.runtime_function_id(
             BIT_ARRAY_MODULE,
             "bit_array_from_bytes",
@@ -683,7 +675,7 @@ impl Generator<'_> {
 
     /// Replaces the `Bits` of the runtime on the stack by its field `label`.
     fn bits_field(&mut self, instructions: &mut Instructions<'_, '_>, label: &str) {
-        let bits_type = self.bits_type();
+        let bits_type = bits_type();
         let (CustomType::Struct { custom_type }, args) = self.custom_type_expect(&bits_type) else {
             panic!("Bits to be a struct");
         };

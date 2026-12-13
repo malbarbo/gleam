@@ -90,9 +90,6 @@ pub(super) enum AssertedValue {
     Unevaluated,
 }
 
-/// The module of the runtime with the type of a failure.
-const FAILURE_MODULE: &str = "builtins/failure";
-
 const PANIC: &str = "_panic";
 
 const PANIC_EXIT: &str = "_panic_exit";
@@ -209,7 +206,7 @@ impl<'a> Generator<'a> {
         let function = if self.keeps_failures() {
             self.failure_constructor("Cause", names.cause)
         } else {
-            let type_ = self.runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
+            let type_ = runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
             self.runtime_function_id(FAILURE_MODULE, names.kind, vec![], type_)
         };
         let _ = instructions.call(function);
@@ -331,7 +328,7 @@ impl<'a> Generator<'a> {
     /// The constructor `constructor` of the type `type_` of the module
     /// `builtins/failure` of the runtime.
     fn failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
-        let type_ = self.runtime_named_type(FAILURE_MODULE, type_, vec![]);
+        let type_ = runtime_named_type(FAILURE_MODULE, type_, vec![]);
         let (custom_type, _) = self.definition_expect(&type_);
         let index = constructor_position(&custom_type, constructor);
         let params = constructor_at(&custom_type, index)
@@ -398,7 +395,7 @@ impl<'a> Generator<'a> {
                 for argument in arguments {
                     self.push_asserted(instructions, scope, argument);
                 }
-                let asserted = self.runtime_named_type(FAILURE_MODULE, "Asserted", vec![]);
+                let asserted = runtime_named_type(FAILURE_MODULE, "Asserted", vec![]);
                 let array = self.array_type_index(&asserted);
                 let _ = instructions.array_new_fixed(array, size);
                 "FunctionCall"
@@ -450,12 +447,6 @@ impl<'a> Generator<'a> {
         let _ = instructions.call(constructor);
     }
 
-    /// Makes the `Dynamic` of the value of type `type_` on the stack.
-    fn push_dynamic_of(&mut self, instructions: &mut Instructions<'_, '_>, type_: &Arc<Type>) {
-        let cast = self.function_dynamic_cast(type_);
-        let _ = instructions.call(cast);
-    }
-
     /// `_panic(what, location.., message)`, where `what` is the `Cause` of the
     /// failure, or only its `Kind`, see `keeps_failures`.
     fn function_panic(&mut self) -> FunctionId {
@@ -482,15 +473,10 @@ impl<'a> Generator<'a> {
         } else {
             "Kind"
         };
-        let mut types = vec![self.runtime_named_type(FAILURE_MODULE, what, vec![])];
+        let mut types = vec![runtime_named_type(FAILURE_MODULE, what, vec![])];
         types.extend(self.failure_location_types());
         types.push(type_::result(type_::string(), type_::nil()));
         types
-    }
-
-    /// The type of a failure.
-    pub(super) fn failure_type(&self) -> Arc<Type> {
-        self.runtime_named_type(FAILURE_MODULE, "Failure", vec![])
     }
 
     /// The tag of the exception of a failure.
@@ -498,7 +484,7 @@ impl<'a> Generator<'a> {
         if let Some(tag) = self.failures.tag {
             return tag;
         }
-        let failure = self.val_type(&self.failure_type());
+        let failure = self.val_type(&failure_type());
         let type_ = self.wasm_module.types.add(&[failure], &[]);
         let tag = self.wasm_module.tags.add(type_);
         self.failures.tag = Some(tag);
@@ -534,7 +520,7 @@ impl<'a> Generator<'a> {
     /// `_panic_exit(failure)`, which ends the program with a failure that
     /// nothing caught.
     fn code_panic_exit(&mut self) -> FunctionId {
-        let failure_vt = self.val_type(&self.failure_type());
+        let failure_vt = self.val_type(&failure_type());
         let failure = self.wasm_local(failure_vt);
         let mut function = Function::new(self, PANIC_EXIT, &[failure], &[]);
         let mut instructions = function.extend_instructions(self);
@@ -546,7 +532,7 @@ impl<'a> Generator<'a> {
     /// `[Failure] -> []`: throws the `Error` of the JavaScript target in a
     /// JavaScript host, or prints the failure and exits.
     fn exit_with_failure(&mut self, instructions: &mut Instructions<'_, '_>) {
-        let failure = self.failure_type();
+        let failure = failure_type();
         if !self.javascript_host {
             let text = self.runtime_function_id(
                 FAILURE_MODULE,
@@ -558,17 +544,15 @@ impl<'a> Generator<'a> {
             self.exit_with_text(instructions);
             return;
         }
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
+        let dynamic = dynamic_type();
         let to_dynamic = self.runtime_function_id(
             FAILURE_MODULE,
             "failure_to_dynamic",
             vec![failure],
             dynamic.clone(),
         );
-        let _ = instructions.call(to_dynamic);
-        if let Some(to_js) = self.conversion_call(&dynamic, Direction::ToJs) {
-            let _ = instructions.call(to_js);
-        }
+        let to_js = self.conversion_call(&dynamic, Direction::ToJs);
+        let _ = instructions.call(to_dynamic).call_optional(to_js);
         let param = self.js_val_type(&dynamic, Direction::ToJs);
         let throw = self.host_import(GLEAM_JS, "panic", &[param], &[]);
         let _ = instructions.call(throw).unreachable();
@@ -631,7 +615,7 @@ impl<'a> Generator<'a> {
         let run_vt = self.val_type(run);
         let value_vt = self.val_type(value);
         let result_vt = self.val_type(&function_type.result());
-        let failure_vt = self.val_type(&self.failure_type());
+        let failure_vt = self.val_type(&failure_type());
         let tag = self.failure_tag();
         let arena_mark = self.rust_function(ARENA_MARK);
         let arena_release = self.rust_function(ARENA_RELEASE);

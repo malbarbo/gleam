@@ -15,11 +15,6 @@ use super::*;
 
 pub(super) const DYNAMIC_CAST: &str = "dynamic_cast";
 
-pub(super) const DYNAMIC_MODULE: &str = "builtins/dynamic";
-pub(super) const DICT_MODULE: &str = "builtins/dict";
-const STRING_TREE_MODULE: &str = "builtins/string_tree";
-const ARRAY_MODULE: &str = "builtins/array";
-
 /// How `dynamic_cast(T)` turns a value into a `Dynamic`.
 enum Cast {
     /// `T` is `Dynamic`.
@@ -106,6 +101,12 @@ impl AnyRefBox {
     }
 }
 
+/// `Result(Dict(Dynamic, Dynamic), Nil)`, the fields of a `Dynamic` that
+/// `decode.dict` and `decode.field` read.
+pub(super) fn dynamic_fields_type() -> Arc<Type> {
+    type_::result(dynamic_dict_type(), type_::nil())
+}
+
 impl<'a> Generator<'a> {
     /// The `dynamic_cast` external with the type `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
@@ -117,19 +118,28 @@ impl<'a> Generator<'a> {
     /// `dynamic_cast(T)`, `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast(&mut self, type_: &Arc<Type>) -> FunctionId {
         let type_ = self.represent(type_);
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
         let builtin = BuiltinFunction::DynamicCast(
             self.val_type(&type_),
-            self.val_type(&dynamic),
+            self.val_type(&dynamic_type()),
             TypeKey::new(&type_),
         );
-        self.get_function_builtin(builtin, |s| s.code_dynamic_cast(&type_, &dynamic))
+        self.get_function_builtin(builtin, |s| s.code_dynamic_cast(&type_))
     }
 
-    fn code_dynamic_cast(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> FunctionId {
-        let cast = self.dynamic_cast_plan(type_, dynamic);
+    /// Makes the `Dynamic` of the value of type `type_` on the stack.
+    pub(super) fn push_dynamic_of(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        type_: &Arc<Type>,
+    ) {
+        let cast = self.function_dynamic_cast(type_);
+        let _ = instructions.call(cast);
+    }
+
+    fn code_dynamic_cast(&mut self, type_: &Arc<Type>) -> FunctionId {
+        let cast = self.dynamic_cast_plan(type_);
         let value_vt = self.val_type(type_);
-        let dynamic_vt = self.val_type(dynamic);
+        let dynamic_vt = self.val_type(&dynamic_type());
         // params
         let value = self.wasm_local(value_vt);
         let mut function = Function::new(self, DYNAMIC_CAST, &[value], &[dynamic_vt]);
@@ -149,8 +159,8 @@ impl<'a> Generator<'a> {
                 instructions.call(function)
             }
             Cast::Tuple { type_index, casts } => {
-                let dynamics_index = self.array_type_index(dynamic);
-                let from_array = self.function_dynamic_from_array(dynamic);
+                let dynamics_index = self.array_type_index(&dynamic_type());
+                let from_array = self.function_dynamic_from_array();
                 let size = casts.len() as u32;
                 for (field, cast) in casts {
                     let _ = instructions
@@ -163,8 +173,8 @@ impl<'a> Generator<'a> {
                     .call(from_array)
             }
             Cast::Array { type_index, cast } => {
-                let dynamics_index = self.array_type_index(dynamic);
-                let from_array = self.function_dynamic_from_array(dynamic);
+                let dynamics_index = self.array_type_index(&dynamic_type());
+                let from_array = self.function_dynamic_from_array();
                 // locals
                 let dynamics_vt = val_type_ref(dynamics_index);
                 let dynamics = self.wasm_local(dynamics_vt);
@@ -230,113 +240,95 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    fn dynamic_cast_plan(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> Cast {
-        let to_dynamic = |s: &mut Self, name: &str, argument: Arc<Type>| -> FunctionId {
-            s.runtime_function_id(DYNAMIC_MODULE, name, vec![argument], dynamic.clone())
-        };
-        if type_.same_as(dynamic) {
-            Cast::Same
-        } else if type_.is_int() {
-            Cast::Call(to_dynamic(self, "dynamic_int", type_.clone()))
-        } else if type_.is_utf_codepoint() {
-            Cast::Call(to_dynamic(self, "dynamic_utf_codepoint", type_.clone()))
-        } else if type_.is_float() {
-            Cast::Call(to_dynamic(self, "dynamic_float", type_.clone()))
-        } else if type_.is_string() {
-            Cast::Call(to_dynamic(self, "dynamic_string", type_.clone()))
-        } else if type_.is_bool() {
-            Cast::Call(to_dynamic(self, "dynamic_bool", type_.clone()))
-        } else if type_.is_nil() {
-            Cast::Constant(self.runtime_function_id(
-                DYNAMIC_MODULE,
-                "dynamic_nil",
-                vec![],
-                dynamic.clone(),
-            ))
-        } else if let Some((BIT_ARRAY_MODULE, "Bits")) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, _)| (module.as_str(), name.as_str()))
-        {
-            Cast::Call(to_dynamic(self, "dynamic_bit_array", type_.clone()))
-        } else if let Some(item) = type_.list_type() {
-            if item.same_as(dynamic) {
-                Cast::Call(to_dynamic(self, "dynamic_list", type_.clone()))
-            } else {
-                let closure = self.dynamic_cast_closure(&item, dynamic);
-                let function = self.runtime_function_id(
-                    DYNAMIC_MODULE,
-                    "dynamic_list_with",
-                    vec![type_.clone(), type_::fn_(vec![item], dynamic.clone())],
-                    dynamic.clone(),
-                );
-                Cast::With {
-                    function,
-                    closures: vec![closure],
+    fn dynamic_cast_plan(&mut self, type_: &Arc<Type>) -> Cast {
+        match RuntimeType::of(type_) {
+            Some(RuntimeType::Dynamic) => Cast::Same,
+            Some(RuntimeType::Bits) => {
+                Cast::Call(self.dynamic_constructor("dynamic_bit_array", type_))
+            }
+            Some(RuntimeType::Dict) => {
+                let (_, _, items) = type_.named_type_information().expect("a named type");
+                self.dynamic_cast_items("dynamic_dict", type_, &items)
+            }
+            Some(RuntimeType::StringTree) => Cast::StringTree {
+                to_string: self.runtime_function_id(
+                    STRING_TREE_MODULE,
+                    "string_tree_to_string",
+                    vec![type_.clone()],
+                    type_::string(),
+                ),
+                cast: self.dynamic_constructor("dynamic_string", &type_::string()),
+            },
+            Some(RuntimeType::JsValue) => self.dynamic_cast_other(type_),
+            None if type_.is_int() => Cast::Call(self.dynamic_constructor("dynamic_int", type_)),
+            None if type_.is_utf_codepoint() => {
+                Cast::Call(self.dynamic_constructor("dynamic_utf_codepoint", type_))
+            }
+            None if type_.is_float() => {
+                Cast::Call(self.dynamic_constructor("dynamic_float", type_))
+            }
+            None if type_.is_string() => {
+                Cast::Call(self.dynamic_constructor("dynamic_string", type_))
+            }
+            None if type_.is_bool() => Cast::Call(self.dynamic_constructor("dynamic_bool", type_)),
+            None if type_.is_nil() => Cast::Constant(self.dynamic_nil()),
+            None => {
+                if let Some(item) = type_.list_type() {
+                    self.dynamic_cast_items("dynamic_list", type_, &[item])
+                } else if let Some(element) = self.array_element(type_) {
+                    Cast::Array {
+                        type_index: self.array_type_index(&element),
+                        cast: self.function_dynamic_cast(&element),
+                    }
+                } else if let Some(elements) = type_.tuple_types() {
+                    let type_index = self.tuple_type_index(elements.clone());
+                    let casts = self
+                        .field_indices(&elements)
+                        .into_iter()
+                        .zip(&elements)
+                        .map(|(field, element)| (field, self.function_dynamic_cast(element)))
+                        .collect();
+                    Cast::Tuple { type_index, casts }
+                } else {
+                    self.dynamic_cast_other(type_)
                 }
             }
-        } else if let Some(element) = self.array_element(type_) {
-            Cast::Array {
-                type_index: self.array_type_index(&element),
-                cast: self.function_dynamic_cast(&element),
-            }
-        } else if let Some(elements) = type_.tuple_types() {
-            let type_index = self.tuple_type_index(elements.clone());
-            let casts = self
-                .field_indices(&elements)
-                .into_iter()
-                .zip(&elements)
-                .map(|(field, element)| (field, self.function_dynamic_cast(element)))
-                .collect();
-            Cast::Tuple { type_index, casts }
-        } else if let Some((DICT_MODULE, "Dict", [key, value])) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, arguments)| (module.as_str(), name.as_str(), arguments.as_slice()))
-        {
-            if key.same_as(dynamic) && value.same_as(dynamic) {
-                Cast::Call(to_dynamic(self, "dynamic_dict", type_.clone()))
-            } else {
-                let closures = vec![
-                    self.dynamic_cast_closure(key, dynamic),
-                    self.dynamic_cast_closure(value, dynamic),
-                ];
-                let function = self.runtime_function_id(
-                    DYNAMIC_MODULE,
-                    "dynamic_dict_with",
-                    vec![
-                        type_.clone(),
-                        type_::fn_(vec![key.clone()], dynamic.clone()),
-                        type_::fn_(vec![value.clone()], dynamic.clone()),
-                    ],
-                    dynamic.clone(),
-                );
-                Cast::With { function, closures }
-            }
-        } else if let Some((STRING_TREE_MODULE, "StringTree")) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, _)| (module.as_str(), name.as_str()))
-        {
-            let to_string = self.runtime_function_id(
-                STRING_TREE_MODULE,
-                "string_tree_to_string",
-                vec![type_.clone()],
-                type_::string(),
-            );
-            Cast::StringTree {
-                to_string,
-                cast: to_dynamic(self, "dynamic_string", type_::string()),
-            }
-        } else {
-            self.dynamic_cast_other(type_, dynamic)
         }
     }
 
+    /// The function `name` of the runtime, `fn(type_) -> Dynamic`.
+    fn dynamic_constructor(&mut self, name: &str, type_: &Arc<Type>) -> FunctionId {
+        self.runtime_function_id(DYNAMIC_MODULE, name, vec![type_.clone()], dynamic_type())
+    }
+
+    /// Casts a collection of `items` with the function `name` of the runtime,
+    /// or with `name_with`, which takes the closures that cast the items, when
+    /// one is not `Dynamic`.
+    fn dynamic_cast_items(&mut self, name: &str, type_: &Arc<Type>, items: &[Arc<Type>]) -> Cast {
+        let dynamic = dynamic_type();
+        if items.iter().all(|item| item.same_as(&dynamic)) {
+            return Cast::Call(self.dynamic_constructor(name, type_));
+        }
+        let closures = items
+            .iter()
+            .map(|item| self.dynamic_cast_closure(item))
+            .collect();
+        let casts = items
+            .iter()
+            .map(|item| type_::fn_(vec![item.clone()], dynamic.clone()));
+        let function = self.runtime_function_id(
+            DYNAMIC_MODULE,
+            &format!("{name}_with"),
+            iter::once(type_.clone()).chain(casts).collect(),
+            dynamic.clone(),
+        );
+        Cast::With { function, closures }
+    }
+
     /// Boxes a value of another type, with its table of functions.
-    fn dynamic_cast_other(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> Cast {
+    fn dynamic_cast_other(&mut self, type_: &Arc<Type>) -> Cast {
         let boxed = self.any_ref_box(type_);
-        let any_ref = self.runtime_named_type(DYNAMIC_MODULE, "AnyRef", vec![]);
+        let any_ref = any_ref_type();
         let name = self.string_index(&qualified_type_name(type_));
         let builtin = BuiltinFunction::DynamicEqual(TypeKey::new(type_));
         let equal = {
@@ -361,19 +353,19 @@ impl<'a> Generator<'a> {
         let hash = self.closure_of(hash, &type_::fn_(vec![any_ref.clone()], type_::int()));
         let inspect = self.closure_of(inspect, &type_::fn_(vec![any_ref.clone()], type_::string()));
         // Only a value of the host has fields, see `function_js_fields`.
-        let fields_type = type_::fn_(vec![any_ref.clone()], self.dynamic_fields_type(dynamic));
+        let fields_type = type_::fn_(vec![any_ref.clone()], dynamic_fields_type());
         let fields = if self.external_val_type(type_) == Some(EXTERNREF) {
-            self.function_js_fields(type_, dynamic)
+            self.function_js_fields(type_)
         } else {
             self.runtime_function_id(
                 DYNAMIC_MODULE,
                 "dynamic_no_fields",
                 vec![any_ref.clone()],
-                self.dynamic_fields_type(dynamic),
+                dynamic_fields_type(),
             )
         };
         let fields = self.closure_of(fields, &fields_type);
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
+        let reflection = reflection_type();
         let builtin = BuiltinFunction::DynamicView(self.val_type(&reflection), TypeKey::new(type_));
         let view = {
             let type_ = type_.clone();
@@ -393,7 +385,7 @@ impl<'a> Generator<'a> {
                 fields_type,
                 view_type,
             ],
-            dynamic.clone(),
+            dynamic_type(),
         );
         Cast::Other {
             boxed,
@@ -407,17 +399,10 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// `Result(Dict(Dynamic, Dynamic), Nil)`, the fields of a `Dynamic` that
-    /// `decode.dict` and `decode.field` read.
-    pub(super) fn dynamic_fields_type(&self, dynamic: &Arc<Type>) -> Arc<Type> {
-        let dict = self.runtime_named_type(DICT_MODULE, "Dict", vec![dynamic.clone(); 2]);
-        type_::result(dict, type_::nil())
-    }
-
     /// The closure of `dynamic_cast(T)`.
-    fn dynamic_cast_closure(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> GlobalId {
+    fn dynamic_cast_closure(&mut self, type_: &Arc<Type>) -> GlobalId {
         let cast = self.function_dynamic_cast(type_);
-        self.closure_of(cast, &type_::fn_(vec![type_.clone()], dynamic.clone()))
+        self.closure_of(cast, &type_::fn_(vec![type_.clone()], dynamic_type()))
     }
 
     /// How the values of `type_` are in an `anyref`.
@@ -487,8 +472,7 @@ impl<'a> Generator<'a> {
     /// `(anyref) -> Reflection`: one level of a boxed value of type `T`, see
     /// `dynamic_view` in the runtime.
     fn code_dynamic_view(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
-        let reflection_vt = self.val_type(&reflection);
+        let reflection_vt = self.val_type(&reflection_type());
         let value_vt = self.val_type(type_);
         // params
         let boxed = self.wasm_local(ANYREF);
@@ -510,7 +494,7 @@ impl<'a> Generator<'a> {
                 DYNAMIC_MODULE,
                 "dynamic_function",
                 vec![type_::int()],
-                reflection.clone(),
+                reflection_type(),
             );
             let _ = instructions
                 .int_const(&arguments.len().into())
@@ -528,7 +512,7 @@ impl<'a> Generator<'a> {
                 DYNAMIC_MODULE,
                 "dynamic_external",
                 vec![type_::string(), type_::string()],
-                reflection.clone(),
+                reflection_type(),
             );
             let _ = instructions
                 .global_as_non_null(module)
@@ -548,8 +532,7 @@ impl<'a> Generator<'a> {
         custom_type: &CustomType,
         arguments: &[Arc<Type>],
     ) {
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
-        let reflection_vt = self.val_type(&reflection);
+        let reflection_vt = self.val_type(&reflection_type());
         match custom_type {
             CustomType::Enum { values } => {
                 let _ =
@@ -673,10 +656,9 @@ impl<'a> Generator<'a> {
         fields: Vec<Option<u32>>,
         types: Vec<Arc<Type>>,
     ) -> FunctionId {
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
         let builtin = BuiltinFunction::ConstructorView(
             val_type_ref(type_index),
-            self.val_type(&reflection),
+            self.val_type(&reflection_type()),
             TypeKey::variant(type_, &constructor.name),
         );
         let constructor = constructor.clone();
@@ -694,8 +676,7 @@ impl<'a> Generator<'a> {
         fields: &[Option<u32>],
         types: &[Arc<Type>],
     ) -> FunctionId {
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
-        let reflection_vt = self.val_type(&reflection);
+        let reflection_vt = self.val_type(&reflection_type());
         let value_vt = val_type_ref(type_index);
         // params
         let value = self.wasm_local(value_vt);
@@ -757,22 +738,22 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         size: usize,
     ) {
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
-        let dynamics_index = self.array_type_index(&dynamic);
+        let dynamics_index = self.array_type_index(&dynamic_type());
         let opaque = self.types.is_opaque(type_);
-        let array =
-            |element: Arc<Type>| self.runtime_named_type(ARRAY_MODULE, "Array", vec![element]);
         let arguments = vec![
             type_::string(),
             type_::string(),
             type_::string(),
-            array(type_::string()),
-            array(dynamic.clone()),
+            array_type(type_::string()),
+            array_type(dynamic_type()),
             type_::bool(),
         ];
-        let record =
-            self.runtime_function_id(DYNAMIC_MODULE, "dynamic_record", arguments, reflection);
+        let record = self.runtime_function_id(
+            DYNAMIC_MODULE,
+            "dynamic_record",
+            arguments,
+            reflection_type(),
+        );
         let _ = instructions
             .array_new_fixed(dynamics_index, size as u32)
             .i32_const(i32::from(opaque))
@@ -781,18 +762,16 @@ impl<'a> Generator<'a> {
 
     /// `dynamic_nil`, which makes the `Dynamic` of `Nil`.
     pub(super) fn dynamic_nil(&mut self) -> FunctionId {
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        self.runtime_function_id(DYNAMIC_MODULE, "dynamic_nil", vec![], dynamic)
+        self.runtime_function_id(DYNAMIC_MODULE, "dynamic_nil", vec![], dynamic_type())
     }
 
     /// `dynamic_from_array`, which makes a `Dynamic` of an array of `Dynamic`.
-    fn function_dynamic_from_array(&mut self, dynamic: &Arc<Type>) -> FunctionId {
-        let array = self.runtime_named_type(ARRAY_MODULE, "Array", vec![dynamic.clone()]);
+    fn function_dynamic_from_array(&mut self) -> FunctionId {
         self.runtime_function_id(
             DYNAMIC_MODULE,
             "dynamic_from_array",
-            vec![array],
-            dynamic.clone(),
+            vec![array_type(dynamic_type())],
+            dynamic_type(),
         )
     }
 }

@@ -26,8 +26,6 @@
 
 use super::*;
 
-pub(super) const JS_MODULE: &str = "builtins/js";
-
 /// The module of the functions of the host that create and call JavaScript
 /// values, see `runtime/js.gleam`.
 pub(super) const GLEAM_JS: &str = "gleam:js";
@@ -346,7 +344,7 @@ impl<'a> Generator<'a> {
         if self.crosses_as_is(type_, direction) {
             return Conversion::Same;
         }
-        let js_value = self.runtime_named_type(JS_MODULE, "JsValue", vec![]);
+        let js_value = js_value_type();
         let call = |s: &mut Self, name: &str| {
             let function = match direction {
                 Direction::ToJs => {
@@ -361,6 +359,29 @@ impl<'a> Generator<'a> {
             };
             Conversion::Call(function)
         };
+        match RuntimeType::of(type_) {
+            Some(RuntimeType::Bits) => return call(self, "js_bit_array"),
+            Some(RuntimeType::Dynamic) => {
+                return match direction {
+                    Direction::ToJs => self.dynamic_to_js(),
+                    Direction::FromJs => self.dynamic_from_js(),
+                };
+            }
+            Some(RuntimeType::Dict) => {
+                let (_, _, items) = type_.named_type_information().expect("a named type");
+                let export = match direction {
+                    Direction::ToJs => "from",
+                    Direction::FromJs => "fold",
+                };
+                return match self.js_dict_export(export) {
+                    Some(export) => {
+                        self.conversion_with(type_, "js_dict", &[export], &items, direction)
+                    }
+                    None => Self::conversion_opaque(type_, direction),
+                };
+            }
+            Some(RuntimeType::StringTree | RuntimeType::JsValue) | None => {}
+        }
         if type_.is_int() {
             call(self, "js_int")
         } else if type_.is_float() {
@@ -381,45 +402,10 @@ impl<'a> Generator<'a> {
                     js_value,
                 )),
             }
-        } else if let Some((BIT_ARRAY_MODULE, "Bits")) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, _)| (module.as_str(), name.as_str()))
-        {
-            call(self, "js_bit_array")
-        } else if let Some((DYNAMIC_MODULE, "Dynamic")) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, _)| (module.as_str(), name.as_str()))
-        {
-            let dynamic_box = self.dynamic_self_box(type_);
-            match direction {
-                Direction::ToJs => self.dynamic_to_js(type_, &js_value, dynamic_box),
-                Direction::FromJs => self.dynamic_from_js(type_, &js_value, dynamic_box),
-            }
         } else if let Some(item) = type_.list_type() {
             self.conversion_with(type_, "js_list", &[], &[item], direction)
         } else if let Some((ok, error)) = type_.result_types() {
             self.conversion_with(type_, "js_result", &[], &[ok, error], direction)
-        } else if let Some((DICT_MODULE, "Dict", [key, value])) = type_
-            .named_type_information()
-            .as_ref()
-            .map(|(module, name, arguments)| (module.as_str(), name.as_str(), arguments.as_slice()))
-        {
-            let export = match direction {
-                Direction::ToJs => "from",
-                Direction::FromJs => "fold",
-            };
-            match self.js_dict_export(export) {
-                Some(export) => self.conversion_with(
-                    type_,
-                    "js_dict",
-                    &[export],
-                    &[key.clone(), value.clone()],
-                    direction,
-                ),
-                None => Self::conversion_opaque(type_, direction),
-            }
         } else if let Some(elements) = type_.tuple_types() {
             let type_index = self.tuple_type_index(elements.clone());
             let fields = self.field_indices(&elements);
@@ -491,9 +477,8 @@ impl<'a> Generator<'a> {
         if !matches!(heap_type, HeapType::Concrete(_)) {
             return;
         }
-        let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-        let self_box = self.dynamic_self_box(&dynamic);
-        let (d_other, field) = self.dynamic_other(&dynamic);
+        let self_box = self.dynamic_self_box();
+        let (d_other, field) = self.dynamic_other();
         let other = self.wasm_local(ANYREF);
         let _ = instructions
             .local_get(value)
@@ -529,21 +514,22 @@ impl<'a> Generator<'a> {
     /// boxed to be told apart from the other values that the host may return
     /// as a `Dynamic`, like a value of a type variable. Its field is mutable,
     /// unlike the ones of the Gleam values, so the box has a type of its own.
-    fn dynamic_self_box(&mut self, dynamic: &Arc<Type>) -> TypeId {
-        let dynamic_vt = self.val_type(dynamic);
+    fn dynamic_self_box(&mut self) -> TypeId {
+        let dynamic_vt = self.val_type(&dynamic_type());
         self.declare_type(WasmType::DynamicBox(dynamic_vt))
     }
 
-    /// The struct of the variant `DOther` of `dynamic` and the field of its
+    /// The struct of the variant `DOther` of `Dynamic` and the field of its
     /// value.
-    fn dynamic_other(&mut self, dynamic: &Arc<Type>) -> (TypeId, u32) {
-        let Some((CustomType::Union { custom_type }, args)) = self.custom_type(dynamic) else {
+    fn dynamic_other(&mut self) -> (TypeId, u32) {
+        let dynamic = dynamic_type();
+        let Some((CustomType::Union { custom_type }, args)) = self.custom_type(&dynamic) else {
             panic!("Dynamic to be a union");
         };
         let index = constructor_position(&custom_type, "DOther");
-        let (_, other, _) = self.union_subtype_index(dynamic, &custom_type, index, &args);
+        let (_, other, _) = self.union_subtype_index(&dynamic, &custom_type, index, &args);
         let field = self
-            .union_layout(dynamic)
+            .union_layout(&dynamic)
             .fields(index)
             .first()
             .copied()
@@ -552,25 +538,23 @@ impl<'a> Generator<'a> {
         (other, field)
     }
 
-    /// `Conversion::DynamicToJs` for the type `dynamic`.
-    fn dynamic_to_js(
-        &mut self,
-        dynamic: &Arc<Type>,
-        js_value: &Arc<Type>,
-        dynamic_box: TypeId,
-    ) -> Conversion {
-        let (other, field) = self.dynamic_other(dynamic);
-        let AnyRefBox::Struct(box_) = self.any_ref_box(js_value) else {
+    /// `Conversion::DynamicToJs`.
+    fn dynamic_to_js(&mut self) -> Conversion {
+        let dynamic = dynamic_type();
+        let js_value = js_value_type();
+        let dynamic_box = self.dynamic_self_box();
+        let (other, field) = self.dynamic_other();
+        let AnyRefBox::Struct(box_) = self.any_ref_box(&js_value) else {
             panic!("a boxed JavaScript value")
         };
         let string_type = type_::fn_(vec![type_::string()], js_value.clone());
         let string = self.function_conversion(&type_::string(), Direction::ToJs);
         let item_type = type_::fn_(vec![dynamic.clone()], js_value.clone());
-        let item = self.function_conversion(dynamic, Direction::ToJs);
-        let dict = self.runtime_named_type(DICT_MODULE, "Dict", vec![dynamic.clone(); 2]);
+        let item = self.function_conversion(&dynamic, Direction::ToJs);
+        let dict = dynamic_dict_type();
         let dict_type = type_::fn_(vec![dict.clone()], js_value.clone());
         let dict = self.function_conversion(&dict, Direction::ToJs);
-        let boxed = self.function_dynamic_self_box(dynamic, dynamic_box);
+        let boxed = self.function_dynamic_self_box(dynamic_box);
         let closures = vec![
             self.closure_of(string, &string_type),
             self.closure_of(item, &item_type),
@@ -581,13 +565,13 @@ impl<'a> Generator<'a> {
             JS_MODULE,
             "js_dynamic_with",
             vec![
-                dynamic.clone(),
+                dynamic,
                 string_type,
                 item_type.clone(),
                 dict_type,
                 item_type,
             ],
-            js_value.clone(),
+            js_value,
         );
         Conversion::DynamicToJs {
             other,
@@ -599,12 +583,8 @@ impl<'a> Generator<'a> {
     }
 
     /// `fn(Dynamic) -> JsValue` that boxes a `Dynamic` in a `dynamic_box`.
-    fn function_dynamic_self_box(
-        &mut self,
-        dynamic: &Arc<Type>,
-        dynamic_box: TypeId,
-    ) -> FunctionId {
-        let dynamic_vt = self.val_type(dynamic);
+    fn function_dynamic_self_box(&mut self, dynamic_box: TypeId) -> FunctionId {
+        let dynamic_vt = self.val_type(&dynamic_type());
         let value = self.wasm_local(dynamic_vt);
         let mut function = Function::new(self, "_dynamic_box", &[value], &[EXTERNREF]);
         let mut instructions = function.extend_instructions(self);
@@ -615,19 +595,15 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// `Conversion::DynamicFromJs` for the type `dynamic`.
-    fn dynamic_from_js(
-        &mut self,
-        dynamic: &Arc<Type>,
-        js_value: &Arc<Type>,
-        dynamic_box: TypeId,
-    ) -> Conversion {
-        let (closures, closure_types) = self.js_dynamic_from_closures(dynamic, js_value);
+    /// `Conversion::DynamicFromJs`.
+    fn dynamic_from_js(&mut self) -> Conversion {
+        let dynamic_box = self.dynamic_self_box();
+        let (closures, closure_types) = self.js_dynamic_from_closures();
         let function = self.runtime_function_id(
             JS_MODULE,
             "js_dynamic_from_with",
-            iter::once(js_value.clone()).chain(closure_types).collect(),
-            dynamic.clone(),
+            iter::once(js_value_type()).chain(closure_types).collect(),
+            dynamic_type(),
         );
         Conversion::DynamicFromJs {
             dynamic_box,
@@ -638,17 +614,14 @@ impl<'a> Generator<'a> {
 
     /// The closures, and their types, that `js_dynamic_from_with` and
     /// `js_fields_with` take to read a value of the host as a `Dynamic`.
-    fn js_dynamic_from_closures(
-        &mut self,
-        dynamic: &Arc<Type>,
-        js_value: &Arc<Type>,
-    ) -> (Vec<GlobalId>, Vec<Arc<Type>>) {
+    fn js_dynamic_from_closures(&mut self) -> (Vec<GlobalId>, Vec<Arc<Type>>) {
+        let js_value = js_value_type();
         let string_type = type_::fn_(vec![js_value.clone()], type_::string());
         let string = self.function_conversion(&type_::string(), Direction::FromJs);
         // A value of the host, which is compared, hashed and shown by the
-        // host, see `type_hooks`.
-        let other_type = type_::fn_(vec![js_value.clone()], dynamic.clone());
-        let other = self.function_dynamic_cast(js_value);
+        // host, see `hooked_type`.
+        let other_type = type_::fn_(vec![js_value.clone()], dynamic_type());
+        let other = self.function_dynamic_cast(&js_value);
         // The class of the dicts is `null` when the program has none.
         let dict_class = self.js_dict_export("default").unwrap_or_else(|| {
             let name: EcoString = "_no_dict_class".into();
@@ -663,7 +636,7 @@ impl<'a> Generator<'a> {
             let _ = self.host_globals.insert(name, global);
             global
         });
-        let dict = self.runtime_named_type(DICT_MODULE, "Dict", vec![dynamic.clone(); 2]);
+        let dict = dynamic_dict_type();
         let dict_type = type_::fn_(vec![js_value.clone()], dict.clone());
         let dict = self.function_conversion(&dict, Direction::FromJs);
         let closures = vec![
@@ -672,33 +645,27 @@ impl<'a> Generator<'a> {
             self.closure_of(dict, &dict_type),
             self.closure_of(other, &other_type),
         ];
-        let types = vec![string_type, js_value.clone(), dict_type, other_type];
+        let types = vec![string_type, js_value, dict_type, other_type];
         (closures, types)
     }
 
     /// The hook `fields` of the table of a boxed value of the host type
     /// `type_`: `fn(AnyRef) -> Result(Dict(Dynamic, Dynamic), Nil)`, the
     /// properties of a plain object (see `js_fields_with`).
-    pub(super) fn function_js_fields(
-        &mut self,
-        type_: &Arc<Type>,
-        dynamic: &Arc<Type>,
-    ) -> FunctionId {
-        let fields_type = self.dynamic_fields_type(dynamic);
+    pub(super) fn function_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
+        let fields_type = dynamic_fields_type();
         let builtin = BuiltinFunction::JsFields(self.val_type(&fields_type), TypeKey::new(type_));
         let type_ = type_.clone();
-        let dynamic = dynamic.clone();
-        self.get_function_builtin(builtin, |s| s.code_js_fields(&type_, &dynamic))
+        self.get_function_builtin(builtin, |s| s.code_js_fields(&type_))
     }
 
-    fn code_js_fields(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> FunctionId {
-        let js_value = self.runtime_named_type(JS_MODULE, "JsValue", vec![]);
-        let (closures, closure_types) = self.js_dynamic_from_closures(dynamic, &js_value);
-        let fields_type = self.dynamic_fields_type(dynamic);
+    fn code_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
+        let (closures, closure_types) = self.js_dynamic_from_closures();
+        let fields_type = dynamic_fields_type();
         let fields = self.runtime_function_id(
             JS_MODULE,
             "js_fields_with",
-            iter::once(js_value).chain(closure_types).collect(),
+            iter::once(js_value_type()).chain(closure_types).collect(),
             fields_type.clone(),
         );
         let fields_vt = self.val_type(&fields_type);
@@ -726,7 +693,7 @@ impl<'a> Generator<'a> {
         items: &[Arc<Type>],
         direction: Direction,
     ) -> Conversion {
-        let js_value = self.runtime_named_type(JS_MODULE, "JsValue", vec![]);
+        let js_value = js_value_type();
         let value = type_.clone();
         let mut closures = values.to_vec();
         let mut closure_types = vec![js_value.clone(); values.len()];
@@ -815,7 +782,7 @@ impl<'a> Generator<'a> {
             Direction::FromJs => {
                 let (params, return_) = type_.fn_types().expect("a function type");
                 let closure = self.closure_type(params, return_);
-                let capture = js_function_capture(self);
+                let capture = js_function_capture();
                 let code = self.function_js_call(type_);
                 let closure_of =
                     self.host_import(GLEAM_JS, "closure_of", &[EXTERNREF], &[EXTERNREF]);
@@ -931,7 +898,7 @@ impl<'a> Generator<'a> {
                 .collect();
             let js_result = s.js_val_type(&return_, Direction::FromJs);
             let call = s.host_import(GLEAM_JS, "call", &js_params, &[js_result]);
-            let capture = js_function_capture(s);
+            let capture = js_function_capture();
             // params
             let params = s.wasm_locals(&param_vts);
             let mut function = Function::new(s, "_js_call", &params, &[result_vt]);
@@ -996,10 +963,10 @@ impl<'a> Generator<'a> {
 }
 
 /// The capture of the JavaScript function of the closures that call it.
-fn js_function_capture(generator: &Generator<'_>) -> Capture {
+fn js_function_capture() -> Capture {
     Capture {
         name: "function".into(),
-        type_: generator.runtime_named_type(JS_MODULE, "JsValue", vec![]),
+        type_: js_value_type(),
         definition: SrcSpan::default(),
         is_value: true,
     }

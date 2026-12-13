@@ -57,12 +57,17 @@ impl<'a> Generator<'a> {
 /// `JSON.parse` with `fn(String) -> a`, as on JavaScript (see
 /// `external_val_type`).
 pub(super) fn never_type() -> Arc<Type> {
-    type_::named("", "gleam@webassembly", "Never", Publicity::Public, vec![])
+    type_::named("", NEVER_MODULE, NEVER_NAME, Publicity::Public, vec![])
 }
 
 pub(super) fn is_never_type(type_: &Type) -> bool {
-    matches!(type_, Type::Named { module, name, .. } if module == "gleam@webassembly" && name == "Never")
+    matches!(type_, Type::Named { module, name, .. } if module == NEVER_MODULE && name == NEVER_NAME)
 }
+
+/// The module and the name of `never_type`. No module of a program has this
+/// name, as `@` is not valid in one.
+const NEVER_MODULE: &str = "gleam@webassembly";
+const NEVER_NAME: &str = "Never";
 
 /// Whether `type_` is deeper than `depth` or has more than `size` types. It
 /// stops at `size`: a type that grows without bound usually shares its

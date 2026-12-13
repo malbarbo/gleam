@@ -281,16 +281,6 @@ impl BuiltinFunctionExternal {
         use WasmExternal as W;
         use type_::{bit_array, bool, float, int, list, nil, string, utf_codepoint};
         let ext = BuiltinType::External;
-        let dynamic = || {
-            Arc::new(Type::Named {
-                publicity: Publicity::Public,
-                package: RUNTIME_PACKAGE.into(),
-                module: DYNAMIC_MODULE.into(),
-                name: "Dynamic".into(),
-                arguments: vec![],
-                inferred_variant: None,
-            })
-        };
         let (params, result) = match self {
             B::I32ToInt => return (vec![ext(W::I32)], int().into()),
             B::IntToI32 => return (vec![int().into()], ext(W::I32)),
@@ -391,8 +381,8 @@ impl BuiltinFunctionExternal {
             B::CellNew => return (vec![int().into()], ext(W::Cell)),
             B::CellGet => return (vec![ext(W::Cell)], int().into()),
             B::CellSet => return (vec![ext(W::Cell), int().into()], nil().into()),
-            B::GlobalGet => (vec![], dynamic()),
-            B::GlobalSet => (vec![dynamic()], nil()),
+            B::GlobalGet => (vec![], dynamic_type()),
+            B::GlobalSet => (vec![dynamic_type()], nil()),
         };
         (params.into_iter().map(Into::into).collect(), result.into())
     }

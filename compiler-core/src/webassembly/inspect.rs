@@ -79,13 +79,13 @@ impl<'a> Generator<'a> {
         if let Some(representation) = self.representation(type_) {
             return self.function_repr(&representation);
         }
-        if let Some((module, hooks)) = self.type_hooks(type_) {
+        if let Some(runtime_type) = self.hooked_type(type_) {
             let builtin =
                 BuiltinFunction::CustomTypeRepr(self.val_type(type_), TypeKey::new(type_));
             let fn_type = type_::fn_(vec![type_.clone()], type_::string());
             let type_ = type_.clone();
             return self.get_function_builtin(builtin, |s| {
-                let inspect = s.function_hook(&module, hooks.inspect, fn_type);
+                let inspect = s.function_hook(runtime_type, runtime_type.hooks().inspect, fn_type);
                 s.code_repr_hook(&type_, inspect)
             });
         }

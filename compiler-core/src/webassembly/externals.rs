@@ -309,16 +309,16 @@ impl<'a> Generator<'a> {
                 "fn(a) -> String",
             ),
             Implementation::Hash => (takes_any && function.return_type.is_int(), "fn(a) -> Int"),
-            Implementation::DynamicCast => {
-                let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
-                (
-                    takes_any && self.represent(&function.return_type).same_as(&dynamic),
-                    "fn(a) -> Dynamic",
-                )
-            }
+            Implementation::DynamicCast => (
+                takes_any
+                    && self
+                        .represent(&function.return_type)
+                        .same_as(&dynamic_type()),
+                "fn(a) -> Dynamic",
+            ),
             Implementation::FailureCatch => (
                 run_error_type(function)
-                    .is_some_and(|error| self.represent(&error).same_as(&self.failure_type())),
+                    .is_some_and(|error| self.represent(&error).same_as(&failure_type())),
                 "fn(fn() -> a) -> Result(a, Failure)",
             ),
             Implementation::StackOverflowTry => (

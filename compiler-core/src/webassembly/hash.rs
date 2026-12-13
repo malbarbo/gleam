@@ -112,9 +112,13 @@ impl<'a> Generator<'a> {
     pub(super) fn function_hash(&mut self, type_: &Arc<Type>) -> Hash {
         if let Some(representation) = self.representation(type_) {
             return self.function_hash(&representation);
-        } else if let Some((module, hooks)) = self.type_hooks(type_) {
+        } else if let Some(runtime_type) = self.hooked_type(type_) {
             let fn_type = type_::fn_(vec![type_.clone()], type_::int());
-            return Hash::Hook(self.function_hook(&module, hooks.hash, fn_type));
+            return Hash::Hook(self.function_hook(
+                runtime_type,
+                runtime_type.hooks().hash,
+                fn_type,
+            ));
         } else if type_.fn_types().is_some() {
             return Hash::Constant;
         } else if type_.is_int() {

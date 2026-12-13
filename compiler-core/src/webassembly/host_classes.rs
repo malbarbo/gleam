@@ -6,7 +6,7 @@
 //! module of the custom types, see `host`.
 
 use super::*;
-use host::{Direction, JS_MODULE};
+use host::Direction;
 
 impl<'a> Generator<'a> {
     /// Whether a value of the host type `type_` is an instance of the classes
@@ -66,7 +66,7 @@ impl<'a> Generator<'a> {
         let fail = self.runtime_function_id(
             JS_MODULE,
             "js_unknown_variant",
-            vec![self.runtime_named_type(JS_MODULE, "JsValue", vec![])],
+            vec![js_value_type()],
             type_::nil(),
         );
         let checks: Vec<_> = constructors
