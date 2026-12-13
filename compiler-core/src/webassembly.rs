@@ -34,6 +34,7 @@ mod specialization;
 mod stack;
 mod stdlib;
 mod string;
+mod string_operations;
 mod words;
 
 pub use externals::builtin_function_names;
