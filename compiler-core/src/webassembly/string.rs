@@ -115,160 +115,178 @@ pub(super) struct Utf8String {
 
 impl Utf8String {
     fn new(module: &mut walrus::Module, bytes: BytesType, cell: TypeId) -> Utf8String {
-        let bytes_index = bytes.index;
-        let bytes_vt = bytes.val_type();
         let type_index = module.types.add_struct(vec![
-            immutable_field(bytes_vt),
+            immutable_field(bytes.val_type()),
             immutable_field(ValType::I32),
             immutable_field(ValType::I32),
             immutable_field(val_type_ref_nullable(cell)),
         ]);
         module.types.get_mut(type_index).name = Some("String".into());
-        let string_vt = val_type_ref(type_index);
-
-        let byte_at = {
-            let s = module.locals.add(string_vt);
-            let i = module.locals.add(ValType::I32);
-            let mut fb = FunctionBuilder::new(
-                &mut module.types,
-                &[string_vt, ValType::I32],
-                &[ValType::I32],
-            );
-            let _ = fb.name("_string_byte_at".into());
-            let _ = fb
-                .func_body()
-                .local_get(s)
-                .struct_get(type_index, 0)
-                .local_get(s)
-                .struct_get(type_index, 1)
-                .local_get(i)
-                .binop(BinaryOp::I32Add)
-                .array_get_u(bytes_index);
-            fb.finish(vec![s, i], &mut module.funcs)
-        };
-
-        let from_bytes = {
-            let bytes = module.locals.add(bytes_vt);
-            let mut fb = FunctionBuilder::new(&mut module.types, &[bytes_vt], &[string_vt]);
-            let _ = fb.name("_string_from_bytes".into());
-            let _ = fb
-                .func_body()
-                .local_get(bytes)
-                .i32_const(0)
-                .local_get(bytes)
-                .array_len()
-                .ref_null(ref_type_nullable(cell))
-                .struct_new(type_index);
-            fb.finish(vec![bytes], &mut module.funcs)
-        };
-
-        let copy_to_bytes = {
-            let dst = module.locals.add(bytes_vt);
-            let dst_off = module.locals.add(ValType::I32);
-            let src = module.locals.add(string_vt);
-            let src_off = module.locals.add(ValType::I32);
-            let len = module.locals.add(ValType::I32);
-            let mut fb = FunctionBuilder::new(
-                &mut module.types,
-                &[
-                    bytes_vt,
-                    ValType::I32,
-                    string_vt,
-                    ValType::I32,
-                    ValType::I32,
-                ],
-                &[],
-            );
-            let _ = fb.name("_string_copy_to_bytes".into());
-            let _ = fb
-                .func_body()
-                .local_get(dst)
-                .local_get(dst_off)
-                .local_get(src)
-                .struct_get(type_index, 0)
-                .local_get(src)
-                .struct_get(type_index, 1)
-                .local_get(src_off)
-                .binop(BinaryOp::I32Add)
-                .local_get(len)
-                .array_copy(bytes_index, bytes_index);
-            fb.finish(vec![dst, dst_off, src, src_off, len], &mut module.funcs)
-        };
-
-        let slice = {
-            let s = module.locals.add(string_vt);
-            let start = module.locals.add(ValType::I32);
-            let len = module.locals.add(ValType::I32);
-            let bytes = module.locals.add(bytes_vt);
-            let copy = module.locals.add(bytes_vt);
-            let mut fb = FunctionBuilder::new(
-                &mut module.types,
-                &[string_vt, ValType::I32, ValType::I32],
-                &[string_vt],
-            );
-            let _ = fb.name("_string_slice".into());
-            let mut body = fb.func_body();
-            let _ = body
-                .local_get(s)
-                .struct_get(type_index, 0)
-                .local_set(bytes)
-                // len <= 64 || len < bytes.len / 4
-                .local_get(len)
-                .i32_const(STRING_SLICE_COPY_MAX)
-                .binop(BinaryOp::I32LeU)
-                .local_get(len)
-                .local_get(bytes)
-                .array_len()
-                .i32_const(2)
-                .binop(BinaryOp::I32ShrU)
-                .binop(BinaryOp::I32LtU)
-                .binop(BinaryOp::I32Or)
-                .if_else(
-                    string_vt,
-                    |then_s| {
-                        let _ = then_s
-                            .local_get(len)
-                            .array_new_default(bytes_index)
-                            .local_tee(copy)
-                            .i32_const(0)
-                            .local_get(bytes)
-                            .local_get(s)
-                            .struct_get(type_index, 1)
-                            .local_get(start)
-                            .binop(BinaryOp::I32Add)
-                            .local_get(len)
-                            .array_copy(bytes_index, bytes_index)
-                            .local_get(copy)
-                            .i32_const(0)
-                            .local_get(len)
-                            .ref_null(ref_type_nullable(cell))
-                            .struct_new(type_index);
-                    },
-                    |else_s| {
-                        let _ = else_s
-                            .local_get(bytes)
-                            .local_get(s)
-                            .struct_get(type_index, 1)
-                            .local_get(start)
-                            .binop(BinaryOp::I32Add)
-                            .local_get(len)
-                            .local_get(s)
-                            .struct_get(type_index, 3)
-                            .struct_new(type_index);
-                    },
-                );
-            fb.finish(vec![s, start, len], &mut module.funcs)
-        };
-
         Utf8String {
             type_index,
             cell,
-            byte_at,
-            from_bytes,
-            copy_to_bytes,
-            slice,
+            byte_at: code_byte_at(module, bytes, type_index),
+            from_bytes: code_from_bytes(module, bytes, type_index, cell),
+            copy_to_bytes: code_copy_to_bytes(module, bytes, type_index),
+            slice: code_slice(module, bytes, type_index, cell),
         }
     }
+}
+
+/// `_string_byte_at`, see `Utf8String`.
+fn code_byte_at(module: &mut walrus::Module, bytes: BytesType, string: TypeId) -> FunctionId {
+    let string_vt = val_type_ref(string);
+    let s = module.locals.add(string_vt);
+    let i = module.locals.add(ValType::I32);
+    let mut fb = FunctionBuilder::new(
+        &mut module.types,
+        &[string_vt, ValType::I32],
+        &[ValType::I32],
+    );
+    let _ = fb.name("_string_byte_at".into());
+    let _ = fb
+        .func_body()
+        .local_get(s)
+        .struct_get(string, 0)
+        .local_get(s)
+        .struct_get(string, 1)
+        .local_get(i)
+        .binop(BinaryOp::I32Add)
+        .array_get_u(bytes.index);
+    fb.finish(vec![s, i], &mut module.funcs)
+}
+
+/// `_string_from_bytes`, see `Utf8String`.
+fn code_from_bytes(
+    module: &mut walrus::Module,
+    bytes: BytesType,
+    string: TypeId,
+    cell: TypeId,
+) -> FunctionId {
+    let string_vt = val_type_ref(string);
+    let bytes_vt = bytes.val_type();
+    let bytes = module.locals.add(bytes_vt);
+    let mut fb = FunctionBuilder::new(&mut module.types, &[bytes_vt], &[string_vt]);
+    let _ = fb.name("_string_from_bytes".into());
+    let _ = fb
+        .func_body()
+        .local_get(bytes)
+        .i32_const(0)
+        .local_get(bytes)
+        .array_len()
+        .ref_null(ref_type_nullable(cell))
+        .struct_new(string);
+    fb.finish(vec![bytes], &mut module.funcs)
+}
+
+/// `_string_copy_to_bytes`, see `Utf8String`.
+fn code_copy_to_bytes(module: &mut walrus::Module, bytes: BytesType, string: TypeId) -> FunctionId {
+    let string_vt = val_type_ref(string);
+    let bytes_vt = bytes.val_type();
+    let dst = module.locals.add(bytes_vt);
+    let dst_off = module.locals.add(ValType::I32);
+    let src = module.locals.add(string_vt);
+    let src_off = module.locals.add(ValType::I32);
+    let len = module.locals.add(ValType::I32);
+    let mut fb = FunctionBuilder::new(
+        &mut module.types,
+        &[
+            bytes_vt,
+            ValType::I32,
+            string_vt,
+            ValType::I32,
+            ValType::I32,
+        ],
+        &[],
+    );
+    let _ = fb.name("_string_copy_to_bytes".into());
+    let _ = fb
+        .func_body()
+        .local_get(dst)
+        .local_get(dst_off)
+        .local_get(src)
+        .struct_get(string, 0)
+        .local_get(src)
+        .struct_get(string, 1)
+        .local_get(src_off)
+        .binop(BinaryOp::I32Add)
+        .local_get(len)
+        .array_copy(bytes.index, bytes.index);
+    fb.finish(vec![dst, dst_off, src, src_off, len], &mut module.funcs)
+}
+
+/// `_string_slice`, see `Utf8String`.
+fn code_slice(
+    module: &mut walrus::Module,
+    bytes: BytesType,
+    string: TypeId,
+    cell: TypeId,
+) -> FunctionId {
+    let string_vt = val_type_ref(string);
+    let bytes_vt = bytes.val_type();
+    let bytes_index = bytes.index;
+    let s = module.locals.add(string_vt);
+    let start = module.locals.add(ValType::I32);
+    let len = module.locals.add(ValType::I32);
+    let bytes = module.locals.add(bytes_vt);
+    let copy = module.locals.add(bytes_vt);
+    let mut fb = FunctionBuilder::new(
+        &mut module.types,
+        &[string_vt, ValType::I32, ValType::I32],
+        &[string_vt],
+    );
+    let _ = fb.name("_string_slice".into());
+    let mut body = fb.func_body();
+    let _ = body
+        .local_get(s)
+        .struct_get(string, 0)
+        .local_set(bytes)
+        // len <= 64 || len < bytes.len / 4
+        .local_get(len)
+        .i32_const(STRING_SLICE_COPY_MAX)
+        .binop(BinaryOp::I32LeU)
+        .local_get(len)
+        .local_get(bytes)
+        .array_len()
+        .i32_const(2)
+        .binop(BinaryOp::I32ShrU)
+        .binop(BinaryOp::I32LtU)
+        .binop(BinaryOp::I32Or)
+        .if_else(
+            string_vt,
+            |then_s| {
+                let _ = then_s
+                    .local_get(len)
+                    .array_new_default(bytes_index)
+                    .local_tee(copy)
+                    .i32_const(0)
+                    .local_get(bytes)
+                    .local_get(s)
+                    .struct_get(string, 1)
+                    .local_get(start)
+                    .binop(BinaryOp::I32Add)
+                    .local_get(len)
+                    .array_copy(bytes_index, bytes_index)
+                    .local_get(copy)
+                    .i32_const(0)
+                    .local_get(len)
+                    .ref_null(ref_type_nullable(cell))
+                    .struct_new(string);
+            },
+            |else_s| {
+                let _ = else_s
+                    .local_get(bytes)
+                    .local_get(s)
+                    .struct_get(string, 1)
+                    .local_get(start)
+                    .binop(BinaryOp::I32Add)
+                    .local_get(len)
+                    .local_get(s)
+                    .struct_get(string, 3)
+                    .struct_new(string);
+            },
+        );
+    fb.finish(vec![s, start, len], &mut module.funcs)
 }
 
 impl<'a, 'b> Instructions<'a, 'b> {
