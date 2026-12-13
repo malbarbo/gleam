@@ -24,8 +24,13 @@ const ARRAY_MODULE: &str = "builtins/array";
 enum Cast {
     /// `T` is `Dynamic`.
     Same,
-    /// Calls these functions, one after the other.
-    Calls(Vec<FunctionId>),
+    /// Calls this function with the value.
+    Call(FunctionId),
+    /// Calls `cast` with the string that `to_string` makes.
+    StringTree {
+        to_string: FunctionId,
+        cast: FunctionId,
+    },
     /// Calls this function without the value, for `Nil`.
     Constant(FunctionId),
     /// Calls `function` with the value and the closures that cast the items.
@@ -38,15 +43,11 @@ enum Cast {
     Tuple {
         type_index: TypeId,
         casts: Vec<(Option<u32>, FunctionId)>,
-        dynamics_index: TypeId,
-        from_array: FunctionId,
     },
     /// Puts the cast elements of an `Array` in an array of `Dynamic`.
     Array {
         type_index: TypeId,
         cast: FunctionId,
-        dynamics_index: TypeId,
-        from_array: FunctionId,
     },
     /// Boxes the value with a table of functions for its type.
     Other {
@@ -88,22 +89,13 @@ impl<'a> Generator<'a> {
         let dynamic_vt = self.val_type(dynamic);
         // params
         let value = self.wasm_local(value_vt);
-        // locals
-        let dynamics_index = self.array_type_index(dynamic);
-        let dynamics_vt = self.val_type_ref(dynamics_index);
-        let dynamics = self.wasm_local(dynamics_vt);
-        let size = self.wasm_local(ValType::I32);
-        let i = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, DYNAMIC_CAST, &[value], &[dynamic_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = match cast {
             Cast::Same => instructions.local_get(value),
-            Cast::Calls(calls) => {
-                let _ = instructions.local_get(value);
-                for call in calls {
-                    let _ = instructions.call(call);
-                }
-                &mut instructions
+            Cast::Call(call) => instructions.local_get(value).call(call),
+            Cast::StringTree { to_string, cast } => {
+                instructions.local_get(value).call(to_string).call(cast)
             }
             Cast::Constant(function) => instructions.call(function),
             Cast::With { function, closures } => {
@@ -113,12 +105,9 @@ impl<'a> Generator<'a> {
                 }
                 instructions.call(function)
             }
-            Cast::Tuple {
-                type_index,
-                casts,
-                dynamics_index,
-                from_array,
-            } => {
+            Cast::Tuple { type_index, casts } => {
+                let dynamics_index = self.array_type_index(dynamic);
+                let from_array = self.function_dynamic_from_array(dynamic);
                 let size = casts.len() as u32;
                 for (field, cast) in casts {
                     let _ = instructions
@@ -130,12 +119,14 @@ impl<'a> Generator<'a> {
                     .array_new_fixed(dynamics_index, size)
                     .call(from_array)
             }
-            Cast::Array {
-                type_index,
-                cast,
-                dynamics_index,
-                from_array,
-            } => {
+            Cast::Array { type_index, cast } => {
+                let dynamics_index = self.array_type_index(dynamic);
+                let from_array = self.function_dynamic_from_array(dynamic);
+                // locals
+                let dynamics_vt = self.val_type_ref(dynamics_index);
+                let dynamics = self.wasm_local(dynamics_vt);
+                let size = self.wasm_local(ValType::I32);
+                let i = self.wasm_local(ValType::I32);
                 // The array is filled with the first cast element, then the
                 // others are set from the second.
                 #[rustfmt::skip]
@@ -216,19 +207,15 @@ impl<'a> Generator<'a> {
         if type_.same_as(dynamic) {
             Cast::Same
         } else if type_.is_int() {
-            Cast::Calls(vec![to_dynamic(self, "dynamic_int", type_.clone())])
+            Cast::Call(to_dynamic(self, "dynamic_int", type_.clone()))
         } else if type_.is_utf_codepoint() {
-            Cast::Calls(vec![to_dynamic(
-                self,
-                "dynamic_utf_codepoint",
-                type_.clone(),
-            )])
+            Cast::Call(to_dynamic(self, "dynamic_utf_codepoint", type_.clone()))
         } else if type_.is_float() {
-            Cast::Calls(vec![to_dynamic(self, "dynamic_float", type_.clone())])
+            Cast::Call(to_dynamic(self, "dynamic_float", type_.clone()))
         } else if type_.is_string() {
-            Cast::Calls(vec![to_dynamic(self, "dynamic_string", type_.clone())])
+            Cast::Call(to_dynamic(self, "dynamic_string", type_.clone()))
         } else if type_.is_bool() {
-            Cast::Calls(vec![to_dynamic(self, "dynamic_bool", type_.clone())])
+            Cast::Call(to_dynamic(self, "dynamic_bool", type_.clone()))
         } else if type_.is_nil() {
             Cast::Constant(self.runtime_function_id(
                 DYNAMIC_MODULE,
@@ -241,10 +228,10 @@ impl<'a> Generator<'a> {
             .as_ref()
             .map(|(module, name, _)| (module.as_str(), name.as_str()))
         {
-            Cast::Calls(vec![to_dynamic(self, "dynamic_bit_array", type_.clone())])
+            Cast::Call(to_dynamic(self, "dynamic_bit_array", type_.clone()))
         } else if let Some(item) = type_.list_type() {
             if item.same_as(dynamic) {
-                Cast::Calls(vec![to_dynamic(self, "dynamic_list", type_.clone())])
+                Cast::Call(to_dynamic(self, "dynamic_list", type_.clone()))
             } else {
                 let closure = self.dynamic_cast_closure(&item, dynamic);
                 let function = self.runtime_function_id(
@@ -262,8 +249,6 @@ impl<'a> Generator<'a> {
             Cast::Array {
                 type_index: self.array_type_index(&element),
                 cast: self.function_dynamic_cast(&element),
-                dynamics_index: self.array_type_index(dynamic),
-                from_array: self.function_dynamic_from_array(dynamic),
             }
         } else if let Some(elements) = type_.tuple_types() {
             let type_index = self.tuple_type_index(elements.clone());
@@ -273,19 +258,14 @@ impl<'a> Generator<'a> {
                 .zip(&elements)
                 .map(|(field, element)| (field, self.function_dynamic_cast(element)))
                 .collect();
-            Cast::Tuple {
-                type_index,
-                casts,
-                dynamics_index: self.array_type_index(dynamic),
-                from_array: self.function_dynamic_from_array(dynamic),
-            }
+            Cast::Tuple { type_index, casts }
         } else if let Some((DICT_MODULE, "Dict", [key, value])) = type_
             .named_type_information()
             .as_ref()
             .map(|(module, name, arguments)| (module.as_str(), name.as_str(), arguments.as_slice()))
         {
             if key.same_as(dynamic) && value.same_as(dynamic) {
-                Cast::Calls(vec![to_dynamic(self, "dynamic_dict", type_.clone())])
+                Cast::Call(to_dynamic(self, "dynamic_dict", type_.clone()))
             } else {
                 let closures = vec![
                     self.dynamic_cast_closure(key, dynamic),
@@ -314,10 +294,10 @@ impl<'a> Generator<'a> {
                 vec![type_.clone()],
                 type_::string(),
             );
-            Cast::Calls(vec![
+            Cast::StringTree {
                 to_string,
-                to_dynamic(self, "dynamic_string", type_::string()),
-            ])
+                cast: to_dynamic(self, "dynamic_string", type_::string()),
+            }
         } else {
             self.dynamic_cast_other(type_, dynamic)
         }
