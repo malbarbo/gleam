@@ -9,46 +9,31 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum Eq {
-    I32,
-    Int,
-    Float,
-    /// The bits of the external numbers `I64`, `F32` and `F64`.
-    I64,
-    F32,
-    F64,
+    Number(WasmNumber),
     Ref,
     Call(FunctionId),
 }
 
 impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn eq(&mut self, eq: Eq) -> &mut Self {
-        match eq {
-            Eq::I32 => self.i32_eq(),
-            Eq::Int => self.int_eq(),
-            Eq::Float => self.float_eq(),
-            Eq::Ref => self.ref_eq(),
-            Eq::I64 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::I64Eq);
-                self
-            }
-            Eq::F32 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::F32Eq);
-                self
-            }
-            Eq::F64 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::F64Eq);
-                self
-            }
-            Eq::Call(func) => self.call(func),
-        }
+        let op = match eq {
+            Eq::Number(WasmNumber::I32) => BinaryOp::I32Eq,
+            Eq::Number(WasmNumber::I64) => BinaryOp::I64Eq,
+            Eq::Number(WasmNumber::F32) => BinaryOp::F32Eq,
+            Eq::Number(WasmNumber::F64) => BinaryOp::F64Eq,
+            Eq::Ref => return self.ref_eq(),
+            Eq::Call(function) => return self.call(function),
+        };
+        let _ = self.seq.as_mut().binop(op);
+        self
     }
 
     /// `[a, b] -> [Bool]`, returning the result: a tail call when the
     /// equality is a call.
     fn eq_tail(&mut self, eq: Eq) -> &mut Self {
         match eq {
-            Eq::Call(func) => self.return_call(func),
-            Eq::I32 | Eq::Int | Eq::Float | Eq::I64 | Eq::F32 | Eq::F64 | Eq::Ref => self.eq(eq),
+            Eq::Call(function) => self.return_call(function),
+            Eq::Number(_) | Eq::Ref => self.eq(eq),
         }
     }
 }
@@ -57,17 +42,10 @@ impl<'a> Generator<'a> {
     pub(super) fn function_eq(&mut self, type_: &Arc<Type>) -> Eq {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return Eq::Int,
-            ValueKind::Float => return Eq::Float,
-            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Eq::I32,
-            ValueKind::Number(number) => {
-                return match number {
-                    WasmNumber::I32 => Eq::I32,
-                    WasmNumber::I64 => Eq::I64,
-                    WasmNumber::F32 => Eq::F32,
-                    WasmNumber::F64 => Eq::F64,
-                };
-            }
+            ValueKind::Int => return Eq::Number(self.repr.int.number()),
+            ValueKind::Float => return Eq::Number(self.repr.float.number()),
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Eq::Number(WasmNumber::I32),
+            ValueKind::Number(number) => return Eq::Number(number),
             // Functions are equal when they are the same closure.
             ValueKind::Function { .. } => return Eq::Ref,
             ValueKind::Runtime(runtime_type) => {

@@ -521,9 +521,7 @@ impl<'a> Generator<'a> {
     /// value.
     fn dynamic_other(&mut self) -> (TypeId, u32) {
         let dynamic = dynamic_type();
-        let Some((CustomType::Union { custom_type }, args)) = self.custom_type(&dynamic) else {
-            panic!("Dynamic to be a union");
-        };
+        let (custom_type, args) = self.definition_expect(&dynamic);
         let index = constructor_position(&custom_type, "DOther");
         let record = self.variant_record(&dynamic, &custom_type, index, &args);
         let field = record.field(0).index.expect("the field value");

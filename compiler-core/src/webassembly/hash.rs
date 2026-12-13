@@ -16,27 +16,13 @@ pub(super) const HASH: &str = "hash";
 /// wasm, by calling a generated function otherwise.
 #[derive(Clone, Copy)]
 pub(super) enum Hash {
-    I32,
+    /// The bits of a float.
+    Number(WasmNumber),
     /// Functions can't be compared, so they all hash the same.
     Constant,
-    I64,
-    /// The bits of the float.
-    F32,
-    F64,
     Call(FunctionId),
     /// A hook of the runtime, which returns an `Int`.
     Hook(FunctionId),
-}
-
-impl Hash {
-    fn number(number: WasmNumber) -> Self {
-        match number {
-            WasmNumber::I32 => Hash::I32,
-            WasmNumber::I64 => Hash::I64,
-            WasmNumber::F32 => Hash::F32,
-            WasmNumber::F64 => Hash::F64,
-        }
-    }
 }
 
 pub(super) const SEED: i32 = 0x2545_F491;
@@ -82,19 +68,19 @@ impl<'a> Generator<'a> {
     ) {
         let mix = self.function_hash_mix();
         let _ = match hash {
-            Hash::I32 => instructions.call(mix),
+            Hash::Number(WasmNumber::I32) => instructions.call(mix),
             Hash::Constant => instructions.drop().i32_const(SEED),
-            Hash::I64 => {
+            Hash::Number(WasmNumber::I64) => {
                 let fold = self.function_fold_i64();
                 instructions.call(fold).call(mix)
             }
             // `-0.0 + 0.0` is `0.0`, as `0.0 == -0.0`
-            Hash::F32 => instructions
+            Hash::Number(WasmNumber::F32) => instructions
                 .f32_const(0.0)
                 .f32_add()
                 .f32_reinterpret()
                 .call(mix),
-            Hash::F64 => {
+            Hash::Number(WasmNumber::F64) => {
                 let fold = self.function_fold_i64();
                 instructions
                     .f64_const(0.0)
@@ -131,10 +117,10 @@ impl<'a> Generator<'a> {
     pub(super) fn function_hash(&mut self, type_: &Arc<Type>) -> Hash {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return Hash::number(self.repr.int.number()),
-            ValueKind::Float => return Hash::number(self.repr.float.number()),
-            ValueKind::Number(number) => return Hash::number(number),
-            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Hash::I32,
+            ValueKind::Int => return Hash::Number(self.repr.int.number()),
+            ValueKind::Float => return Hash::Number(self.repr.float.number()),
+            ValueKind::Number(number) => return Hash::Number(number),
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Hash::Number(WasmNumber::I32),
             ValueKind::Function { .. } => return Hash::Constant,
             ValueKind::Runtime(runtime_type) => {
                 let fn_type = type_::fn_(vec![type_], type_::int());
@@ -304,9 +290,7 @@ impl<'a> Generator<'a> {
     /// Dispatches on the tag to the `_hash_into` of the variant, with a tail
     /// call.
     fn code_union_hash_into(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let Some((CustomType::Union { custom_type }, args)) = self.custom_type(type_) else {
-            panic!("union type expected")
-        };
+        let (custom_type, args) = self.definition_expect(type_);
         let functions = self.union_functions(
             type_,
             &custom_type,
