@@ -211,26 +211,17 @@ impl<'a> Generator<'a> {
         for pos in &layout.shared_positions {
             let arg = first.arguments.get(*pos).expect("shared field");
             let type_ = types.get(*pos).expect("shared field");
-            let label = if let Some((_, label)) = &arg.label {
-                label.clone()
-            } else {
-                pos.to_string().into()
-            };
-            shared_fields.push((label, self.val_type(type_)));
+            shared_fields.push((field_name(*pos, arg), self.val_type(type_)));
         }
 
         let shared_fields = layout.with_tag(shared_fields);
         let name = custom_type.name.clone();
         self.custom_type_end(custom_type_key, |this, reserved| {
-            let key = WasmType::union(name.clone(), shared_fields.clone(), None);
-            if reserved.is_none()
-                && let Some(id) = this.wasm_types.get(&key)
-            {
-                return id;
-            }
-            let id = this.union_type_add(&name, &shared_fields, None, reserved);
-            this.wasm_types.insert(key, id);
-            id
+            let union = WasmType::Union {
+                name,
+                fields: shared_fields,
+            };
+            this.declare_custom_type(union, reserved)
         })
     }
 
@@ -273,13 +264,8 @@ impl<'a> Generator<'a> {
             .zip(val_types.iter())
             .enumerate()
             .filter_map(|(pos, (arg, val_type))| {
-                let label = if let Some((_, label)) = &arg.label {
-                    label.clone()
-                } else {
-                    pos.to_string().into()
-                };
                 let idx = field_indices.get(pos).copied().expect("field index")?;
-                Some((idx, label, *val_type))
+                Some((idx, field_name(pos, arg), *val_type))
             })
             .collect();
         fields.sort_by_key(|(idx, _, _)| *idx);
@@ -294,39 +280,12 @@ impl<'a> Generator<'a> {
         name += ".";
         name += constructor.name.clone();
 
-        let key = WasmType::union(name.clone(), fields.clone(), Some(supertype_index));
-        let type_index = if let Some(id) = self.wasm_types.get(&key) {
-            id
-        } else {
-            let id = self.union_type_add(&name, &fields, Some(supertype_index), None);
-            self.wasm_types.insert(key, id);
-            id
-        };
-        (supertype_index, type_index, types)
-    }
-
-    fn union_type_add(
-        &mut self,
-        name: &EcoString,
-        fields: &[(EcoString, ValType)],
-        supertype: Option<TypeId>,
-        reserved: Option<TypeId>,
-    ) -> TypeId {
-        let walrus_fields: Vec<FieldType> = fields
-            .iter()
-            .map(|(_, vt)| FieldType {
-                element_type: StorageType::Val(*vt),
-                mutable: false,
-            })
-            .collect();
-        // Supertypes are not final (open for subtyping). Subtypes are final.
-        let is_final = supertype.is_some();
-        let comp = walrus::CompositeType::Struct(walrus::StructType {
-            fields: walrus_fields.into_boxed_slice(),
+        let type_index = self.declare_type(WasmType::Variant {
+            name,
+            fields,
+            union: supertype_index,
         });
-        let id = self.composite_type_add(comp, is_final, supertype, reserved);
-        self.wasm_module.types.get_mut(id).name = Some(name.to_string());
-        id
+        (supertype_index, type_index, types)
     }
 
     /// Replaces the value of the union type `type_` on the stack by its field

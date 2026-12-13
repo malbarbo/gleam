@@ -75,31 +75,19 @@ impl<'a> Generator<'a> {
         // closure types, so the cache is checked after it.
         let params = self.val_types(arguments.iter().cloned());
         let results = self.val_types([return_]);
-        let key = WasmType {
-            name: None,
-            kind: WasmTypeKind::Closure(params.clone(), results.clone()),
-        };
-        if let Some(type_index) = self.wasm_types.get(&key) {
-            self.wasm_types.insert_closure(name, type_index);
+        let signature = (params.clone(), results.clone());
+        if let Some(type_index) = self.wasm_types.closure_with_signature(&signature) {
+            self.wasm_types.insert_closure(name, signature, type_index);
             return self.closure_type_of(type_index);
         }
-        let ref_ = |id| {
-            ValType::Ref(RefType {
-                heap_type: HeapType::Concrete(id),
-                nullable: false,
-            })
-        };
         let ids = self.wasm_module.types.add_rec_group(2, |ids| {
             let &[type_index, code_type_index] = ids else {
                 panic!("two closure types");
             };
-            let closure_definition = walrus::CompositeType::Struct(walrus::StructType {
-                fields: Box::new([FieldType {
-                    element_type: StorageType::Val(ref_(code_type_index)),
-                    mutable: false,
-                }]),
-            });
-            let code_params = iter::once(ref_(type_index)).chain(params).collect_vec();
+            let closure_definition = immutable_struct([val_type_ref(code_type_index)]);
+            let code_params = iter::once(val_type_ref(type_index))
+                .chain(params)
+                .collect_vec();
             let code_definition = walrus::CompositeType::Function(walrus::FunctionType::new(
                 code_params.into_boxed_slice(),
                 results.into_boxed_slice(),
@@ -116,8 +104,7 @@ impl<'a> Generator<'a> {
         let wasm_name = name.replace(" ", "");
         types.get_mut(code_type_index).name = Some(format!("{wasm_name}::code"));
         types.get_mut(type_index).name = Some(wasm_name.to_string());
-        self.wasm_types.insert(key, type_index);
-        self.wasm_types.insert_closure(name, type_index);
+        self.wasm_types.insert_closure(name, signature, type_index);
         ClosureType {
             type_index,
             code_type_index,
@@ -155,7 +142,7 @@ impl<'a> Generator<'a> {
         }
         let name = self.wasm_module.funcs.get(code).name.clone();
         let global = self.wasm_module.globals.add_local(
-            self.val_type_ref(closure.type_index),
+            val_type_ref(closure.type_index),
             false,
             false,
             ConstExpr::Extended(vec![
@@ -229,7 +216,7 @@ impl<'a> Generator<'a> {
                 .as_deref()
                 .unwrap_or("function")
         );
-        let closure_param = self.wasm_local(self.val_type_ref(closure.type_index));
+        let closure_param = self.wasm_local(val_type_ref(closure.type_index));
         let params = self.wasm_locals(&params);
         let all_params = iter::once(closure_param)
             .chain(params.iter().copied())
@@ -265,16 +252,9 @@ impl<'a> Generator<'a> {
                 .map(|capture| capture.type_.clone())
                 .collect_vec(),
         );
-        let fields = iter::once(self.val_type_ref(closure.code_type_index))
-            .chain(captures_val_types)
-            .map(|val_type| FieldType {
-                element_type: StorageType::Val(val_type),
-                mutable: false,
-            })
-            .collect_vec();
-        let comp = walrus::CompositeType::Struct(walrus::StructType {
-            fields: fields.into_boxed_slice(),
-        });
+        let comp = immutable_struct(
+            iter::once(val_type_ref(closure.code_type_index)).chain(captures_val_types),
+        );
         let types = &mut self.wasm_module.types;
         let id = types.add_composite(comp, true, Some(closure.type_index));
         if types.get(id).name.is_none() {
@@ -326,7 +306,7 @@ impl<'a> Generator<'a> {
             return;
         }
         let environment_type = self.closure_environment_type(closure, captures);
-        let environment = self.wasm_local(self.val_type_ref(environment_type));
+        let environment = self.wasm_local(val_type_ref(environment_type));
         let _ = instructions
             .local_get(closure_local)
             .ref_cast_non_null(HeapType::Concrete(environment_type))

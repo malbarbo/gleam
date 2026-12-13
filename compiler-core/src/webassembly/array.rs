@@ -201,7 +201,7 @@ impl<'a> Generator<'a> {
         let int = self.repr.int.val_type();
         let element_vt = self.val_type(element);
         let array_index = self.array_type_index(element);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         let list_vt = self.val_type(&type_::list(element.clone()));
         let (shapes, return_shape) = array_function.shape();
         let val_type = |shape: &Shape| match shape {
@@ -225,26 +225,17 @@ impl<'a> Generator<'a> {
     /// built.
     pub(super) fn array_type_index(&mut self, element: &Arc<Type>) -> TypeId {
         let element_vt = self.val_type(element);
-        let key = WasmType::array(StorageType::Val(element_vt));
-        if let Some(id) = self.wasm_types.get(&key) {
-            return id;
+        let id = self.declare_type(WasmType::Array(StorageType::Val(element_vt)));
+        if self.wasm_module.types.get(id).name.is_none() {
+            let name = format!("Array({})", self.type_pretty_name(element)).replace(" ", "");
+            self.wasm_module.types.get_mut(id).name = Some(name);
         }
-        let comp = walrus::CompositeType::Array(walrus::ArrayType {
-            field: FieldType {
-                element_type: StorageType::Val(element_vt),
-                mutable: true,
-            },
-        });
-        let id = self.wasm_module.types.add_composite(comp, true, None);
-        let name = format!("Array({})", self.type_pretty_name(element)).replace(" ", "");
-        self.wasm_module.types.get_mut(id).name = Some(name);
-        self.wasm_types.insert(key, id);
         id
     }
 
     fn code_array(&mut self, array_function: ArrayFunction, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         let element_vt = self.val_type(element);
         let int_vt = self.repr.int.val_type();
         let name = array_function.name();
@@ -410,7 +401,7 @@ impl<'a> Generator<'a> {
         let cons_index = self.list_cons_type(&list_type);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let list_vt = self.val_type(&list_type);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         // params
         let list = self.wasm_local(list_vt);
         // locals
@@ -485,7 +476,7 @@ impl<'a> Generator<'a> {
     /// `_equal(Array(a))`: the same size and equal elements.
     pub(super) fn code_array_eq(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         let eq = self.function_eq(element);
         // params
         let a = self.wasm_local(array_vt);
@@ -535,7 +526,7 @@ impl<'a> Generator<'a> {
     /// for a tuple.
     pub(super) fn code_array_hash(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         let hash = self.function_hash(element);
         let mix = self.function_hash_mix();
         // params
@@ -576,7 +567,7 @@ impl<'a> Generator<'a> {
     /// The repr of an `Array(a)`, `#(a, b, c)`, as a tuple.
     pub(super) fn code_array_repr(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
-        let array_vt = self.val_type_ref(array_index);
+        let array_vt = val_type_ref(array_index);
         let element_repr = self.function_repr(element);
         // params
         let array = self.wasm_local(array_vt);

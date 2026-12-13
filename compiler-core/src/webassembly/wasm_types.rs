@@ -15,14 +15,17 @@ pub(super) const ANYREF: ValType = ValType::Ref(RefType {
     heap_type: HeapType::Abstract(walrus::AbstractHeapType::Any),
 });
 
+/// The values of the host.
+pub(super) const EXTERN_HEAP_TYPE: HeapType = HeapType::Abstract(walrus::AbstractHeapType::Extern);
+
 pub(super) const EXTERNREF: ValType = ValType::Ref(RefType {
     nullable: true,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
+    heap_type: EXTERN_HEAP_TYPE,
 });
 
 pub(super) const EXTERN: ValType = ValType::Ref(RefType {
     nullable: false,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
+    heap_type: EXTERN_HEAP_TYPE,
 });
 
 /// The representation of a JavaScript function that calls a wasm function.
@@ -31,91 +34,158 @@ pub(super) const FUNCREF: ValType = ValType::Ref(RefType {
     heap_type: HeapType::Abstract(walrus::AbstractHeapType::Func),
 });
 
-#[derive(Hash, PartialEq, Eq)]
-pub(super) struct WasmType {
-    pub(super) name: Option<EcoString>,
-    pub(super) kind: WasmTypeKind,
+/// The type `type_index` of the module, as the type of a value.
+pub(super) fn val_type_ref(type_index: TypeId) -> ValType {
+    ValType::Ref(RefType {
+        nullable: false,
+        heap_type: HeapType::Concrete(type_index),
+    })
+}
+
+/// Like `val_type_ref`, for a value that may be null.
+pub(super) fn val_type_ref_nullable(type_index: TypeId) -> ValType {
+    ValType::Ref(ref_type_nullable(type_index))
+}
+
+pub(super) fn ref_type_nullable(type_index: TypeId) -> RefType {
+    RefType {
+        nullable: true,
+        heap_type: HeapType::Concrete(type_index),
+    }
+}
+
+/// A field that is not changed after its struct is built.
+pub(super) fn immutable_field(val_type: ValType) -> FieldType {
+    FieldType {
+        element_type: StorageType::Val(val_type),
+        mutable: false,
+    }
+}
+
+/// A struct with the immutable fields `val_types`.
+pub(super) fn immutable_struct(
+    val_types: impl IntoIterator<Item = ValType>,
+) -> walrus::CompositeType {
+    walrus::CompositeType::Struct(walrus::StructType {
+        fields: val_types.into_iter().map(immutable_field).collect(),
+    })
+}
+
+/// A type that the module declares once, see `declare_type`.
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub(super) enum WasmType {
+    /// The array of the elements of a Gleam type, or of the bytes of a string
+    /// or of a bit array.
+    Array(StorageType),
+    /// A tuple, or a custom type with one constructor.
+    Struct {
+        name: EcoString,
+        fields: Vec<(EcoString, ValType)>,
+    },
+    /// A union, which its variants extend.
+    Union {
+        name: EcoString,
+        fields: Vec<(EcoString, ValType)>,
+    },
+    Variant {
+        name: EcoString,
+        fields: Vec<(EcoString, ValType)>,
+        union: TypeId,
+    },
+    /// The box of a `Dynamic`, which has this type, see `dynamic_self_box`.
+    DynamicBox(ValType),
 }
 
 impl WasmType {
-    pub(super) fn array(store_type: StorageType) -> WasmType {
-        WasmType {
-            name: None,
-            kind: WasmTypeKind::Array(store_type),
+    /// The name of the type in the module. The one of an array is not here, as
+    /// the arrays of different Gleam types can be the same.
+    fn name(&self) -> Option<&str> {
+        match self {
+            WasmType::Array(_) => None,
+            WasmType::Struct { name, .. }
+            | WasmType::Union { name, .. }
+            | WasmType::Variant { name, .. } => Some(name),
+            WasmType::DynamicBox(_) => Some("DynamicBox"),
         }
     }
 
-    pub(super) fn struct_(name: EcoString, fields: Vec<(EcoString, ValType)>) -> WasmType {
-        WasmType {
-            name: Some(name),
-            kind: WasmTypeKind::Struct(fields),
-        }
-    }
-
-    pub(super) fn union(
-        name: EcoString,
-        fields: Vec<(EcoString, ValType)>,
-        supertype: Option<TypeId>,
-    ) -> WasmType {
-        WasmType {
-            name: Some(name),
-            kind: WasmTypeKind::Union(fields, supertype),
-        }
-    }
-
-    pub(super) fn dynamic_box(dynamic: ValType) -> WasmType {
-        WasmType {
-            name: Some("DynamicBox".into()),
-            kind: WasmTypeKind::DynamicBox(dynamic),
+    fn definition(&self) -> TypeDefinition {
+        let struct_ = |fields: &[(EcoString, ValType)]| {
+            immutable_struct(fields.iter().map(|(_, val_type)| *val_type))
+        };
+        let (kind, is_final, supertype) = match self {
+            WasmType::Array(element_type) => (
+                walrus::CompositeType::Array(walrus::ArrayType {
+                    field: FieldType {
+                        element_type: *element_type,
+                        mutable: true,
+                    },
+                }),
+                true,
+                None,
+            ),
+            WasmType::Struct { fields, .. } => (struct_(fields), true, None),
+            WasmType::Union { fields, .. } => (struct_(fields), false, None),
+            WasmType::Variant { fields, union, .. } => (struct_(fields), true, Some(*union)),
+            WasmType::DynamicBox(dynamic) => (
+                walrus::CompositeType::Struct(walrus::StructType {
+                    fields: Box::new([FieldType {
+                        element_type: StorageType::Val(*dynamic),
+                        mutable: true,
+                    }]),
+                }),
+                true,
+                None,
+            ),
+        };
+        TypeDefinition {
+            kind,
+            is_final,
+            supertype,
         }
     }
 
     fn remap(self, remap: &impl Fn(TypeId) -> TypeId) -> WasmType {
-        let val_types = |val_types: Vec<ValType>| {
-            val_types
-                .iter()
-                .map(|val_type| remap_val_type(val_type, remap))
-                .collect()
-        };
-        let fields = |fields: Vec<(EcoString, ValType)>| {
+        let remap_fields = |fields: Vec<(EcoString, ValType)>| {
             fields
                 .into_iter()
                 .map(|(name, val_type)| (name, remap_val_type(&val_type, remap)))
                 .collect()
         };
-        let kind = match self.kind {
-            WasmTypeKind::Array(storage_type) => {
-                WasmTypeKind::Array(remap_storage_type(storage_type, remap))
+        match self {
+            WasmType::Array(storage_type) => {
+                WasmType::Array(remap_storage_type(storage_type, remap))
             }
-            WasmTypeKind::Closure(params, results) => {
-                WasmTypeKind::Closure(val_types(params), val_types(results))
-            }
-            WasmTypeKind::Struct(fields_) => WasmTypeKind::Struct(fields(fields_)),
-            WasmTypeKind::Union(fields_, supertype) => {
-                WasmTypeKind::Union(fields(fields_), supertype.map(remap))
-            }
-            WasmTypeKind::DynamicBox(dynamic) => {
-                WasmTypeKind::DynamicBox(remap_val_type(&dynamic, remap))
-            }
-        };
-        WasmType {
-            name: self.name,
-            kind,
+            WasmType::Struct { name, fields } => WasmType::Struct {
+                name,
+                fields: remap_fields(fields),
+            },
+            WasmType::Union { name, fields } => WasmType::Union {
+                name,
+                fields: remap_fields(fields),
+            },
+            WasmType::Variant {
+                name,
+                fields,
+                union,
+            } => WasmType::Variant {
+                name,
+                fields: remap_fields(fields),
+                union: remap(union),
+            },
+            WasmType::DynamicBox(dynamic) => WasmType::DynamicBox(remap_val_type(&dynamic, remap)),
         }
     }
 }
 
-#[derive(Hash, PartialEq, Eq)]
-pub(super) enum WasmTypeKind {
-    Array(StorageType),
-    /// The closure struct of functions with these params (without the
-    /// closure itself) and results.
-    Closure(Vec<ValType>, Vec<ValType>),
-    Struct(Vec<(EcoString, ValType)>),
-    Union(Vec<(EcoString, ValType)>, Option<TypeId>),
-    /// The box of a `Dynamic`, which has this type, see `dynamic_self_box`.
-    DynamicBox(ValType),
+struct TypeDefinition {
+    kind: walrus::CompositeType,
+    is_final: bool,
+    supertype: Option<TypeId>,
 }
+
+/// The params, without the closure itself, and the results of a closure.
+type ClosureSignature = (Vec<ValType>, Vec<ValType>);
 
 enum CustomTypeId {
     /// Its definition is in progress, at this position of
@@ -149,10 +219,11 @@ pub(super) struct WasmTypes {
     /// The closure type of each function type, by its qualified name, see
     /// `closure_type`.
     closures: HashMap<EcoString, TypeId>,
+    closure_signatures: HashMap<ClosureSignature, TypeId>,
 }
 
 impl WasmTypes {
-    pub(super) fn get(&self, type_: &WasmType) -> Option<TypeId> {
+    fn get(&self, type_: &WasmType) -> Option<TypeId> {
         self.ids.get(type_).copied()
     }
 
@@ -164,8 +235,20 @@ impl WasmTypes {
         self.closures.get(name).copied()
     }
 
-    pub(super) fn insert_closure(&mut self, name: EcoString, id: TypeId) {
+    pub(super) fn closure_with_signature(&self, signature: &ClosureSignature) -> Option<TypeId> {
+        self.closure_signatures.get(signature).copied()
+    }
+
+    /// Adds the closure type `id` of the function type `name`, which can have
+    /// the signature of another one.
+    pub(super) fn insert_closure(
+        &mut self,
+        name: EcoString,
+        signature: ClosureSignature,
+        id: TypeId,
+    ) {
         let _ = self.closures.insert(name, id);
+        let _ = self.closure_signatures.insert(signature, id);
     }
 
     /// Changes each id to the one that `remap` gives.
@@ -182,6 +265,16 @@ impl WasmTypes {
         for id in self.closures.values_mut() {
             *id = remap(*id);
         }
+        let remap_all = |val_types: Vec<ValType>| {
+            val_types
+                .iter()
+                .map(|val_type| remap_val_type(val_type, remap))
+                .collect()
+        };
+        self.closure_signatures = std::mem::take(&mut self.closure_signatures)
+            .into_iter()
+            .map(|((params, results), id)| ((remap_all(params), remap_all(results)), remap(id)))
+            .collect();
     }
 }
 
@@ -205,8 +298,11 @@ impl<'a> Generator<'a> {
             match self.external_val_type(type_) {
                 Some(val_type) => val_type,
                 None => {
-                    let type_index = self.struct_type_index("Never".into(), vec![]);
-                    self.val_type_ref(type_index)
+                    let type_index = self.declare_type(WasmType::Struct {
+                        name: "Never".into(),
+                        fields: vec![],
+                    });
+                    val_type_ref(type_index)
                 }
             }
         } else if type_.is_utf_codepoint() {
@@ -217,14 +313,10 @@ impl<'a> Generator<'a> {
             self.repr.float.val_type()
         } else if type_.is_string() {
             self.repr.string.val_type()
-        } else if let Some(types) = type_.tuple_types() {
-            let type_index = self.tuple_type_index(types);
-            self.composite_val_type(type_index)
-        } else if let Some((params, return_)) = type_.fn_types() {
-            let closure = self.closure_type(params, return_);
-            self.val_type_ref(closure.type_index)
-        } else if let Some((custom_type, args)) = self.custom_type(type_) {
-            self.custom_type_val_type(type_, &custom_type, args)
+        } else if type_.is_tuple() || type_.fn_types().is_some() {
+            val_type_ref(self.type_index(type_))
+        } else if let Some((custom_type, _)) = self.custom_type(type_) {
+            self.custom_type_val_type(type_, &custom_type)
         } else if let Some((module, name, _)) = type_.named_type_information() {
             // A type without constructors is external, and without
             // `@external(webassembly, ...)` it has no representation here.
@@ -243,20 +335,6 @@ impl<'a> Generator<'a> {
             .into_iter()
             .map(|type_| self.val_type(&type_))
             .collect()
-    }
-
-    pub(super) fn val_type_ref(&self, type_index: TypeId) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(type_index),
-            nullable: false,
-        })
-    }
-
-    pub(super) fn val_type_ref_nullable(&self, type_index: TypeId) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(type_index),
-            nullable: true,
-        })
     }
 
     pub(super) fn type_index(&mut self, type_: &Arc<Type>) -> TypeId {
@@ -316,42 +394,53 @@ impl<'a> Generator<'a> {
             .filter(|(_, (_, field))| field.is_some())
             .map(|(index, (v, _))| (index.to_string().into(), v))
             .collect();
-        self.struct_type_index(name, fields)
+        self.declare_type(WasmType::Struct { name, fields })
     }
 
-    pub(super) fn struct_type_index(
-        &mut self,
-        name: EcoString,
-        fields: Vec<(EcoString, ValType)>,
-    ) -> TypeId {
-        self.struct_type_index_reserved(name, fields, None)
+    /// The type `type_` of the module, added when it is not there yet.
+    pub(super) fn declare_type(&mut self, type_: WasmType) -> TypeId {
+        match self.wasm_types.get(&type_) {
+            Some(id) => id,
+            None => self.add_type(type_, None),
+        }
     }
 
-    fn struct_type_index_reserved(
+    /// The type of a custom type, whose definition reserved the id `reserved`
+    /// when it is in a cycle, see `custom_type_end`. A reserved id is already
+    /// in other types, so it is the one of the type even when there is another
+    /// type with the same key.
+    pub(super) fn declare_custom_type(
         &mut self,
-        name: EcoString,
-        fields: Vec<(EcoString, ValType)>,
+        type_: WasmType,
         reserved: Option<TypeId>,
     ) -> TypeId {
-        let key = WasmType::struct_(name.clone(), fields.clone());
-        if reserved.is_none()
-            && let Some(id) = self.wasm_types.get(&key)
-        {
-            return id;
+        match reserved {
+            Some(_) => self.add_type(type_, reserved),
+            None => self.declare_type(type_),
         }
-        let walrus_fields: Vec<FieldType> = fields
-            .iter()
-            .map(|(_, vt)| FieldType {
-                element_type: StorageType::Val(*vt),
-                mutable: false,
-            })
-            .collect();
-        let comp = walrus::CompositeType::Struct(walrus::StructType {
-            fields: walrus_fields.into_boxed_slice(),
-        });
-        let id = self.composite_type_add(comp, true, None, reserved);
-        self.wasm_module.types.get_mut(id).name = Some(name.to_string());
-        self.wasm_types.insert(key, id);
+    }
+
+    fn add_type(&mut self, type_: WasmType, reserved: Option<TypeId>) -> TypeId {
+        let TypeDefinition {
+            kind,
+            is_final,
+            supertype,
+        } = type_.definition();
+        let types = &mut self.wasm_module.types;
+        let id = match reserved {
+            Some(id) => {
+                let type_ = types.get_mut(id);
+                *type_.kind_mut() = kind;
+                type_.is_final = is_final;
+                type_.supertype = supertype;
+                id
+            }
+            None => types.add_composite(kind, is_final, supertype),
+        };
+        if let Some(name) = type_.name() {
+            types.get_mut(id).name = Some(name.to_string());
+        }
+        self.wasm_types.insert(type_, id);
         id
     }
 
@@ -364,13 +453,7 @@ impl<'a> Generator<'a> {
             .arguments
             .iter()
             .enumerate()
-            .map(|(index, c)| {
-                if let Some((_, label)) = &c.label {
-                    label.clone()
-                } else {
-                    index.to_string().into()
-                }
-            })
+            .map(|(position, argument)| field_name(position, argument))
             .zip(self.val_types(types.iter().cloned()))
             .zip(self.field_indices(types))
             .filter(|(_, field)| field.is_some())
@@ -393,7 +476,7 @@ impl<'a> Generator<'a> {
         let fields = self.fields(constructor, &types);
         let name = self.type_pretty_name(type_);
         let id = self.custom_type_end(key, |this, reserved| {
-            this.struct_type_index_reserved(name, fields, reserved)
+            this.declare_custom_type(WasmType::Struct { name, fields }, reserved)
         });
         (id, types)
     }
@@ -435,19 +518,8 @@ impl<'a> Generator<'a> {
         }
         // A placeholder that references itself, so no other type is
         // deduplicated to it.
-        let placeholder = |id: &TypeId| {
-            let field = FieldType {
-                element_type: StorageType::Val(ValType::Ref(RefType {
-                    heap_type: HeapType::Concrete(*id),
-                    nullable: true,
-                })),
-                mutable: false,
-            };
-            let comp = walrus::CompositeType::Struct(walrus::StructType {
-                fields: vec![field].into_boxed_slice(),
-            });
-            (comp, true, None)
-        };
+        let placeholder =
+            |id: &TypeId| (immutable_struct([val_type_ref_nullable(*id)]), true, None);
         let id = *self
             .wasm_module
             .types
@@ -498,26 +570,6 @@ impl<'a> Generator<'a> {
             Some(first) => self.rec_group_from(first, id),
             None => id,
         }
-    }
-
-    pub(super) fn composite_type_add(
-        &mut self,
-        comp: walrus::CompositeType,
-        is_final: bool,
-        supertype: Option<TypeId>,
-        reserved: Option<TypeId>,
-    ) -> TypeId {
-        let Some(id) = reserved else {
-            return self
-                .wasm_module
-                .types
-                .add_composite(comp, is_final, supertype);
-        };
-        let type_ = self.wasm_module.types.get_mut(id);
-        *type_.kind_mut() = comp;
-        type_.is_final = is_final;
-        type_.supertype = supertype;
-        id
     }
 
     /// Moves the types created since `first` to a new rec group, so they can
@@ -584,16 +636,7 @@ impl<'a> Generator<'a> {
         remap(id)
     }
 
-    fn composite_val_type(&self, type_index: TypeId) -> ValType {
-        self.val_type_ref(type_index)
-    }
-
-    fn custom_type_val_type(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &CustomType,
-        args: Vec<Arc<Type>>,
-    ) -> ValType {
+    fn custom_type_val_type(&mut self, type_: &Arc<Type>, custom_type: &CustomType) -> ValType {
         match custom_type {
             CustomType::External(external) => self.wasm_external_val_type(*external),
             CustomType::Runtime { .. } => {
@@ -601,21 +644,13 @@ impl<'a> Generator<'a> {
                 self.val_type(&representation)
             }
             CustomType::Enum { .. } => ValType::I32,
-            CustomType::Array => {
-                let element = args.first().expect("array element type");
-                let type_index = self.array_type_index(element);
-                self.val_type_ref(type_index)
-            }
-            CustomType::Struct { custom_type } => {
-                let (struct_index, _) = self.mono_struct_type_index(type_, custom_type, &args);
-                self.composite_val_type(struct_index)
-            }
+            CustomType::Array | CustomType::Struct { .. } => val_type_ref(self.type_index(type_)),
             CustomType::Union { custom_type } => {
                 let struct_index = self.mono_union_supertype_index(type_, custom_type);
                 if self.union_layout(type_).null().is_some() {
-                    self.val_type_ref_nullable(struct_index)
+                    val_type_ref_nullable(struct_index)
                 } else {
-                    self.composite_val_type(struct_index)
+                    val_type_ref(struct_index)
                 }
             }
         }
@@ -635,6 +670,15 @@ impl<'a> Generator<'a> {
                     panic!("runtime types should be replaced by their representation")
                 }
             }
+    }
+}
+
+/// The name of the field of the argument `argument` of a constructor, at
+/// `position`.
+pub(super) fn field_name(position: usize, argument: &TypedRecordConstructorArg) -> EcoString {
+    match &argument.label {
+        Some((_, label)) => label.clone(),
+        None => position.to_string().into(),
     }
 }
 

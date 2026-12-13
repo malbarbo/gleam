@@ -27,14 +27,11 @@ impl WordsType {
     }
 
     pub(super) fn wasm_type() -> WasmType {
-        WasmType::array(StorageType::Val(ValType::I64))
+        WasmType::Array(StorageType::Val(ValType::I64))
     }
 
     pub(super) fn val_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(self.index),
-            nullable: false,
-        })
+        val_type_ref(self.index)
     }
 }
 

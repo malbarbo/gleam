@@ -144,7 +144,7 @@ impl<'a> Generator<'a> {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
                 let field_indices = self.field_indices(&types);
                 let type_index = self.tuple_type_index(types);
-                let val_type = self.val_type_ref_nullable(type_index);
+                let val_type = val_type_ref_nullable(type_index);
                 let id = self.add_const(
                     const_name,
                     val_type,
@@ -167,7 +167,7 @@ impl<'a> Generator<'a> {
             Constant::List { type_, .. } => {
                 let (custom_type, _) = self.definition_expect(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                let val_type = self.val_type_ref_nullable(supertype_index);
+                let val_type = val_type_ref_nullable(supertype_index);
                 let id = self.add_const(
                     const_name,
                     val_type,
@@ -204,7 +204,7 @@ impl<'a> Generator<'a> {
                         let (type_index, types) =
                             self.mono_struct_type_index(type_, &custom_type, &args);
                         let field_indices = self.field_indices(&types);
-                        let val_type = self.val_type_ref_nullable(type_index);
+                        let val_type = val_type_ref_nullable(type_index);
                         let id = self.add_const(
                             const_name,
                             val_type,
@@ -236,14 +236,14 @@ impl<'a> Generator<'a> {
                                 self.mono_union_supertype_index(type_, &custom_type);
                             return self.add_const(
                                 const_name,
-                                self.val_type_ref_nullable(supertype_index),
+                                val_type_ref_nullable(supertype_index),
                                 ConstValue::Final(const_expr_ref_null(supertype_index)),
                                 export,
                             );
                         }
                         let (_, type_index, _) =
                             self.mono_union_subtype_index(type_, &custom_type, index, &args);
-                        let val_type = self.val_type_ref_nullable(type_index);
+                        let val_type = val_type_ref_nullable(type_index);
                         let id = self.add_const(
                             const_name,
                             val_type,
@@ -292,7 +292,7 @@ impl<'a> Generator<'a> {
                     let type_index = self.type_index(type_);
                     (
                         const_expr_ref_null(type_index),
-                        self.val_type_ref_nullable(type_index),
+                        val_type_ref_nullable(type_index),
                     )
                 };
                 let id = self.add_const(const_name, val_type, ConstValue::SetAtStart(expr), export);
@@ -304,7 +304,7 @@ impl<'a> Generator<'a> {
                 let type_index = self.type_index(&type_::bit_array());
                 let id = self.add_const(
                     const_name,
-                    self.val_type_ref_nullable(type_index),
+                    val_type_ref_nullable(type_index),
                     ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                     export,
                 );
@@ -629,10 +629,7 @@ fn const_expr_zero(val_type: ValType) -> (ConstExpr, ValType) {
 }
 
 pub(super) fn const_expr_ref_null(type_index: TypeId) -> ConstExpr {
-    ConstExpr::RefNull(RefType {
-        nullable: true,
-        heap_type: HeapType::Concrete(type_index),
-    })
+    ConstExpr::RefNull(ref_type_nullable(type_index))
 }
 
 /// The name of the constructor of the record constant written as `name`.

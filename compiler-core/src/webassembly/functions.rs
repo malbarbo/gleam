@@ -219,7 +219,7 @@ impl<'a> Generator<'a> {
         let captures_val_types =
             self.val_types(captures.iter().map(|capture| capture.type_.clone()));
         let first_params = match &closure {
-            Some(closure) => vec![self.val_type_ref(closure.type_index)],
+            Some(closure) => vec![val_type_ref(closure.type_index)],
             None => captures_val_types.clone(),
         };
         let params = first_params

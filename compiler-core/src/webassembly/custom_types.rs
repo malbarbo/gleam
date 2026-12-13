@@ -234,7 +234,7 @@ impl<'a> Generator<'a> {
             WasmExternal::F64 => ValType::F64,
             WasmExternal::AnyRef => ANYREF,
             WasmExternal::Words => self.repr.words.val_type(),
-            WasmExternal::Cell => self.val_type_ref(self.repr.cell),
+            WasmExternal::Cell => val_type_ref(self.repr.cell),
             WasmExternal::JsValue => EXTERNREF,
         }
     }

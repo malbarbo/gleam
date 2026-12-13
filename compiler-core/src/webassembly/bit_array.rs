@@ -840,7 +840,7 @@ impl Generator<'_> {
         );
         let id = self.add_global(
             &name,
-            self.val_type_ref_nullable(type_index),
+            val_type_ref_nullable(type_index),
             const_expr_ref_null(type_index),
             true,
         );

@@ -398,7 +398,7 @@ impl<'a> Generator<'a> {
         let closure = match known {
             Known::Code(_) => {
                 let closure = self.closure_type(params.clone(), return_.clone());
-                Some(self.val_type_ref(closure.type_index))
+                Some(val_type_ref(closure.type_index))
             }
             Known::Function(_) | Known::Constructor(_) => None,
         };

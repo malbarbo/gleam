@@ -732,10 +732,7 @@ impl<'a> Generator<'a> {
             }
         };
         let cell = self.wasm_module.types.add_struct(vec![
-            FieldType {
-                element_type: StorageType::Val(run_vt),
-                mutable: false,
-            },
+            immutable_field(run_vt),
             FieldType {
                 element_type: StorageType::Val(field_vt),
                 mutable: true,
@@ -755,7 +752,7 @@ impl<'a> Generator<'a> {
         // locals
         let mark = self.wasm_local(ValType::I32);
         let depth_mark = self.wasm_local(ValType::I32);
-        let cell_local = self.wasm_local(self.val_type_ref(cell));
+        let cell_local = self.wasm_local(val_type_ref(cell));
         let mut function = Function::new(self, STACK_OVERFLOW_TRY, &[run], &[result_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.call(arena_mark).local_set(mark);
@@ -805,7 +802,7 @@ impl<'a> Generator<'a> {
         // params
         let value = self.wasm_local(ANYREF);
         // locals
-        let cell_local = self.wasm_local(self.val_type_ref(cell));
+        let cell_local = self.wasm_local(val_type_ref(cell));
         let run = self.wasm_local(run_vt);
         let mut function = Function::new(self, "_run_cell", &[value], &[]);
         let _ = function

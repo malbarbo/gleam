@@ -108,7 +108,7 @@ impl<'a> Generator<'a> {
         let layout = self.union_layout(type_);
         let mapping = layout.fields(index).to_vec();
         let key = TypeKey::variant(type_, &constructor_at(custom_type, index).name);
-        let builtin = BuiltinFunction::Equal(self.val_type_ref(type_index), key);
+        let builtin = BuiltinFunction::Equal(val_type_ref(type_index), key);
         let union_type = type_.clone();
         let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
             s.code_composite_or_union_eq(type_index, &mapping, types, Some(&union_type))
@@ -169,7 +169,7 @@ impl<'a> Generator<'a> {
             .zip(field_indices)
             .filter_map(|(type_, field)| Some((type_, (*field)?)))
             .collect_vec();
-        let composite_vt = self.val_type_ref(type_index);
+        let composite_vt = val_type_ref(type_index);
         // params
         let a = self.wasm_local(composite_vt); // composite
         let b = self.wasm_local(composite_vt); // composite
@@ -223,9 +223,9 @@ impl<'a> Generator<'a> {
         let null_tag = layout.null();
         let tagged = layout.is_tagged();
         let composite_vt = if null_tag.is_some() {
-            self.val_type_ref_nullable(supertype_index)
+            val_type_ref_nullable(supertype_index)
         } else {
-            self.val_type_ref(supertype_index)
+            val_type_ref(supertype_index)
         };
         // params
         let a = self.wasm_local(composite_vt); // union

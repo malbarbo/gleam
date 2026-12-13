@@ -189,7 +189,7 @@ impl<'a> Generator<'a> {
                 let fields = self.field_indices(&types);
                 (
                     None,
-                    self.val_type_ref(type_index),
+                    val_type_ref(type_index),
                     fields
                         .into_iter()
                         .map(|field| (type_index, field))
@@ -223,7 +223,7 @@ impl<'a> Generator<'a> {
                         .collect();
                     (
                         Some(type_index),
-                        self.val_type_ref(type_index),
+                        val_type_ref(type_index),
                         fields,
                         types,
                         constructor.name.clone(),

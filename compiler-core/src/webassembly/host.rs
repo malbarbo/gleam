@@ -531,20 +531,7 @@ impl<'a> Generator<'a> {
     /// unlike the ones of the Gleam values, so the box has a type of its own.
     fn dynamic_self_box(&mut self, dynamic: &Arc<Type>) -> TypeId {
         let dynamic_vt = self.val_type(dynamic);
-        let key = WasmType::dynamic_box(dynamic_vt);
-        if let Some(id) = self.wasm_types.get(&key) {
-            return id;
-        }
-        let comp = walrus::CompositeType::Struct(walrus::StructType {
-            fields: Box::new([FieldType {
-                element_type: StorageType::Val(dynamic_vt),
-                mutable: true,
-            }]),
-        });
-        let id = self.composite_type_add(comp, true, None, None);
-        self.wasm_module.types.get_mut(id).name = Some("DynamicBox".into());
-        self.wasm_types.insert(key, id);
-        id
+        self.declare_type(WasmType::DynamicBox(dynamic_vt))
     }
 
     /// The struct of the variant `DOther` of `dynamic` and the field of its
@@ -670,7 +657,7 @@ impl<'a> Generator<'a> {
             }
             let null = ConstExpr::RefNull(RefType {
                 nullable: true,
-                heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
+                heap_type: EXTERN_HEAP_TYPE,
             });
             let global = self.add_global(&name, EXTERNREF, null, false);
             let _ = self.host_globals.insert(name, global);
@@ -897,7 +884,7 @@ impl<'a> Generator<'a> {
             // params
             let js_params = s.wasm_locals(&js_params);
             // locals
-            let closure_local = s.wasm_local(s.val_type_ref(closure.type_index));
+            let closure_local = s.wasm_local(val_type_ref(closure.type_index));
             let mut function = Function::new(s, "_js_trampoline", &js_params, &[js_result]);
             let mut instructions = function.extend_instructions(s);
             let (value, arguments) = js_params.split_first().expect("the closure");
@@ -924,7 +911,7 @@ impl<'a> Generator<'a> {
     fn function_js_call(&mut self, type_: &Arc<Type>) -> FunctionId {
         let (params, return_) = type_.fn_types().expect("a function type");
         let closure = self.closure_type(params.clone(), return_.clone());
-        let param_vts: Vec<_> = iter::once(self.val_type_ref(closure.type_index))
+        let param_vts: Vec<_> = iter::once(val_type_ref(closure.type_index))
             .chain(params.iter().map(|param| self.val_type(param)))
             .collect();
         let result_vt = self.val_type(&return_);

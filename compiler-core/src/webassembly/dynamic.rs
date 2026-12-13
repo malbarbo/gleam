@@ -166,7 +166,7 @@ impl<'a> Generator<'a> {
                 let dynamics_index = self.array_type_index(dynamic);
                 let from_array = self.function_dynamic_from_array(dynamic);
                 // locals
-                let dynamics_vt = self.val_type_ref(dynamics_index);
+                let dynamics_vt = val_type_ref(dynamics_index);
                 let dynamics = self.wasm_local(dynamics_vt);
                 let size = self.wasm_local(ValType::I32);
                 let i = self.wasm_local(ValType::I32);
@@ -431,10 +431,10 @@ impl<'a> Generator<'a> {
             | ValType::I64
             | ValType::F32
             | ValType::F64
-            | ValType::V128) => AnyRefBox::Struct(self.struct_type_index(
-                format!("Box({val_type})").into(),
-                vec![("value".into(), val_type)],
-            )),
+            | ValType::V128) => AnyRefBox::Struct(self.declare_type(WasmType::Struct {
+                name: format!("Box({val_type})").into(),
+                fields: vec![("value".into(), val_type)],
+            })),
         }
     }
 
@@ -675,7 +675,7 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
         let builtin = BuiltinFunction::ConstructorView(
-            self.val_type_ref(type_index),
+            val_type_ref(type_index),
             self.val_type(&reflection),
             TypeKey::variant(type_, &constructor.name),
         );
@@ -696,7 +696,7 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let reflection = self.runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![]);
         let reflection_vt = self.val_type(&reflection);
-        let value_vt = self.val_type_ref(type_index);
+        let value_vt = val_type_ref(type_index);
         // params
         let value = self.wasm_local(value_vt);
         let mut function = Function::new(self, "_view", &[value], &[reflection_vt]);

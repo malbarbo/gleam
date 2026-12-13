@@ -55,10 +55,7 @@ impl JsString {
             mutable: true,
         });
         module.types.get_mut(units).name = Some("Units".into());
-        let units_vt = ValType::Ref(RefType {
-            nullable: true,
-            heap_type: HeapType::Concrete(units),
-        });
+        let units_vt = val_type_ref_nullable(units);
         let i32 = ValType::I32;
         let length = import(module, "length", &[EXTERNREF], &[i32]);
         let char_code_at = import(module, "charCodeAt", &[EXTERNREF, i32], &[i32]);
@@ -285,10 +282,7 @@ fn code_to_utf8(
     let bytes_vt = bytes.val_type();
     let s = module.locals.add(EXTERN);
     let n = module.locals.add(ValType::I32);
-    let a = module.locals.add(ValType::Ref(RefType {
-        nullable: false,
-        heap_type: HeapType::Concrete(units),
-    }));
+    let a = module.locals.add(val_type_ref(units));
     let out = module.locals.add(bytes_vt);
     let i = module.locals.add(ValType::I32);
     let j = module.locals.add(ValType::I32);
@@ -470,10 +464,7 @@ fn code_from_utf8(
     let end = module.locals.add(ValType::I32);
     let i = module.locals.add(ValType::I32);
     let n = module.locals.add(ValType::I32);
-    let a = module.locals.add(ValType::Ref(RefType {
-        nullable: false,
-        heap_type: HeapType::Concrete(units),
-    }));
+    let a = module.locals.add(val_type_ref(units));
     let j = module.locals.add(ValType::I32);
     let c = module.locals.add(ValType::I32);
     let mut fb = FunctionBuilder::new(

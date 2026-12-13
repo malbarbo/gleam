@@ -52,7 +52,7 @@ impl Generator<'_> {
         let type_index = self.type_index(&dynamic);
         let global = self.add_global(
             "_global",
-            self.val_type_ref_nullable(type_index),
+            val_type_ref_nullable(type_index),
             const_expr_ref_null(type_index),
             true,
         );

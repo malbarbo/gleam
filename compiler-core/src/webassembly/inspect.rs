@@ -656,7 +656,7 @@ impl<'a> Generator<'a> {
     fn code_tuple_repr(&mut self, types: &[Arc<Type>]) -> FunctionId {
         let type_index = self.tuple_type_index(types.iter().cloned());
         if types.is_empty() {
-            let value_vt = self.val_type_ref(type_index);
+            let value_vt = val_type_ref(type_index);
             return self.code_constant_repr(value_vt, "#()");
         }
         let fields = self.field_indices(types);
@@ -692,7 +692,7 @@ impl<'a> Generator<'a> {
         type_index: TypeId,
         types: &[Arc<Type>],
     ) -> FunctionId {
-        let value_vt = self.val_type_ref(type_index);
+        let value_vt = val_type_ref(type_index);
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32); // I32
@@ -968,7 +968,7 @@ impl<'a> Generator<'a> {
         let constructor = constructor_at(custom_type, index);
         let constructor_name = constructor.name.clone();
         let builtin = BuiltinFunction::CustomTypeRepr(
-            self.val_type_ref(type_index),
+            val_type_ref(type_index),
             TypeKey::variant(type_, &constructor_name),
         );
         let layout = self.union_layout(type_);

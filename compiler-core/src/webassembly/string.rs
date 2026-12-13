@@ -26,14 +26,11 @@ impl BytesType {
     }
 
     pub(super) fn wasm_type() -> WasmType {
-        WasmType::array(StorageType::I8)
+        WasmType::Array(StorageType::I8)
     }
 
     pub(super) fn val_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(self.index),
-            nullable: false,
-        })
+        val_type_ref(self.index)
     }
 }
 
@@ -74,7 +71,7 @@ impl StringType {
     pub(super) fn heap_type(&self) -> HeapType {
         match self {
             StringType::Utf8(utf8) => HeapType::Concrete(utf8.type_index),
-            StringType::Js(_) => HeapType::Abstract(walrus::AbstractHeapType::Extern),
+            StringType::Js(_) => EXTERN_HEAP_TYPE,
         }
     }
 
@@ -120,24 +117,14 @@ impl Utf8String {
     fn new(module: &mut walrus::Module, bytes: BytesType, cell: TypeId) -> Utf8String {
         let bytes_index = bytes.index;
         let bytes_vt = bytes.val_type();
-        let immutable = |val_type| FieldType {
-            element_type: StorageType::Val(val_type),
-            mutable: false,
-        };
         let type_index = module.types.add_struct(vec![
-            immutable(bytes_vt),
-            immutable(ValType::I32),
-            immutable(ValType::I32),
-            immutable(ValType::Ref(RefType {
-                heap_type: HeapType::Concrete(cell),
-                nullable: true,
-            })),
+            immutable_field(bytes_vt),
+            immutable_field(ValType::I32),
+            immutable_field(ValType::I32),
+            immutable_field(val_type_ref_nullable(cell)),
         ]);
         module.types.get_mut(type_index).name = Some("String".into());
-        let string_vt = ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(type_index),
-            nullable: false,
-        });
+        let string_vt = val_type_ref(type_index);
 
         let byte_at = {
             let s = module.locals.add(string_vt);
@@ -170,10 +157,7 @@ impl Utf8String {
                 .i32_const(0)
                 .local_get(bytes)
                 .array_len()
-                .ref_null(RefType {
-                    heap_type: HeapType::Concrete(cell),
-                    nullable: true,
-                })
+                .ref_null(ref_type_nullable(cell))
                 .struct_new(type_index);
             fb.finish(vec![bytes], &mut module.funcs)
         };
@@ -257,10 +241,7 @@ impl Utf8String {
                             .local_get(copy)
                             .i32_const(0)
                             .local_get(len)
-                            .ref_null(RefType {
-                                heap_type: HeapType::Concrete(cell),
-                                nullable: true,
-                            })
+                            .ref_null(ref_type_nullable(cell))
                             .struct_new(type_index);
                     },
                     |else_s| {

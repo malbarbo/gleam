@@ -268,7 +268,7 @@ impl<'a> Generator<'a> {
         type_index: TypeId,
         types: impl IntoIterator<Item = Arc<Type>>,
     ) -> FunctionId {
-        let composite_vt = self.val_type_ref(type_index);
+        let composite_vt = val_type_ref(type_index);
         let mix = self.function_hash_mix();
         // params
         let value = self.wasm_local(composite_vt);
@@ -350,7 +350,7 @@ impl<'a> Generator<'a> {
                     self.union_subtype_index(type_, &custom_type, i, &args);
                 let mapping = layout.fields(i).to_vec();
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::HashInto(self.val_type_ref(type_index), key);
+                let builtin = BuiltinFunction::HashInto(val_type_ref(type_index), key);
                 let union_type = type_.clone();
                 let hash_index = self.get_function_constructor(builtin, type_, i, move |s| {
                     s.code_variant_hash_into(type_index, &mapping, i as i32, types, &union_type)
@@ -435,7 +435,7 @@ impl<'a> Generator<'a> {
         types: Vec<Arc<Type>>,
         parent: &Arc<Type>,
     ) -> FunctionId {
-        let variant_vt = self.val_type_ref(type_index);
+        let variant_vt = val_type_ref(type_index);
         // params
         let value = self.wasm_local(variant_vt);
         let h = self.wasm_local(ValType::I32);

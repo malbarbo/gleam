@@ -83,10 +83,7 @@ impl<'a> Generator<'a> {
             StringType::Js(js) => return self.code_js_string_concat(js),
         };
         let string_vt = self.repr.string.val_type();
-        let cell_vt = ValType::Ref(RefType {
-            heap_type: HeapType::Concrete(utf8.cell),
-            nullable: true,
-        });
+        let cell_vt = val_type_ref_nullable(utf8.cell);
         // params
         let a = self.wasm_local(string_vt); // String
         let b = self.wasm_local(string_vt); // String
