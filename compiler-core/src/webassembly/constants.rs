@@ -195,6 +195,7 @@ impl<'a> Generator<'a> {
                         )
                     }
                     CustomType::Struct { custom_type } => {
+                        self.constructed(type_, 0);
                         let record = self.struct_record(type_, &custom_type, &args);
                         let type_index = record.type_index;
                         let id = self.add_const(
@@ -219,6 +220,7 @@ impl<'a> Generator<'a> {
                             .custom_type_inferred_variant()
                             .expect("inferred variant index")
                             as usize;
+                        self.constructed(type_, index);
                         let layout = self.union_layout(type_);
                         if layout.null() == Some(index) {
                             let supertype_index =
@@ -231,7 +233,6 @@ impl<'a> Generator<'a> {
                             );
                         }
                         let record = self.variant_record(type_, &custom_type, index, &args);
-                        self.constructed(type_, index);
                         let type_index = record.type_index;
                         let id = self.add_const(
                             const_name,

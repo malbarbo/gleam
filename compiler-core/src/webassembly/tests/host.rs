@@ -711,6 +711,35 @@ export const origin = () => ({ x: 0, y: 0 });
     );
 }
 
+/// A variant whose fields are not stored is made by a constant that only
+/// another constant names, see `record_constant_reached_through_a_constant`.
+#[test]
+fn host_variant_of_a_constant_without_stored_fields() {
+    run_with_host(
+        r#"
+pub type Value {
+    Empty(Nil)
+    Full(Int)
+}
+
+@external(webassembly, "./ffi.mjs", "describe")
+fn describe(value: Value) -> String
+
+const empty = Empty(Nil)
+
+const pair = #(empty, 1)
+
+pub fn main() {
+    let assert "empty" = describe(pair.0)
+}
+"#,
+        r#"
+import { Empty } from "./mod.mjs";
+export const describe = (value) => (value instanceof Empty ? "empty" : "?");
+"#,
+    );
+}
+
 /// A function is a JavaScript function, which converts its arguments and its
 /// result, and a JavaScript function is a function.
 #[test]

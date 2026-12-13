@@ -560,3 +560,48 @@ pub fn main() {
 "#,
     );
 }
+
+/// A constant that only other constants name is a value that the program makes:
+/// the functions of its constructor have their code.
+#[test]
+fn record_constant_reached_through_a_constant() {
+    let result = run_wasm(
+        r#"
+pub type Point {
+    Point(x: Int, y: Int)
+}
+
+pub type Empty {
+    Empty(Nil)
+    Full(Int)
+}
+
+const point = Point(1, 2)
+
+const empty = Empty(Nil)
+
+const full = Full(3)
+
+const points = [point]
+
+const values = [empty, full]
+
+pub fn main() {
+    echo points
+    echo values
+}
+"#,
+        vec![],
+    );
+    assert!(result.status.success(), "{}", result.stderr);
+    assert!(
+        result.stderr.contains("\n[Point(x: 1, y: 2)]\n"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.ends_with("\n[Empty(Nil), Full(3)]\n"),
+        "{}",
+        result.stderr
+    );
+}
