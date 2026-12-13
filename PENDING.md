@@ -11,9 +11,9 @@ What is open, one line each, with where its detail lives.
 
 - **Review of the backend**, in five fronts, each with a plan of its own: the
   interface to the outside, the split into files, the types and the state of
-  `Generator`, the repeated decisions, and the names and params. The first is
-  done, in `plans/done/003-builtins-interface.md`; the second has a plan, in
-  `plans/004-split-files.md`, and the others have no plan yet.
+  `Generator`, the repeated decisions, and the names and params. The first two are
+  done, in `plans/done/003-builtins-interface.md` and
+  `plans/done/004-split-files.md`; the others have no plan yet.
   The findings of the review of 2026-10-29 that still hold are the input, in
   `plans/review-findings.md`.
 - **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`

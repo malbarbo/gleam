@@ -5,7 +5,7 @@
 
 # One subject in each file of the backend
 
-Status: in progress, from 33f974375
+Status: done, 2026-12-13, last commit 3228cadb0
 
 Reviewed on 2026-12-13 by a subagent, which did the whole split by script in a
 worktree, to check that it compiles and gives the same programs. It did not
@@ -240,3 +240,32 @@ The rest of these, and the findings that ask to split or change a function
 F103, F107, F123, F124, F145, F149, F156, F157, F164 and F222), go to the
 section "Repeated decisions", for the fourth front. F208 does not hold anymore,
 as `codec.rs` is gone, and F180 is refused.
+
+## What landed
+
+`webassembly.rs` went from 7477 to 809 lines, and the backend from 26 to 50
+files. The largest are `host.rs` (1034) and `inspect.rs` (1029). There is one
+commit for each new file, and one for each file that received code.
+
+Each commit that moves code was checked with the 736 tests of the backend,
+clippy and the 915 results that the tests compile, which are the same bytes as
+before. At the end, the 45 programs of `test/language` are the same bytes too.
+A script compared the items of the backend, without `pub(super)` and spaces: of
+844, the ones that changed are the paths of decision 4, the place of three doc
+comments, and the three methods removed by name. The other two removed ones
+were made by a macro.
+
+Different from the plan:
+
+- `size_operation`, `push_codepoint_size` and `push_size` stay in
+  `bit_array.rs`, as the expressions use them too.
+- The walk of a `List(String)`, `string_list_for_each` and the like, went to
+  `string_operations.rs`, with the joins that use it.
+- The lines in `plans/review-findings.md` are the ones after the move, found by
+  the name of each item. F095, F098, F110, F162 and F238 left it too, as their
+  code is gone.
+
+`/code-review medium` found nothing. The cleanup review, made by two subagents
+and not four, as a move has no new logic, found the items above, some
+visibility wider than needed, and headers that were not exact. The test of the
+copyright notices failed since the plan before this one, and was fixed.
