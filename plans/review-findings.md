@@ -22,14 +22,9 @@ deletes it from this file when it closes it.
   of a host object that holds a Dict of the stdlib shows the internals of the
   Dict. Pass the Dict class and its fold to the inspect of the host, as `kind`
   and `entries` already receive them, and print dict.from_list([...]).
-- **F207**, low, `builtins-wasm/src/lib.rs:118`: The name does not say scratch
-  memory, and two exports merged by LTO would lose one name in silence. Let
-  link.rs keep all the names of a function, or fail when an index has two, and
-  rename _heap_base to something like _scratch.
-- **F234**, low, `builtins-wasm/ABI.md:118`: The contract is already missing
-  _catch, _try and five float exports, and nothing detects it. Add them, and a
-  test that compares the names in ABI.md with BuiltinFunctionExternal and the
-  exports of the crate.
+- **F207**, low, `builtins-wasm/src/lib.rs:118`: Two exports merged by LTO
+  would lose one name in silence. Let link.rs keep all the names of a
+  function, or fail when an index has two.
 - **F246**, low, `compiler-core/templates/wasm_host.mjs:150`: The codes of
   kind are kept equal by hand in two files and documented only in js.gleam.
   Add a comment in the host that points to that list, or name the codes on

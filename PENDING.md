@@ -12,9 +12,21 @@ What is open, one line each, with where its detail lives.
 - **Review of the backend**, in five fronts, each with a plan of its own: the
   interface to the outside, the split into files, the types and the state of
   `Generator`, the repeated decisions, and the names and params. The first is
-  `plans/003-builtins-interface.md`; the others have no plan yet.
+  done, in `plans/done/003-builtins-interface.md`; the others have no plan yet.
   The findings of the review of 2026-10-29 that still hold are the input, in
   `plans/review-findings.md`.
+- **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
+  and a `Stdio` too, in `engine/src/gleam.rs`, and `engine/build.rs` has to fix
+  the commit of `gleam-stdlib` that goes with the one of the compiler. It waits
+  for the push of both.
+- **Who may declare each builtin**: the table of `webassembly/externals.rs`
+  does not say if a function is for the standard library or only for the
+  runtime, so the library could use `hash` or `string_to_memory`.
+- **The types in `ABI.md`** are kept by hand: the test of the table compares
+  only the names, and the type of `array_get` was wrong.
+- **The glue of a function of numbers**, such as `grapheme_break`, calls
+  `arena_mark` and `arena_release` with nothing to copy. With the arena used
+  only when a `String` crosses, `RustNumbers` and `Rust` would be one kind.
 
 ## Bugs
 
@@ -56,6 +68,9 @@ What is open, one line each, with where its detail lives.
 
 ## Cleanup
 
+- `bit_array_int_size`, `bit_array_utf8_size`, `bit_array_codepoint_utf8_size`
+  and `bit_array_codepoint_utf16_size` of `runtime/bit_array.gleam` have no
+  use.
 - `compiler-core/src/webassembly/tests/.bit_arrays.rs.pending-snap` is a
   temporary file of `insta` that went into git by mistake (4b36589ec). Each run
   of the tests changes it.

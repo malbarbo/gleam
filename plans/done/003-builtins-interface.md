@@ -5,7 +5,7 @@
 
 # A smaller interface of builtins
 
-Status: in progress, from 149f45c00
+Status: done, 2026-12-13, last commit f26d63eda
 
 Reviewed on 2026-12-12 by two subagents, which only read the code. One took
 the compiler: the `_` that selects how a function is called, the primitives
@@ -175,8 +175,8 @@ takes 23 ns, or 47 ns with those options. A short number takes 0.66 times the
 time of before.
 
 `dynamic.classify` over `dynamic_view` takes 3.6 times the time of before, 2.9
-ns, and 2.4 times with the options of sgleam. The user accepted it on
-2026-12-12. `bit_array.is_utf8` over `to_string` takes 3.8 times for 10 KB, 3.3
+ns, and 2.4 times with the options of sgleam, for an `Int`. The user accepted
+it on 2026-12-12. `bit_array.is_utf8` over `to_string` takes 3.8 times for 10 KB, 3.3
 µs, and 2.5 times for a short one. The user accepted it on 2026-12-13.
 
 `dynamic_view` gives a whole list, and not its first item and the rest, so
@@ -313,3 +313,49 @@ that changes a function of Rust.
   from GitHub, the library at a commit fixed in `engine/build.rs`, so the test
   overrides them without a commit, and the commit of sgleam that updates them
   waits for the push of the others.
+
+## What landed
+
+The eight steps, in 35 commits here and in the commits of `gleam-stdlib` from
+d71e12b to 09b1839.
+
+- The standard library declares 110 functions of `"builtins"` and 5 types, the
+  two new ones of the failures. The plan counted 108 functions: it did not
+  count `failure_view` and `asserted_view`.
+- No name starts with `_`, and a test compares the table with `ABI.md`. Only
+  `unsafe_int_to_utf_codepoint` needed the prefix `unsafe_`. `string_concat`
+  is no longer offered: only `<>` uses it.
+- A `Failure` has one opener, `failure_view`, with a continuation for each
+  cause and one, `with`, for the other fields.
+- A program that only prints its failures makes no `Cause`: it makes a `Kind`,
+  a record with the name and the default message, so that it has only the
+  texts of the failures that it can have.
+- A text of a known size that does not outlive the call, such as the one that
+  crosses to the host, is also written from `arena_mark`.
+
+What the review at the end found and changed:
+
+- `dynamic_view` made the items of a tuple and took an entry out of a dict for
+  callers that only want the kind. `dynamic.classify` of a tuple of 1000 items
+  took 2.1 µs and not 1.4 ns. They are now functions that the caller may call,
+  and the time does not depend on the size.
+- A program that declared a function of the host without calling it became a
+  program of the host, 85 KB bigger.
+- The glue for `Bool`, `UtfCodepoint` and borrowed strings had no use left.
+
+The programs of `test/language` have 373922 bytes, and 409734 before the plan.
+In the final benchmark, 38 of the 148 functions take at least 1.25 times the
+time of before, and 38 at most 0.8. With the options of sgleam, 42 and 33. The
+ones above 2 times are the ones that the user accepted, the functions that use
+them, such as `uri.parse_query`, and, without these options, `dynamic.int` and
+`dynamic.list`, which go from 0.1 ns to 0.8 and 1.2 ns. `string_tree.is_empty`
+was measured with a change that made it slower and was then reverted.
+
+The tests of `gleam-stdlib` pass on the three targets, and on WebAssembly with
+`string = "JSString"` and with the options of sgleam. With `int = "I32"` they
+do not compile, as they have literals that do not fit, so only a small program
+ran. All the tests of sgleam pass against the local compiler and library, with
+a change in its call of `WebAssembly::new`.
+
+Left out, in `PENDING.md`: the commit of sgleam, who may declare each builtin,
+and the types in `ABI.md`.
