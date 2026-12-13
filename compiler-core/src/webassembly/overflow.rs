@@ -70,8 +70,8 @@ impl Generator<'_> {
         if let Some(id) = self.find_global(&name) {
             return id;
         }
-        let int_vt = self.int.val_type();
-        let float_vt = self.float.val_type();
+        let int_vt = self.repr.int.val_type();
+        let float_vt = self.repr.float.val_type();
         let x = self.wasm_local(float_vt);
         let result = self.wasm_local(float_vt);
         let mut code = Function::new(self, &name, &[x], &[int_vt]);
@@ -104,7 +104,7 @@ impl Generator<'_> {
         if let Some(function) = self.checked_int.get(&operation) {
             return *function;
         }
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
         let location = self.failure_location_locals();
@@ -145,8 +145,8 @@ impl Generator<'_> {
                     .int_lt();
                 fail(self, &mut instructions);
             }
-            IntOperation::Mul => match self.int {
-                IntType::I32 => {
+            IntOperation::Mul => match self.repr.int {
+                WasmInt::I32 => {
                     let product = self.wasm_local(ValType::I64);
                     let _ = instructions
                         .local_get(a)
@@ -163,7 +163,7 @@ impl Generator<'_> {
                         .binop(BinaryOp::I64Ne);
                     fail(self, &mut instructions);
                 }
-                IntType::I64 => {
+                WasmInt::I64 => {
                     let _ = instructions
                         .local_get(a)
                         .local_get(b)

@@ -9,14 +9,12 @@ use super::*;
 
 impl<'a, 'b> Instructions<'a, 'b> {
     fn memory_size(&mut self) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().memory_size(memory);
+        let _ = self.seq.as_mut().memory_size(self.repr.memory);
         self
     }
 
     fn memory_grow(&mut self) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().memory_grow(memory);
+        let _ = self.seq.as_mut().memory_grow(self.repr.memory);
         self
     }
 
@@ -74,12 +72,12 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
 impl<'a> Generator<'a> {
     pub(super) fn code_string_to_memory(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
         let dest = self.wasm_local(ValType::I32); // I32
         // locals
-        let bytes = self.wasm_local(self.bytes.val_type());
+        let bytes = self.wasm_local(self.repr.bytes.val_type());
         let off = self.wasm_local(ValType::I32); // I32
         let len = self.wasm_local(ValType::I32); // I32
         let i = self.wasm_local(ValType::I32); // I32
@@ -125,14 +123,14 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_memory_to_string(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let src = self.wasm_local(ValType::I32); // I32
         let len = self.wasm_local(ValType::I32); // I32
         // locals
         let i = self.wasm_local(ValType::I32); // I32
         // result bytes
-        let s = self.wasm_local(self.bytes.val_type());
+        let s = self.wasm_local(self.repr.bytes.val_type());
         let mut function = Function::new(self, "_memory_to_string", &[src, len], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
@@ -170,9 +168,9 @@ impl<'a> Generator<'a> {
     /// of `words` from `start` at `address` of the linear memory.
     pub(super) fn code_bytes_to_memory(&mut self) -> FunctionId {
         // params
-        let words = self.wasm_local(self.words.val_type());
-        let start_int = self.wasm_local(self.int.val_type());
-        let size_int = self.wasm_local(self.int.val_type());
+        let words = self.wasm_local(self.repr.words.val_type());
+        let start_int = self.wasm_local(self.repr.int.val_type());
+        let size_int = self.wasm_local(self.repr.int.val_type());
         let dest = self.wasm_local(ValType::I32);
         // locals
         let start = self.wasm_local(ValType::I32);
@@ -220,16 +218,16 @@ impl<'a> Generator<'a> {
     pub(super) fn code_bytes_from_memory(&mut self) -> FunctionId {
         // params
         let src = self.wasm_local(ValType::I32);
-        let size = self.wasm_local(self.int.val_type());
+        let size = self.wasm_local(self.repr.int.val_type());
         // locals
-        let words = self.wasm_local(self.words.val_type());
+        let words = self.wasm_local(self.repr.words.val_type());
         let len = self.wasm_local(ValType::I32);
         let at = self.wasm_local(ValType::I32);
         let mut function = Function::new(
             self,
             "_bytes_from_memory",
             &[src, size],
-            &[self.words.val_type()],
+            &[self.repr.words.val_type()],
         );
         let mut instructions = function.extend_instructions(self);
         let _ = instructions

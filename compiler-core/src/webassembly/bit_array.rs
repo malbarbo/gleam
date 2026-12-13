@@ -74,7 +74,7 @@ impl Bits {
     pub(super) fn push_literal<V: Literal>(
         &mut self,
         segment: &BitArraySegment<V, Arc<Type>>,
-        float: FloatType,
+        float: WasmFloat,
     ) -> bool {
         let (size, length) = (self.size, self.bytes.len());
         let pushed = self.push_segment(segment, float).is_some();
@@ -95,7 +95,7 @@ impl Bits {
     /// literals.
     pub(super) fn is_literal<V: Literal>(
         segment: &BitArraySegment<V, Arc<Type>>,
-        float: FloatType,
+        float: WasmFloat,
     ) -> bool {
         Bits::default().push_segment(segment, float).is_some()
     }
@@ -117,7 +117,7 @@ impl Bits {
     /// `float`.
     pub(super) fn of_literal<V: Literal>(
         segments: &[BitArraySegment<V, Arc<Type>>],
-        float: FloatType,
+        float: WasmFloat,
     ) -> Option<Bits> {
         let mut bits = Bits::default();
         for segment in segments {
@@ -129,7 +129,7 @@ impl Bits {
     fn push_segment<V: Literal>(
         &mut self,
         segment: &BitArraySegment<V, Arc<Type>>,
-        float: FloatType,
+        float: WasmFloat,
     ) -> Option<()> {
         let size = match segment.size() {
             Some(size) => {
@@ -201,11 +201,11 @@ pub(super) enum LiteralValue<'a> {
 /// An expression or a constant that can be a literal of a bit array. A
 /// float is its value in `float`, as the program sees it.
 pub(super) trait Literal {
-    fn literal(&self, float: FloatType) -> Option<LiteralValue<'_>>;
+    fn literal(&self, float: WasmFloat) -> Option<LiteralValue<'_>>;
 }
 
 impl Literal for TypedExpr {
-    fn literal(&self, float: FloatType) -> Option<LiteralValue<'_>> {
+    fn literal(&self, float: WasmFloat) -> Option<LiteralValue<'_>> {
         match self {
             TypedExpr::Int { int_value, .. } => Some(LiteralValue::Int(int_value.clone())),
             TypedExpr::NegateInt { value, .. } => match value.literal(float)? {
@@ -243,7 +243,7 @@ impl Literal for TypedExpr {
 }
 
 impl Literal for TypedConstant {
-    fn literal(&self, float: FloatType) -> Option<LiteralValue<'_>> {
+    fn literal(&self, float: WasmFloat) -> Option<LiteralValue<'_>> {
         match self {
             Constant::Int { int_value, .. } => Some(LiteralValue::Int(int_value.clone())),
             Constant::Float { value, .. } => Some(LiteralValue::Float(float.literal_value(value))),
@@ -266,7 +266,7 @@ impl Literal for TypedConstant {
 }
 
 impl Literal for TypedPattern {
-    fn literal(&self, _float: FloatType) -> Option<LiteralValue<'_>> {
+    fn literal(&self, _float: WasmFloat) -> Option<LiteralValue<'_>> {
         match self {
             Pattern::Int { int_value, .. } => Some(LiteralValue::Int(int_value.clone())),
             Pattern::String { value, .. } => Some(LiteralValue::String(value)),
@@ -289,7 +289,7 @@ impl Literal for TypedPattern {
 /// The literal of the module constant that `variant` names.
 fn constant_literal(
     variant: &ValueConstructorVariant,
-    float: FloatType,
+    float: WasmFloat,
 ) -> Option<LiteralValue<'_>> {
     if let ValueConstructorVariant::ModuleConstant { literal, .. } = variant {
         literal.literal(float)
@@ -473,7 +473,7 @@ impl Generator<'_> {
         segments: &[BitArraySegment<V, Arc<Type>>],
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) {
-        if let Some(bits) = Bits::of_literal(segments, self.float) {
+        if let Some(bits) = Bits::of_literal(segments, self.repr.float) {
             let index = self.bit_array_global(bits);
             let _ = instructions.global_as_non_null(index);
             return;
@@ -488,7 +488,9 @@ impl Generator<'_> {
         // A first segment that is a whole bit array is extended (see
         // `bit_array_extend`).
         let extended = match segments {
-            [first, ..] if first.size().is_none() && first.value.literal(self.float).is_none() => {
+            [first, ..]
+                if first.size().is_none() && first.value.literal(self.repr.float).is_none() =>
+            {
                 first.type_.is_bit_array().then(|| {
                     let val_type = self.val_type(&type_::bit_array());
                     let local = self.wasm_local(val_type);
@@ -502,7 +504,7 @@ impl Generator<'_> {
         let mut literal = Bits::default();
         let mut parts = vec![];
         for segment in segments.iter().skip(usize::from(extended.is_some())) {
-            if literal.push_literal(segment, self.float) {
+            if literal.push_literal(segment, self.repr.float) {
                 continue;
             }
             if literal.size > 0 {
@@ -517,7 +519,7 @@ impl Generator<'_> {
         }
 
         let bytes_type = self.runtime_named_type(BIT_ARRAY_MODULE, "Words", vec![]);
-        let bytes = self.wasm_local(self.words.val_type());
+        let bytes = self.wasm_local(self.repr.words.val_type());
         // The size of the segments, after the extended bit array if any.
         let constant: u64 = parts
             .iter()
@@ -545,7 +547,7 @@ impl Generator<'_> {
                 None
             }
             Some(first) => {
-                let size = self.wasm_local(self.int.val_type());
+                let size = self.wasm_local(self.repr.int.val_type());
                 let val_type = self.val_type(&type_::bit_array());
                 let result = self.wasm_local(val_type);
                 let extend = self.runtime_function_id(
@@ -707,10 +709,10 @@ impl Generator<'_> {
         let unit = BigInt::from(segment.unit());
         let size = match segment.size() {
             None => None,
-            Some(size) => match size.literal(self.float) {
+            Some(size) => match size.literal(self.repr.float) {
                 Some(LiteralValue::Int(size)) => Some(SizeOption::Literal(size * &unit)),
                 _ => {
-                    let local = self.wasm_local(self.int.val_type());
+                    let local = self.wasm_local(self.repr.int.val_type());
                     evaluate(self, instructions, size);
                     if unit != BigInt::from(1) {
                         let _ = instructions.int_const(&unit);
@@ -797,7 +799,7 @@ impl Generator<'_> {
             let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
             let _ = instructions.call(id);
         }
-        let local = self.wasm_local(self.int.val_type());
+        let local = self.wasm_local(self.repr.int.val_type());
         let _ = instructions.local_set(local);
         Some(Segment {
             value: SegmentValue::Local(value),

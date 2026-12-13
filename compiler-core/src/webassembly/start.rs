@@ -66,9 +66,9 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "$start", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         // the configuration of the rust builtins
-        let float_bits = match self.float {
-            FloatType::F32 => 32,
-            FloatType::F64 => 64,
+        let float_bits = match self.repr.float {
+            WasmFloat::F32 => 32,
+            WasmFloat::F64 => 64,
         };
         let _ = instructions
             .i32_const(float_bits)

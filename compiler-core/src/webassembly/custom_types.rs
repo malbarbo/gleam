@@ -206,8 +206,8 @@ impl<'a> Generator<'a> {
             "F32" => Some((ValType::F32, Some(F32_TO_STR))),
             "F64" => Some((ValType::F64, Some(F64_TO_STR))),
             "AnyRef" => Some((ANYREF, None)),
-            "Words" => Some((self.words.val_type(), None)),
-            "Cell" => Some((self.val_type_ref(self.cell), None)),
+            "Words" => Some((self.repr.words.val_type(), None)),
+            "Cell" => Some((self.val_type_ref(self.repr.cell), None)),
             "JsValue" => Some((EXTERNREF, None)),
             _ => None,
         }

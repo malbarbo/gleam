@@ -237,7 +237,7 @@ impl<'a> Generator<'a> {
 
     /// Shifts by any amount, see `Instructions::int_shift`.
     pub(super) fn code_int_shift(&mut self, left: bool) -> FunctionId {
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         // params
         let x = self.wasm_local(int_vt); // Int
         let n = self.wasm_local(int_vt); // Int
@@ -255,8 +255,8 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_float_round(&mut self) -> FunctionId {
-        let int_vt = self.int.val_type();
-        let x = self.wasm_local(self.float.val_type());
+        let int_vt = self.repr.int.val_type();
+        let x = self.wasm_local(self.repr.float.val_type());
         let mut function = Function::new(self, "_float_round", &[x], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         self.float_rounded(&mut instructions, x);
@@ -269,7 +269,7 @@ impl<'a> Generator<'a> {
     /// and `nearest` rounds half to even, so the fraction is compared
     /// instead.
     pub(super) fn float_rounded(&mut self, instructions: &mut Instructions<'_, '_>, x: LocalId) {
-        let float_vt = self.float.val_type();
+        let float_vt = self.repr.float.val_type();
         let abs = self.wasm_local(float_vt);
         let t = self.wasm_local(float_vt);
         #[rustfmt::skip]

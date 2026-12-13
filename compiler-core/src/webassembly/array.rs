@@ -199,7 +199,7 @@ impl<'a> Generator<'a> {
         array_function: ArrayFunction,
         element: &Arc<Type>,
     ) -> FunctionId {
-        let int = self.int.val_type();
+        let int = self.repr.int.val_type();
         let element_vt = self.val_type(element);
         let array_index = self.array_type_index(element);
         let array_vt = self.val_type_ref(array_index);
@@ -247,7 +247,7 @@ impl<'a> Generator<'a> {
         let array_index = self.array_type_index(element);
         let array_vt = self.val_type_ref(array_index);
         let element_vt = self.val_type(element);
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         let name = array_function.name();
         match array_function {
             ArrayFunction::Size => {

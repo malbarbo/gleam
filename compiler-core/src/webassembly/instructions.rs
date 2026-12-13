@@ -46,16 +46,10 @@ impl Function {
         generator: &Generator<'_>,
     ) -> Instructions<'a, 'a> {
         Instructions {
-            repr: Representations {
-                int: generator.int,
-                float: generator.float,
-                bytes: generator.bytes,
-                words: generator.words,
-                string: generator.string,
-                cell: generator.cell,
-                memory: generator.memory,
+            repr: generator.repr,
+            calls: Calls {
                 stack_depth: self.stack_depth,
-                call_lines: generator.call_lines(),
+                lines: generator.call_lines(),
             },
             seq: SeqRef::Owned(self.fb.func_body()),
         }
@@ -69,26 +63,34 @@ impl Function {
 
 pub(super) struct Instructions<'a, 'b> {
     pub(super) repr: Representations,
+    calls: Calls,
     pub(super) seq: SeqRef<'a, 'b>,
+}
+
+/// What a function records of its calls.
+#[derive(Clone)]
+struct Calls {
+    /// The depth of the calls, which a tail call decrements, see `stack`.
+    stack_depth: Option<GlobalId>,
+    /// The lines of the calls, when the function records them, see `lines`.
+    lines: Option<Rc<lines::CallLines>>,
 }
 
 /// How the values are represented in the module, fixed before its functions
 /// are generated.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(super) struct Representations {
-    pub(super) int: IntType,
-    pub(super) float: FloatType,
+    pub(super) int: WasmInt,
+    pub(super) float: WasmFloat,
     pub(super) bytes: BytesType,
+    /// The bytes of bit arrays.
     pub(super) words: WordsType,
     pub(super) string: StringType,
-    /// The `Cell` of the runtime, see `Generator::cell`.
+    /// The `Cell` of the runtime, `(struct (field (mut i64)))`: an `Int`
+    /// that can be changed.
     pub(super) cell: TypeId,
     /// The memory of builtins-wasm.
-    pub(super) memory: Option<MemoryId>,
-    /// The depth of the calls, which a tail call decrements, see `stack`.
-    pub(super) stack_depth: Option<GlobalId>,
-    /// The lines of the calls, when the function records them, see `lines`.
-    pub(super) call_lines: Option<Rc<lines::CallLines>>,
+    pub(super) memory: MemoryId,
 }
 
 pub(super) enum SeqRef<'a, 'b> {
@@ -161,7 +163,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// Decrements the depth of the calls, when the function counts itself in
     /// it.
     pub(super) fn leave_stack_depth(&mut self) -> &mut Self {
-        if let Some(depth) = self.repr.stack_depth {
+        if let Some(depth) = self.calls.stack_depth {
             let _ = self
                 .global_get(depth)
                 .i32_const(1)
@@ -183,7 +185,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// Gives the call that was just added its line, see `lines`.
     fn record_call_line(&mut self) -> &mut Self {
-        if let Some(id) = self.repr.call_lines.as_ref().and_then(|lines| lines.call())
+        if let Some(id) = self.calls.lines.as_ref().and_then(|lines| lines.call())
             && let Some(last) = self.seq.as_mut().instrs_mut().last_mut()
         {
             last.1 = id;
@@ -235,67 +237,47 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn i32_store(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self
-            .seq
-            .as_mut()
-            .store(memory, StoreKind::I32 { atomic: false }, arg);
+    fn load(&mut self, kind: LoadKind, arg: MemArg) -> &mut Self {
+        let _ = self.seq.as_mut().load(self.repr.memory, kind, arg);
         self
     }
 
-    pub(super) fn i32_store8(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self
-            .seq
-            .as_mut()
-            .store(memory, StoreKind::I32_8 { atomic: false }, arg);
+    fn store(&mut self, kind: StoreKind, arg: MemArg) -> &mut Self {
+        let _ = self.seq.as_mut().store(self.repr.memory, kind, arg);
         self
     }
 
     pub(super) fn i32_load(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self
-            .seq
-            .as_mut()
-            .load(memory, LoadKind::I32 { atomic: false }, arg);
-        self
-    }
-
-    pub(super) fn i64_load(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self
-            .seq
-            .as_mut()
-            .load(memory, LoadKind::I64 { atomic: false }, arg);
-        self
-    }
-
-    pub(super) fn f64_load(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().load(memory, LoadKind::F64, arg);
-        self
-    }
-
-    pub(super) fn i64_store(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self
-            .seq
-            .as_mut()
-            .store(memory, StoreKind::I64 { atomic: false }, arg);
-        self
+        self.load(LoadKind::I32 { atomic: false }, arg)
     }
 
     pub(super) fn i32_load8_u(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().load(
-            memory,
+        self.load(
             LoadKind::I32_8 {
                 kind: ExtendedLoad::ZeroExtend,
             },
             arg,
-        );
-        self
+        )
+    }
+
+    pub(super) fn i64_load(&mut self, arg: MemArg) -> &mut Self {
+        self.load(LoadKind::I64 { atomic: false }, arg)
+    }
+
+    pub(super) fn f64_load(&mut self, arg: MemArg) -> &mut Self {
+        self.load(LoadKind::F64, arg)
+    }
+
+    pub(super) fn i32_store(&mut self, arg: MemArg) -> &mut Self {
+        self.store(StoreKind::I32 { atomic: false }, arg)
+    }
+
+    pub(super) fn i32_store8(&mut self, arg: MemArg) -> &mut Self {
+        self.store(StoreKind::I32_8 { atomic: false }, arg)
+    }
+
+    pub(super) fn i64_store(&mut self, arg: MemArg) -> &mut Self {
+        self.store(StoreKind::I64 { atomic: false }, arg)
     }
 
     pub(super) fn if_(
@@ -312,12 +294,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
         then: impl FnOnce(&mut Instructions<'_, '_>),
         else_: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let repr = self.repr.clone();
-        let else_repr = self.repr.clone();
         let _ = self.seq.as_mut().if_else(
             ty,
-            |seq| sub_seq(repr, seq, then),
-            |seq| sub_seq(else_repr, seq, else_),
+            |seq| sub_seq(self.repr, &self.calls, seq, then),
+            |seq| sub_seq(self.repr, &self.calls, seq, else_),
         );
         self
     }
@@ -327,11 +307,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
         ty: impl Into<InstrSeqType>,
         make_block: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let repr = self.repr.clone();
         let _ = self
             .seq
             .as_mut()
-            .block(ty, |seq| sub_seq(repr, seq, make_block));
+            .block(ty, |seq| sub_seq(self.repr, &self.calls, seq, make_block));
         self
     }
 
@@ -343,10 +322,9 @@ impl<'a, 'b> Instructions<'a, 'b> {
         catches: Vec<walrus::ir::TryTableCatch>,
         make_body: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let repr = self.repr.clone();
         let seq = self.seq.as_mut();
         let mut body = seq.dangling_instr_seq(ty);
-        sub_seq(repr, &mut body, make_body);
+        sub_seq(self.repr, &self.calls, &mut body, make_body);
         let body = body.id();
         let _ = seq.instr(walrus::ir::TryTable { seq: body, catches });
         self
@@ -357,22 +335,23 @@ impl<'a, 'b> Instructions<'a, 'b> {
         ty: impl Into<InstrSeqType>,
         make_loop: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let repr = self.repr.clone();
         let _ = self
             .seq
             .as_mut()
-            .loop_(ty, |seq| sub_seq(repr, seq, make_loop));
+            .loop_(ty, |seq| sub_seq(self.repr, &self.calls, seq, make_loop));
         self
     }
 }
 
 fn sub_seq(
     repr: Representations,
+    calls: &Calls,
     seq: &mut InstrSeqBuilder<'_>,
     f: impl FnOnce(&mut Instructions<'_, '_>),
 ) {
     let mut s = Instructions {
         repr,
+        calls: calls.clone(),
         seq: SeqRef::Borrowed(seq),
     };
     f(&mut s);

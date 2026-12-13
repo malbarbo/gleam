@@ -40,7 +40,7 @@ impl<'a> Generator<'a> {
                 .func_id();
             let arg_vt = s.val_type(&arg_type);
             let value = s.wasm_local(arg_vt);
-            let string_vt = s.string.val_type();
+            let string_vt = s.repr.string.val_type();
             let mut code = Function::new(s, "_inspect", &[value], &[string_vt]);
             let _ = code
                 .extend_instructions(s)
@@ -61,7 +61,7 @@ impl<'a> Generator<'a> {
             self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
 
         let arg_vt = self.val_type(arg_type);
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let value = self.wasm_local(arg_vt);
         // locals
@@ -96,15 +96,15 @@ impl<'a> Generator<'a> {
             });
         }
         if type_.is_int() {
-            let builtin = BuiltinFunction::IntRepr(self.int.val_type());
+            let builtin = BuiltinFunction::IntRepr(self.repr.int.val_type());
             return self.get_function_builtin(builtin, Self::code_int_repr);
         }
         if type_.is_float() {
-            let builtin = BuiltinFunction::FloatRepr(self.float.val_type());
+            let builtin = BuiltinFunction::FloatRepr(self.repr.float.val_type());
             return self.get_function_builtin(builtin, Self::code_float_repr);
         }
         if type_.is_string() {
-            let builtin = BuiltinFunction::StringRepr(self.string.val_type());
+            let builtin = BuiltinFunction::StringRepr(self.repr.string.val_type());
             return self.get_function_builtin(builtin, Self::code_string_repr);
         }
         if type_.is_utf_codepoint() {
@@ -136,12 +136,12 @@ impl<'a> Generator<'a> {
     }
 
     fn code_int_repr(&mut self) -> FunctionId {
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         let value = self.wasm_local(int_vt);
         let ptr = self.wasm_local(ValType::I32);
-        let id = match self.int {
-            IntType::I32 => self.rust_function(I32_TO_STR),
-            IntType::I64 => self.rust_function(I64_TO_STR),
+        let id = match self.repr.int {
+            WasmInt::I32 => self.rust_function(I32_TO_STR),
+            WasmInt::I64 => self.rust_function(I64_TO_STR),
         };
         let needed = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_int", &[value, ptr], &[ValType::I32]);
@@ -160,12 +160,12 @@ impl<'a> Generator<'a> {
     }
 
     fn code_float_repr(&mut self) -> FunctionId {
-        let float_vt = self.float.val_type();
+        let float_vt = self.repr.float.val_type();
         let value = self.wasm_local(float_vt);
         let ptr = self.wasm_local(ValType::I32);
-        let id = match self.float {
-            FloatType::F32 => self.rust_function(F32_TO_STR),
-            FloatType::F64 => self.rust_function(F64_TO_STR),
+        let id = match self.repr.float {
+            WasmFloat::F32 => self.rust_function(F32_TO_STR),
+            WasmFloat::F64 => self.rust_function(F64_TO_STR),
         };
         let needed = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_repr_float", &[value, ptr], &[ValType::I32]);
@@ -184,12 +184,12 @@ impl<'a> Generator<'a> {
     }
 
     fn code_string_repr(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
-        let bytes = self.wasm_local(self.bytes.val_type());
+        let bytes = self.wasm_local(self.repr.bytes.val_type());
         let off = self.wasm_local(ValType::I32); // I32
         let len = self.wasm_local(ValType::I32); // I32
         let i = self.wasm_local(ValType::I32); // I32
@@ -421,7 +421,7 @@ impl<'a> Generator<'a> {
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let value_vt = self.val_type(type_);
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32);
@@ -485,7 +485,7 @@ impl<'a> Generator<'a> {
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
         let list_vt = self.val_type(&list_type);
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         let prefix = b"charlist.from_string(\"";
         // params
         let list = self.wasm_local(list_vt); // List(Int)
@@ -840,7 +840,7 @@ impl<'a> Generator<'a> {
                 function.finish(self)
             }
             CustomType::Enum { values } => {
-                let string_vt = self.string.val_type();
+                let string_vt = self.repr.string.val_type();
                 let string_indices: Vec<GlobalId> =
                     values.iter().map(|name| self.string_index(name)).collect();
                 let mut function =

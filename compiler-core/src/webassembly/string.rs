@@ -494,7 +494,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 impl<'a> Generator<'a> {
     /// Sets the globals of the string literals, see `string_index`.
     pub(super) fn code_string_literals(&mut self, instructions: &mut Instructions<'_, '_>) {
-        if let StringType::Js(_) = self.string {
+        if let StringType::Js(_) = self.repr.string {
             return;
         }
         for (string, index) in self.strings.clone() {
@@ -508,10 +508,10 @@ impl<'a> Generator<'a> {
         if let Some(id) = self.strings.get(string.as_str()) {
             return *id;
         }
-        let id = match self.string {
+        let id = match self.repr.string {
             StringType::Utf8(_) => {
-                let val_type = self.string.val_type_nullable();
-                let init = self.string.null_const();
+                let val_type = self.repr.string.val_type_nullable();
+                let init = self.repr.string.null_const();
                 self.wasm_module
                     .globals
                     .add_local(val_type, true, false, init)
@@ -537,7 +537,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0)
             .i32_const(length)
-            .array_new_data(self.bytes.index, data);
+            .array_new_data(self.repr.bytes.index, data);
     }
 }
 

@@ -155,11 +155,11 @@ impl<'a> Generator<'a> {
         } else if type_.is_utf_codepoint() {
             ValType::I32
         } else if type_.is_int() {
-            self.int.val_type()
+            self.repr.int.val_type()
         } else if type_.is_float() {
-            self.float.val_type()
+            self.repr.float.val_type()
         } else if type_.is_string() {
-            self.string.val_type()
+            self.repr.string.val_type()
         } else if let Some(types) = type_.tuple_types() {
             let type_index = self.tuple_type_index(types);
             self.composite_val_type(type_index)

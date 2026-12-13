@@ -220,8 +220,8 @@ impl<'a> Generator<'a> {
     /// `_lower_string(s) -> (ptr, len)`: copies the `len` UTF-8 bytes of `s`
     /// to the arena, converting a JSString only once.
     fn code_lower_string(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
-        let bytes_vt = self.bytes.val_type();
+        let string_vt = self.repr.string.val_type();
+        let bytes_vt = self.repr.bytes.val_type();
         let cabi_realloc = self.rust_function(CABI_REALLOC);
         // params
         let s = self.wasm_local(string_vt); // String
@@ -278,14 +278,14 @@ impl<'a> Generator<'a> {
     }
 
     fn code_lift_string_at(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
+        let string_vt = self.repr.string.val_type();
         // params
         let addr = self.wasm_local(ValType::I32);
         // locals
         let ptr = self.wasm_local(ValType::I32);
         let len = self.wasm_local(ValType::I32);
         let i = self.wasm_local(ValType::I32);
-        let r = self.wasm_local(self.bytes.val_type());
+        let r = self.wasm_local(self.repr.bytes.val_type());
         let mut function = Function::new(self, "_lift_string", &[addr], &[string_vt]);
         #[rustfmt::skip]
         let _ = function

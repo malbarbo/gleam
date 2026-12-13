@@ -172,7 +172,7 @@ impl<'a> Generator<'a> {
             Some((CustomType::External { .. }, _))
         ) || (self.external_val_type(type_) == Some(EXTERNREF))
             || (type_.is_string()
-                && matches!(self.string, StringType::Js(_))
+                && matches!(self.repr.string, StringType::Js(_))
                 && direction == Direction::ToJs)
     }
 
@@ -372,7 +372,7 @@ impl<'a> Generator<'a> {
         } else if type_.is_utf_codepoint() {
             call(self, "js_utf_codepoint")
         } else if type_.is_string() {
-            match self.string {
+            match self.repr.string {
                 StringType::Utf8(_) => call(self, "js_string"),
                 StringType::Js(_) => Conversion::JsString(self.runtime_function_id(
                     JS_MODULE,

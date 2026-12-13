@@ -88,7 +88,6 @@ use js_string::*;
 use local_functions::*;
 use memory::*;
 use monomorphize::*;
-use numbers::*;
 use overflow::{IntOperation, divisor_is_safe};
 use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
@@ -463,7 +462,7 @@ fn program_modules<'a>(
 
 struct Generator<'a> {
     pub(super) wasm_module: walrus::Module,
-    memory: Option<MemoryId>,
+    repr: Representations,
     /// Links the functions of builtins-wasm into the module.
     linker: link::Linker,
     wasm_types: IndexMap<WasmType, TypeId>,
@@ -519,15 +518,6 @@ struct Generator<'a> {
     bit_array_from_bytes: Option<FunctionId>,
     consts: Vec<WasmConst>,
     globals: Rc<RefCell<Vec<Id>>>,
-    int: IntType,
-    float: FloatType,
-    bytes: BytesType,
-    /// The bytes of bit arrays.
-    words: WordsType,
-    string: StringType,
-    /// The `Cell` of the runtime, `(struct (field (mut i64)))`: an `Int`
-    /// that can be changed.
-    cell: TypeId,
     module: &'a TypedModule,
     /// The modules of the program, see `program_modules`.
     modules: &'a [&'a TypedModule],
@@ -602,7 +592,6 @@ impl<'a> Generator<'a> {
         let _ = module_config.preserve_code_transform(call_lines);
         let mut wasm_module = walrus::Module::with_config(module_config);
         let linker = link::Linker::new(&mut wasm_module);
-        let memory = Some(linker.memory());
         let bytes = BytesType::new(&mut wasm_module);
         let words = WordsType::new(&mut wasm_module);
         let cell = wasm_module.types.add_struct(vec![FieldType {
@@ -616,7 +605,15 @@ impl<'a> Generator<'a> {
         let _ = wasm_types.insert(WordsType::wasm_type(), words.index);
         Generator {
             wasm_module,
-            memory,
+            repr: Representations {
+                int: config.int,
+                float: config.float,
+                bytes,
+                words,
+                string,
+                cell,
+                memory: linker.memory(),
+            },
             linker,
             wasm_types,
             custom_type_ids: HashMap::new(),
@@ -645,18 +642,6 @@ impl<'a> Generator<'a> {
             bit_array_from_bytes: None,
             consts: vec![],
             globals: Rc::default(),
-            int: match config.int {
-                WasmInt::I32 => IntType::I32,
-                WasmInt::I64 => IntType::I64,
-            },
-            float: match config.float {
-                WasmFloat::F32 => FloatType::F32,
-                WasmFloat::F64 => FloatType::F64,
-            },
-            bytes,
-            words,
-            string,
-            cell,
             module,
             modules,
             line_numbers,
@@ -765,7 +750,10 @@ impl<'a> Generator<'a> {
     /// it declares, but it does not call any.
     fn compile(mut self) -> Result<Option<Vec<u8>>, Error> {
         let start = self.generate()?;
-        if self.javascript_host && !matches!(self.string, StringType::Js(_)) && !self.calls_host {
+        if self.javascript_host
+            && !matches!(self.repr.string, StringType::Js(_))
+            && !self.calls_host
+        {
             return Ok(None);
         }
         self.wasm_module.name = Some(self.module.name.to_string());

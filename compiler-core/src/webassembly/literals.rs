@@ -19,8 +19,8 @@ impl<'a> Generator<'a> {
     fn validate_module_numeric_literals(&self, module: &TypedModule) -> Result<(), Error> {
         struct Validator {
             module: EcoString,
-            int: IntType,
-            float: FloatType,
+            int: WasmInt,
+            float: WasmFloat,
             error: Option<Error>,
         }
 
@@ -35,8 +35,8 @@ impl<'a> Generator<'a> {
                         location: *location,
                         value: int_value.to_string().into(),
                         target: match self.int {
-                            IntType::I32 => "I32".into(),
-                            IntType::I64 => "I64".into(),
+                            WasmInt::I32 => "I32".into(),
+                            WasmInt::I64 => "I64".into(),
                         },
                     });
                 }
@@ -52,8 +52,8 @@ impl<'a> Generator<'a> {
                         location: *location,
                         value: value.clone(),
                         target: match self.float {
-                            FloatType::F32 => "F32".into(),
-                            FloatType::F64 => "F64".into(),
+                            WasmFloat::F32 => "F32".into(),
+                            WasmFloat::F64 => "F64".into(),
                         },
                     });
                 }
@@ -182,8 +182,8 @@ impl<'a> Generator<'a> {
 
         let mut v = Validator {
             module: module.name.clone(),
-            int: self.int,
-            float: self.float,
+            int: self.repr.int,
+            float: self.repr.float,
             error: None,
         };
         v.visit_typed_module(module);

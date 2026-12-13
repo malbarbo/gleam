@@ -473,14 +473,14 @@ impl<'a> Generator<'a> {
                 (params.clone(), vec![*return_])
             }
             BuiltinFunction::Inspect(val_type, _) | BuiltinFunction::InspectHook(val_type, _) => {
-                (vec![*val_type], vec![self.string.val_type()])
+                (vec![*val_type], vec![self.repr.string.val_type()])
             }
             BuiltinFunction::Hash(val_type, _) => (vec![*val_type], vec![ValType::I32]),
             BuiltinFunction::HashInto(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
             BuiltinFunction::HashExternal(val_type, _) => {
-                (vec![*val_type], vec![self.int.val_type()])
+                (vec![*val_type], vec![self.repr.int.val_type()])
             }
             BuiltinFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
             BuiltinFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),

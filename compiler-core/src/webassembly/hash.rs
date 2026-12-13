@@ -49,7 +49,7 @@ impl<'a> Generator<'a> {
     fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let hash = self.function_hash(arg_type);
         let arg_vt = self.val_type(arg_type);
-        let int_vt = self.int.val_type();
+        let int_vt = self.repr.int.val_type();
         // params
         let value = self.wasm_local(arg_vt);
         let mut function = Function::new(self, "_hash", &[value], &[int_vt]);
@@ -67,13 +67,13 @@ impl<'a> Generator<'a> {
         hash: Hash,
     ) {
         let mix = self.function_hash_mix();
-        let fold_int = match self.int {
-            IntType::I32 => None,
-            IntType::I64 => Some(self.function_fold_i64()),
+        let fold_int = match self.repr.int {
+            WasmInt::I32 => None,
+            WasmInt::I64 => Some(self.function_fold_i64()),
         };
-        let fold_float = match self.float {
-            FloatType::F32 => None,
-            FloatType::F64 => Some(self.function_fold_i64()),
+        let fold_float = match self.repr.float {
+            WasmFloat::F32 => None,
+            WasmFloat::F64 => Some(self.function_fold_i64()),
         };
         let fold = |instructions: &mut Instructions<'_, '_>, fold: Option<FunctionId>| {
             if let Some(fold) = fold {
@@ -243,8 +243,8 @@ impl<'a> Generator<'a> {
     /// with UTF8, and over the UTF-16 units with JSString, which are not
     /// converted.
     fn code_string_hash(&mut self) -> FunctionId {
-        let string_vt = self.string.val_type();
-        let bytes_vt = self.bytes.val_type();
+        let string_vt = self.repr.string.val_type();
+        let bytes_vt = self.repr.bytes.val_type();
         let mix = self.function_hash_mix();
         // params
         let s = self.wasm_local(string_vt);
@@ -253,7 +253,7 @@ impl<'a> Generator<'a> {
         let i = self.wasm_local(ValType::I32);
         let end = self.wasm_local(ValType::I32);
         let h = self.wasm_local(ValType::I32);
-        let utf8 = matches!(self.string, StringType::Utf8(_));
+        let utf8 = matches!(self.repr.string, StringType::Utf8(_));
         let mut function = Function::new(self, "_hash_string", &[s], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.i32_const(0x811c_9dc5_u32 as i32).local_set(h);

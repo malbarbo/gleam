@@ -566,8 +566,8 @@ impl<'a> Generator<'a> {
                 if let TypedExpr::Int { int_value, .. } = &n.value {
                     let _ = instructions.int_shift_by(left, int_value);
                 } else {
-                    let value = self.wasm_local(self.int.val_type());
-                    let amount = self.wasm_local(self.int.val_type());
+                    let value = self.wasm_local(self.repr.int.val_type());
+                    let amount = self.wasm_local(self.repr.int.val_type());
                     let _ = instructions
                         .local_set(value)
                         .expression(self, locals, scope, &n.value)

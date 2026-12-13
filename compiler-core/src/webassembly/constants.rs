@@ -92,23 +92,23 @@ impl<'a> Generator<'a> {
         match &*module_constant.value {
             Constant::Int { int_value, .. } => self.add_const(
                 const_name,
-                self.int.val_type(),
-                self.int.int_const(int_value),
+                self.repr.int.val_type(),
+                self.repr.int.int_const(int_value),
                 export,
                 false,
             ),
             Constant::Float { value, .. } => self.add_const(
                 const_name,
-                self.float.val_type(),
-                self.float.float_const(value),
+                self.repr.float.val_type(),
+                self.repr.float.float_const(value),
                 export,
                 false,
             ),
             Constant::String { value, .. } => {
                 let id = self.add_const(
                     const_name,
-                    self.string.val_type_nullable(),
-                    self.string.null_const(),
+                    self.repr.string.val_type_nullable(),
+                    self.repr.string.null_const(),
                     export,
                     true,
                 );
@@ -271,9 +271,9 @@ impl<'a> Generator<'a> {
             }
             Constant::Var { name, type_, .. } => {
                 let (expr, val_type) = if type_.is_int() {
-                    (self.int.int_const(&0.into()), self.int.val_type())
+                    (self.repr.int.int_const(&0.into()), self.repr.int.val_type())
                 } else if type_.is_float() {
-                    (self.float.float_const("0"), self.float.val_type())
+                    (self.repr.float.float_const("0"), self.repr.float.val_type())
                 } else if let Some((CustomType::External { val_type, .. }, _)) =
                     self.custom_type(type_)
                 {
@@ -281,7 +281,10 @@ impl<'a> Generator<'a> {
                 } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
                     (ConstExpr::Value(Value::I32(0)), ValType::I32)
                 } else if type_.is_string() {
-                    (self.string.null_const(), self.string.val_type_nullable())
+                    (
+                        self.repr.string.null_const(),
+                        self.repr.string.val_type_nullable(),
+                    )
                 } else {
                     let type_index = self.type_index(type_);
                     (
@@ -309,7 +312,7 @@ impl<'a> Generator<'a> {
                 );
                 // A literal one is the global of its bits, and any other one
                 // is created by the start function.
-                let const_ = match Bits::of_literal(segments, self.float) {
+                let const_ = match Bits::of_literal(segments, self.repr.float) {
                     Some(bits) => WasmConst::Global {
                         dest: id.global_id(),
                         src: self.bit_array_global(bits),
@@ -331,8 +334,8 @@ impl<'a> Generator<'a> {
                 }
                 let id = self.add_const(
                     const_name,
-                    self.string.val_type_nullable(),
-                    self.string.null_const(),
+                    self.repr.string.val_type_nullable(),
+                    self.repr.string.null_const(),
                     export,
                     true,
                 );

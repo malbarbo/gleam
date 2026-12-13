@@ -43,7 +43,7 @@ impl Generator<'_> {
     ) -> Scope {
         let mut matching = Matching {
             bits: locals.for_pattern(pattern),
-            size: self.wasm_local(self.int.val_type()),
+            size: self.wasm_local(self.repr.int.val_type()),
             position: Position::default(),
             fail_target,
         };
@@ -53,7 +53,7 @@ impl Generator<'_> {
         let mut literal = Bits::default();
         let mut ends_with_literal = true;
         for (index, segment) in segments.iter().enumerate() {
-            if is_literal_segment(segment) && literal.push_literal(segment, self.float) {
+            if is_literal_segment(segment) && literal.push_literal(segment, self.repr.float) {
                 ends_with_literal = true;
                 continue;
             }
@@ -155,7 +155,7 @@ impl Generator<'_> {
                 value: pattern.clone(),
                 ..segment.clone()
             };
-            let bits = Bits::of_literal(std::slice::from_ref(&literal), self.float)
+            let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
                 .expect("literal string segment");
             self.pattern_literal(instructions, matching, bits, last);
             let local = locals.for_pattern(value);
@@ -164,7 +164,7 @@ impl Generator<'_> {
             return scope.insert_local(name.clone(), local);
         }
         if let Pattern::Int { int_value, .. } = value
-            && !self.int.fits(int_value)
+            && !self.repr.int.fits(int_value)
         {
             // No bits that are read are the value.
             let _ = instructions.br(matching.fail_target);
@@ -191,7 +191,7 @@ impl Generator<'_> {
             }
             None => {
                 // The rest of the bit array, of whole bytes for `bytes`.
-                let local = self.wasm_local(self.int.val_type());
+                let local = self.wasm_local(self.repr.int.val_type());
                 let _ = instructions.local_get(matching.size);
                 push_position(instructions, &matching.position);
                 let _ = instructions.int_sub().local_tee(local);
@@ -240,7 +240,7 @@ impl Generator<'_> {
             let _ = instructions.call(read);
             if type_.is_float() {
                 // It is finite when subtracting it from itself gives 0.
-                let float = self.wasm_local(self.float.val_type());
+                let float = self.wasm_local(self.repr.float.val_type());
                 let _ = instructions
                     .local_tee(float)
                     .local_get(float)
@@ -253,13 +253,13 @@ impl Generator<'_> {
             if let Pattern::Float { value, .. } = value {
                 // A float is equal to the literal when its bits are, so 0.0
                 // and -0.0 are different.
-                let value = self.float.literal_value(value);
-                let _ = match self.float {
-                    FloatType::F32 => instructions
+                let value = self.repr.float.literal_value(value);
+                let _ = match self.repr.float {
+                    WasmFloat::F32 => instructions
                         .float_reinterpret()
                         .i32_const((value as f32).to_bits() as i32)
                         .i32_ne(),
-                    FloatType::F64 => instructions
+                    WasmFloat::F64 => instructions
                         .float_reinterpret()
                         .i64_const(value.to_bits() as i64)
                         .i64_ne(),
@@ -305,7 +305,7 @@ impl Generator<'_> {
             let _ = instructions.bool_const(little);
         }
         let read = self.runtime_function_id(BIT_ARRAY_MODULE, read, arguments, type_::int());
-        let codepoint = self.wasm_local(self.int.val_type());
+        let codepoint = self.wasm_local(self.repr.int.val_type());
         let _ = instructions
             .call(read)
             .local_tee(codepoint)
@@ -315,7 +315,7 @@ impl Generator<'_> {
         let size = if let Write::CodepointUtf32(_) = write {
             SegmentSize::Constant(32)
         } else {
-            let local = self.wasm_local(self.int.val_type());
+            let local = self.wasm_local(self.repr.int.val_type());
             push_codepoint_size(instructions, codepoint, true, write);
             let _ = instructions.local_set(local);
             SegmentSize::Local(local)
@@ -361,7 +361,7 @@ impl Generator<'_> {
                 }
             };
         }
-        let local = self.wasm_local(self.int.val_type());
+        let local = self.wasm_local(self.repr.int.val_type());
         self.bit_array_size(scope, instructions, size);
         if unit != 1 {
             let _ = instructions.int_const(&unit.into());
@@ -425,8 +425,8 @@ impl Generator<'_> {
                         instructions
                     }
                     IntOperator::Divide | IntOperator::Remainder => {
-                        let dividend = self.wasm_local(self.int.val_type());
-                        let divisor = self.wasm_local(self.int.val_type());
+                        let dividend = self.wasm_local(self.repr.int.val_type());
+                        let divisor = self.wasm_local(self.repr.int.val_type());
                         if *operator == IntOperator::Divide {
                             instructions.int_div(dividend, divisor)
                         } else {
@@ -534,9 +534,9 @@ impl Generator<'_> {
     /// The largest `Int`, which is larger than the number of bits of any bit
     /// array.
     fn int_max(&self) -> u64 {
-        match self.int {
-            IntType::I32 => i32::MAX as u64,
-            IntType::I64 => i64::MAX as u64,
+        match self.repr.int {
+            WasmInt::I32 => i32::MAX as u64,
+            WasmInt::I64 => i64::MAX as u64,
         }
     }
 
@@ -555,7 +555,7 @@ impl Generator<'_> {
                 matching.position.local = Some(match matching.position.local {
                     None => size,
                     Some(position) => {
-                        let local = self.wasm_local(self.int.val_type());
+                        let local = self.wasm_local(self.repr.int.val_type());
                         let _ = instructions
                             .local_get(position)
                             .local_get(size)

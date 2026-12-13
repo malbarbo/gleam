@@ -620,7 +620,7 @@ impl<'ast, 'a, 'b, 'c> Visit<'ast> for LocalsVisit<'a, 'b, 'c> {
         _left_side_string: &'ast EcoString,
         right_side_assignment: &'ast AssignName,
     ) {
-        let string_val_type = self.generator.string.val_type();
+        let string_val_type = self.generator.repr.string.val_type();
         let key = |location| LocalKey::new(LocalKind::StringPrefix, location);
         if let AssignName::Variable(_) = right_side_assignment {
             self.locals
