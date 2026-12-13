@@ -4,31 +4,6 @@
 use super::*;
 use strum::{EnumIter, IntoStaticStr};
 
-/// A type in the keys of the generated functions: its name qualified by its
-/// module, as two types can have the same printed name.
-#[derive(Hash, PartialEq, Eq, Clone, Debug)]
-pub(super) struct TypeKey(EcoString);
-
-impl TypeKey {
-    pub(super) fn new(type_: &Arc<Type>) -> Self {
-        Self(qualified_type_name(type_))
-    }
-
-    /// The key of the variant `constructor` of `type_`.
-    pub(super) fn variant(type_: &Arc<Type>, constructor: &str) -> Self {
-        Self(ecow::eco_format!(
-            "{}.{constructor}",
-            qualified_type_name(type_)
-        ))
-    }
-}
-
-impl std::fmt::Display for TypeKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
 pub(super) enum BuiltinFunction {
     Equal(ValType, TypeKey),
