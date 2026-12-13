@@ -100,6 +100,22 @@ pub(super) fn rust_signature(params: &[Arc<Type>], return_: &Arc<Type>) -> Optio
     })
 }
 
+impl Instructions<'_, '_> {
+    /// `[] -> [address]`: new memory from `cabi_realloc`, aligned to `align`
+    /// bytes, with the size that `size` pushes.
+    pub(super) fn cabi_alloc(
+        &mut self,
+        cabi_realloc: FunctionId,
+        align: i32,
+        size: impl FnOnce(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        // There is no old memory.
+        let _ = self.i32_const(0).i32_const(0).i32_const(align);
+        size(self);
+        self.call(cabi_realloc)
+    }
+}
+
 impl<'a> Generator<'a> {
     pub(super) fn rust_function(&self, name: &str) -> FunctionId {
         *self
@@ -175,11 +191,9 @@ impl<'a> Generator<'a> {
             Abi::Nil => instructions.call(target).nil_const(),
             Abi::String | Abi::Result(_, _) => instructions
                 // the return area
-                .i32_const(0)
-                .i32_const(0)
-                .i32_const(8)
-                .i32_const(size(&return_abi) as i32)
-                .call(cabi_realloc)
+                .cabi_alloc(cabi_realloc, 8, |instructions| {
+                    let _ = instructions.i32_const(size(&return_abi) as i32);
+                })
                 .local_tee(ret)
                 .call(target)
                 .local_get(ret)
@@ -229,11 +243,9 @@ impl<'a> Generator<'a> {
         let _ = function
             .extend_instructions(self)
             .string_utf8_view(s, bytes, off, len)
-            .i32_const(0)
-            .i32_const(0)
-            .i32_const(1)
-            .local_get(len)
-            .call(cabi_realloc)
+            .cabi_alloc(cabi_realloc, 1, |instructions| {
+                let _ = instructions.local_get(len);
+            })
             .local_set(ptr)
             .for_index(i, len, |loop_s| {
                 let _ = loop_s

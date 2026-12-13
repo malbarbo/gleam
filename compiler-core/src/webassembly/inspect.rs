@@ -244,14 +244,9 @@ impl<'a> Generator<'a> {
             .extend_instructions(self)
             .call(arena_mark)
             .local_set(mark)
-            // cabi_realloc(0, 0, 1, ptr - mark)
-            .i32_const(0)
-            .i32_const(0)
-            .i32_const(1)
-            .local_get(ptr)
-            .local_get(mark)
-            .i32_sub()
-            .call(cabi_realloc)
+            .cabi_alloc(cabi_realloc, 1, |instructions| {
+                let _ = instructions.local_get(ptr).local_get(mark).i32_sub();
+            })
             .drop()
             .local_get(value)
             .call(inspect)
