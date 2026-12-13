@@ -278,7 +278,7 @@ impl<'a> Generator<'a> {
     /// The identity of the value of `expr`, if a single one reaches it.
     pub(super) fn identity(&mut self, expr: &TypedExpr) -> Option<Known> {
         let type_ = expr.type_();
-        let _ = type_.fn_types()?;
+        let (params, return_) = type_.fn_types()?;
         match expr {
             TypedExpr::Var { .. } | TypedExpr::ModuleSelect { .. } => {
                 if let Some(location) = local_variable_definition(expr) {
@@ -320,7 +320,7 @@ impl<'a> Generator<'a> {
                     CallTarget::Literal(_) | CallTarget::Dynamic => return None,
                 };
                 let known = self.specializations.returned(id)?;
-                self.has_signature(known, &type_).then_some(known)
+                self.has_signature(known, params, return_).then_some(known)
             }
             TypedExpr::Block { statements, .. } => self.statements_identity(statements),
             TypedExpr::Case { clauses, .. } => {
@@ -379,9 +379,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Whether the code of `known` has the wasm signature that calling a value
-    /// of type `type_` requires.
-    fn has_signature(&mut self, known: Known, type_: &Arc<Type>) -> bool {
-        let (params, return_) = type_.fn_types().expect("function type");
+    /// of type `fn(params) -> return_` requires.
+    fn has_signature(&mut self, known: Known, params: Vec<Arc<Type>>, return_: Arc<Type>) -> bool {
         let closure = match known {
             Known::Code(_) => {
                 let closure = self.closure_type(params.clone(), return_.clone());
