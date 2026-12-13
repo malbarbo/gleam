@@ -72,11 +72,18 @@ impl<'a> Generator<'a> {
         let (type_, kind) = self.value_kind(type_);
         let builtin = BuiltinFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
         match kind {
-            ValueKind::Int => self.get_function_builtin(builtin, Self::code_int_repr),
-            ValueKind::Float => self.get_function_builtin(builtin, Self::code_float_repr),
+            ValueKind::Int => self.get_function_builtin(builtin, |s| {
+                s.code_number_repr("_repr_int", s.repr.int.number())
+            }),
+            ValueKind::Float => self.get_function_builtin(builtin, |s| {
+                s.code_number_repr("_repr_float", s.repr.float.number())
+            }),
             ValueKind::String => self.get_function_builtin(builtin, Self::code_string_repr),
             ValueKind::UtfCodepoint => {
-                self.get_function_builtin(builtin, Self::code_utf_codepoint_repr)
+                self.get_function_builtin(builtin, |s| {
+                    // `//utfcodepoint(c)` has at most 20 bytes
+                    s.code_rust_repr("_repr_utf_code_point", ValType::I32, UTF_CODEPOINT_REPR, 20)
+                })
             }
             ValueKind::Function { params } => {
                 self.get_function_builtin(builtin, |s| s.code_function_repr(&type_, params))
@@ -88,7 +95,7 @@ impl<'a> Generator<'a> {
                 self.get_function_builtin(builtin, |s| s.code_array_repr(&element))
             }
             ValueKind::Number(number) => {
-                self.get_function_builtin(builtin, |s| s.code_number_repr(number))
+                self.get_function_builtin(builtin, |s| s.code_number_repr("_repr_external", number))
             }
             ValueKind::Enum(values) => {
                 self.get_function_builtin(builtin, |s| s.code_enum_repr(&values))
@@ -120,49 +127,42 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn code_int_repr(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
-        let value = self.wasm_local(int_vt);
-        let ptr = self.wasm_local(ValType::I32);
-        let id = match self.repr.int {
-            WasmInt::I32 => self.rust_function(I32_TO_STR),
-            WasmInt::I64 => self.rust_function(I64_TO_STR),
+    fn code_number_repr(&mut self, name: &str, number: WasmNumber) -> FunctionId {
+        let to_str = match number {
+            WasmNumber::I32 => I32_TO_STR,
+            WasmNumber::I64 => I64_TO_STR,
+            WasmNumber::F32 => F32_TO_STR,
+            WasmNumber::F64 => F64_TO_STR,
         };
-        let needed = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_repr_int", &[value, ptr], &[ValType::I32]);
-        let _ = function
-            .extend_instructions(self)
-            // the longest text of a number is shorter than 64 bytes
-            .local_get(ptr)
-            .i32_const(64)
-            .i32_add()
-            .ensure_memory(needed)
-            .local_get(value)
-            .local_get(ptr)
-            .call(id);
-        function.finish(self)
+        // The longest text of a number is shorter than 64 bytes.
+        self.code_rust_repr(name, number.val_type(), to_str, 64)
     }
 
-    fn code_float_repr(&mut self) -> FunctionId {
-        let float_vt = self.repr.float.val_type();
-        let value = self.wasm_local(float_vt);
+    /// The repr `name` of a value of type `value_vt` whose text, of at most
+    /// `max_size` bytes, the function `to_str` of the runtime in Rust writes.
+    fn code_rust_repr(
+        &mut self,
+        name: &str,
+        value_vt: ValType,
+        to_str: &str,
+        max_size: i32,
+    ) -> FunctionId {
+        let to_str = self.rust_function(to_str);
+        // params
+        let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32);
-        let id = match self.repr.float {
-            WasmFloat::F32 => self.rust_function(F32_TO_STR),
-            WasmFloat::F64 => self.rust_function(F64_TO_STR),
-        };
+        // locals
         let needed = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_repr_float", &[value, ptr], &[ValType::I32]);
+        let mut function = Function::new(self, name, &[value, ptr], &[ValType::I32]);
         let _ = function
             .extend_instructions(self)
-            // the longest text of a number is shorter than 64 bytes
             .local_get(ptr)
-            .i32_const(64)
+            .i32_const(max_size)
             .i32_add()
             .ensure_memory(needed)
             .local_get(value)
             .local_get(ptr)
-            .call(id);
+            .call(to_str);
         function.finish(self)
     }
 
@@ -176,11 +176,18 @@ impl<'a> Generator<'a> {
         let off = self.wasm_local(ValType::I32); // I32
         let len = self.wasm_local(ValType::I32); // I32
         let i = self.wasm_local(ValType::I32); // I32
-        let s_i = self.wasm_local(ValType::I32); // I32
         let dest = self.wasm_local(ValType::I32); // I32
         let needed = self.wasm_local(ValType::I32); // I32
-        let next = self.wasm_local(ValType::I32); // I32
-        let digit = self.wasm_local(ValType::I32); // I32
+        let escape = Escape {
+            bytes,
+            off,
+            len,
+            i,
+            byte: self.wasm_local(ValType::I32),
+            next: self.wasm_local(ValType::I32),
+            digit: self.wasm_local(ValType::I32),
+            dest,
+        };
         // return I32 - number of written bytes
 
         let mut function = Function::new(self, "_repr_string", &[s, ptr], &[ValType::I32]);
@@ -211,106 +218,8 @@ impl<'a> Generator<'a> {
                     .local_get(len)
                     .i32_lt_u()
                     .if_(|body| {
-                        // value = s[i]
                         let _ = body
-                            .local_get(bytes)
-                            .local_get(off)
-                            .local_get(i)
-                            .i32_add()
-                            .bytes_get()
-                            .local_set(s_i)
-                            .block_(InstrSeqType::Simple(None), |b| {
-                                let block_id = b.id();
-                                let _ = b
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'"', b'"')
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'\\', b'\\')
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'\x0C', b'f')
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'\n', b'n')
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'\r', b'r')
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .try_escape(dest, b'\t', b't')
-                                    .br_if(block_id)
-                                    // the other control characters, as on Erlang:
-                                    // below 32, 127, and from 128 to 159, which
-                                    // are 0xC2 followed by 0x80 to 0x9F
-                                    .local_get(s_i)
-                                    .i32_const(32)
-                                    .i32_lt_u()
-                                    .local_get(s_i)
-                                    .i32_const(127)
-                                    .i32_eq()
-                                    .i32_or()
-                                    .if_else(
-                                        ValType::I32,
-                                        |then_s| {
-                                            let _ = then_s
-                                                .escape_unicode(dest, s_i, digit)
-                                                .i32_const(1);
-                                        },
-                                        |else_s| {
-                                            let _ = else_s.i32_const(0);
-                                        },
-                                    )
-                                    .br_if(block_id)
-                                    .local_get(s_i)
-                                    .i32_const(0xC2)
-                                    .i32_eq()
-                                    .local_get(i)
-                                    .i32_const(1)
-                                    .i32_add()
-                                    .local_get(len)
-                                    .i32_lt_u()
-                                    .i32_and()
-                                    .if_else(
-                                        ValType::I32,
-                                        |then_s| {
-                                            let _ = then_s
-                                                .local_get(bytes)
-                                                .local_get(off)
-                                                .local_get(i)
-                                                .i32_add()
-                                                .i32_const(1)
-                                                .i32_add()
-                                                .bytes_get()
-                                                .local_tee(next)
-                                                .i32_const(0x80)
-                                                .i32_sub()
-                                                .i32_const(0x20)
-                                                .i32_lt_u()
-                                                .if_else(
-                                                    ValType::I32,
-                                                    |then_s| {
-                                                        let _ = then_s
-                                                            .escape_unicode(dest, next, digit)
-                                                            .i32_inc(i)
-                                                            .i32_const(1);
-                                                    },
-                                                    |else_s| {
-                                                        let _ = else_s.i32_const(0);
-                                                    },
-                                                );
-                                        },
-                                        |else_s| {
-                                            let _ = else_s.i32_const(0);
-                                        },
-                                    )
-                                    .br_if(block_id)
-                                    // default, do not escape
-                                    .local_get(dest)
-                                    .local_get(s_i)
-                                    .i32_store8(mem_arg(0))
-                                    .i32_inc(dest);
-                            })
+                            .write_escaped(&escape)
                             .i32_inc(i)
                             .br(loop_id);
                     });
@@ -319,75 +228,6 @@ impl<'a> Generator<'a> {
             .local_get(dest)
             .local_get(ptr)
             .i32_sub();
-
-        trait Escape {
-            fn try_escape(&mut self, dest: LocalId, byte: u8, escape: u8) -> &mut Self;
-            fn escape_unicode(&mut self, dest: LocalId, code: LocalId, digit: LocalId)
-            -> &mut Self;
-            fn hex_digit(&mut self, dest: LocalId, digit: LocalId) -> &mut Self;
-        }
-
-        impl<'a, 'b> Escape for Instructions<'a, 'b> {
-            #[rustfmt::skip]
-            fn try_escape(&mut self, dest: LocalId, byte: u8, escape: u8) -> &mut Self {
-                self.i32_const(byte as i32)
-                    .i32_eq()
-                    .if_else(
-                        ValType::I32,
-                        |then_s| {
-                            let _ = then_s
-                                .write_byte(dest, b'\\')
-                                .write_byte(dest, escape)
-                                .i32_const(1);
-                        },
-                        |else_s| {
-                            let _ = else_s.i32_const(0);
-                        },
-                    )
-            }
-
-            /// Writes `\u{00XX}`, with `XX` the hex digits of `code`, a byte.
-            #[rustfmt::skip]
-            fn escape_unicode(&mut self, dest: LocalId, code: LocalId, digit: LocalId)
-            -> &mut Self {
-                for byte in *b"\\u{00" {
-                    let _ = self.write_byte(dest, byte);
-                }
-                self.local_get(code)
-                    .i32_const(4)
-                    .i32_shr_u()
-                    .local_set(digit)
-                    .hex_digit(dest, digit)
-                    .local_get(code)
-                    .i32_const(15)
-                    .i32_and()
-                    .local_set(digit)
-                    .hex_digit(dest, digit)
-                    .write_byte(dest, b'}')
-            }
-
-            /// Writes the uppercase hex digit of `digit`.
-            #[rustfmt::skip]
-            fn hex_digit(&mut self, dest: LocalId, digit: LocalId) -> &mut Self {
-                self.local_get(dest)
-                    .local_get(digit)
-                    .local_get(digit)
-                    .i32_const(10)
-                    .i32_lt_u()
-                    .if_else(
-                        ValType::I32,
-                        |then_s| {
-                            let _ = then_s.i32_const(b'0' as i32);
-                        },
-                        |else_s| {
-                            let _ = else_s.i32_const(b'A' as i32 - 10);
-                        },
-                    )
-                    .i32_add()
-                    .i32_store8(mem_arg(0))
-                    .i32_inc(dest)
-            }
-        }
 
         function.finish(self)
     }
@@ -719,59 +559,6 @@ impl<'a> Generator<'a> {
         self.code_constant_repr(fn_vt, &format!("//fn({names}) {{ ... }}"))
     }
 
-    fn code_utf_codepoint_repr(&mut self) -> FunctionId {
-        // params
-        let codepoint = self.wasm_local(ValType::I32);
-        let ptr = self.wasm_local(ValType::I32);
-        // locals
-        let needed = self.wasm_local(ValType::I32);
-        let repr = self.rust_function(UTF_CODEPOINT_REPR);
-        let mut function = Function::new(
-            self,
-            "_repr_utf_code_point",
-            &[codepoint, ptr],
-            &[ValType::I32],
-        );
-        let _ = function
-            .extend_instructions(self)
-            // `//utfcodepoint(c)` has at most 20 bytes
-            .local_get(ptr)
-            .i32_const(20)
-            .i32_add()
-            .ensure_memory(needed)
-            .local_get(codepoint)
-            .local_get(ptr)
-            .call(repr);
-        function.finish(self)
-    }
-
-    fn code_number_repr(&mut self, number: WasmNumber) -> FunctionId {
-        // params
-        let value = self.wasm_local(number.val_type());
-        let ptr = self.wasm_local(ValType::I32);
-        // return I32 - number of written bytes
-        let to_str = match number {
-            WasmNumber::I32 => I32_TO_STR,
-            WasmNumber::I64 => I64_TO_STR,
-            WasmNumber::F32 => F32_TO_STR,
-            WasmNumber::F64 => F64_TO_STR,
-        };
-        let to_str_fn = self.rust_function(to_str);
-        let needed = self.wasm_local(ValType::I32);
-        let mut function = Function::new(self, "_repr_external", &[value, ptr], &[ValType::I32]);
-        let _ = function
-            .extend_instructions(self)
-            // the longest text of a number is shorter than 64 bytes
-            .local_get(ptr)
-            .i32_const(64)
-            .i32_add()
-            .ensure_memory(needed)
-            .local_get(value)
-            .local_get(ptr)
-            .call(to_str_fn);
-        function.finish(self)
-    }
-
     fn code_enum_repr(&mut self, values: &[EcoString]) -> FunctionId {
         // params
         let value = self.wasm_local(ValType::I32);
@@ -877,5 +664,166 @@ impl<'a> Generator<'a> {
                     .local_get(ptr);
             });
         function.finish(self)
+    }
+}
+
+/// The locals of the code that writes the bytes of a string as in its literal.
+struct Escape {
+    /// The UTF-8 bytes of the string, `len` of them from `off` on.
+    bytes: LocalId,
+    off: LocalId,
+    len: LocalId,
+    /// The index of the byte to write.
+    i: LocalId,
+    byte: LocalId,
+    next: LocalId,
+    digit: LocalId,
+    dest: LocalId,
+}
+
+impl Instructions<'_, '_> {
+    /// Writes the byte `i`, or the escape of its character, which can also take
+    /// the next byte and then increments `i`.
+    #[rustfmt::skip]
+    fn write_escaped(&mut self, escape: &Escape) -> &mut Self {
+        let Escape { bytes, off, len, i, byte, next, digit, dest } = *escape;
+        self.local_get(bytes)
+            .local_get(off)
+            .local_get(i)
+            .i32_add()
+            .bytes_get()
+            .local_set(byte)
+            .block_(InstrSeqType::Simple(None), |block| {
+                let block_id = block.id();
+                for (character, letter) in [
+                    (b'"', b'"'),
+                    (b'\\', b'\\'),
+                    (b'\x0C', b'f'),
+                    (b'\n', b'n'),
+                    (b'\r', b'r'),
+                    (b'\t', b't'),
+                ] {
+                    let _ = block
+                        .local_get(byte)
+                        .try_escape(dest, character, letter)
+                        .br_if(block_id);
+                }
+                let _ = block
+                    // The other control characters, as on Erlang: below 32,
+                    // 127, and from 128 to 159, which are 0xC2 followed by 0x80
+                    // to 0x9F.
+                    .local_get(byte)
+                    .i32_const(32)
+                    .i32_lt_u()
+                    .local_get(byte)
+                    .i32_const(127)
+                    .i32_eq()
+                    .i32_or()
+                    .and_then(|then_s| {
+                        let _ = then_s
+                            .escape_unicode(dest, byte, digit)
+                            .i32_const(1);
+                    })
+                    .br_if(block_id)
+                    .local_get(byte)
+                    .i32_const(0xC2)
+                    .i32_eq()
+                    .local_get(i)
+                    .i32_const(1)
+                    .i32_add()
+                    .local_get(len)
+                    .i32_lt_u()
+                    .i32_and()
+                    .and_then(|then_s| {
+                        let _ = then_s
+                            .local_get(bytes)
+                            .local_get(off)
+                            .local_get(i)
+                            .i32_add()
+                            .i32_const(1)
+                            .i32_add()
+                            .bytes_get()
+                            .local_tee(next)
+                            .i32_const(0x80)
+                            .i32_sub()
+                            .i32_const(0x20)
+                            .i32_lt_u()
+                            .and_then(|then_s| {
+                                let _ = then_s
+                                    .escape_unicode(dest, next, digit)
+                                    .i32_inc(i)
+                                    .i32_const(1);
+                            });
+                    })
+                    .br_if(block_id)
+                    .local_get(dest)
+                    .local_get(byte)
+                    .i32_store8(mem_arg(0))
+                    .i32_inc(dest);
+            })
+    }
+
+    /// `[bool] -> [bool]`: the boolean that `then` pushes when the one on the
+    /// stack is true, or else false.
+    fn and_then(&mut self, then: impl FnOnce(&mut Instructions<'_, '_>)) -> &mut Self {
+        self.if_else(ValType::I32, then, |else_| {
+            let _ = else_.i32_const(0);
+        })
+    }
+
+    /// `[byte] -> [bool]`: writes the escape `\\letter` when the byte is
+    /// `character`, and tells if it is.
+    #[rustfmt::skip]
+    fn try_escape(&mut self, dest: LocalId, character: u8, letter: u8) -> &mut Self {
+        self.i32_const(character as i32)
+            .i32_eq()
+            .and_then(|then_s| {
+                let _ = then_s
+                    .write_byte(dest, b'\\')
+                    .write_byte(dest, letter)
+                    .i32_const(1);
+            })
+    }
+
+    /// Writes `\u{00XX}`, with `XX` the hex digits of `code`, a byte.
+    #[rustfmt::skip]
+    fn escape_unicode(&mut self, dest: LocalId, code: LocalId, digit: LocalId)
+    -> &mut Self {
+        for byte in *b"\\u{00" {
+            let _ = self.write_byte(dest, byte);
+        }
+        self.local_get(code)
+            .i32_const(4)
+            .i32_shr_u()
+            .local_set(digit)
+            .hex_digit(dest, digit)
+            .local_get(code)
+            .i32_const(15)
+            .i32_and()
+            .local_set(digit)
+            .hex_digit(dest, digit)
+            .write_byte(dest, b'}')
+    }
+
+    /// Writes the uppercase hex digit of `digit`.
+    #[rustfmt::skip]
+    fn hex_digit(&mut self, dest: LocalId, digit: LocalId) -> &mut Self {
+        self.local_get(dest)
+            .local_get(digit)
+            .local_get(digit)
+            .i32_const(10)
+            .i32_lt_u()
+            .if_else(
+                ValType::I32,
+                |then_s| {
+                    let _ = then_s.i32_const(b'0' as i32);
+                },
+                |else_s| {
+                    let _ = else_s.i32_const(b'A' as i32 - 10);
+                },
+            )
+            .i32_add()
+            .i32_store8(mem_arg(0))
+            .i32_inc(dest)
     }
 }
