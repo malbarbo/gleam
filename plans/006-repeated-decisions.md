@@ -5,7 +5,7 @@
 
 # Repeated decisions and long functions
 
-Status: reviewed
+Status: in progress, from 893855d59
 
 Reviewed on 2026-12-13 by three subagents, against 67d3a452c, each with a
 prototype in a worktree and the bytes of the programs that the tests of the
@@ -14,8 +14,8 @@ the type of the box is shared, and changed the kinds, `Record` and the dispatch.
 One did the expressions, the constants, `monomorphize.rs` and `liveness.rs`, and
 changed the operators and the patterns. One did the loops, the host and the
 runtime, checked that each finding has a place here, refused F148 with a
-measurement, and found what `ListCons` alone does not give. The user has not
-approved the plan yet.
+measurement, and found what `ListCons` alone does not give. The user approved
+the plan on 2026-12-13.
 
 The fourth front of the review of the backend: the decisions that the code
 takes in more than one place, and the functions that do several jobs. The
@@ -271,13 +271,13 @@ Wave 3, the data and the host:
 
 14. Two commits. `ListCons` and `list_for_each` (F153, F231), also in the pattern
     of a list, **bytes**, only the order. Then only what makes a value records
-    that the program constructs its variant: the function of a constructor and a constant
-    of a record. A pattern, the access to a field, the type of a value with an
-    inferred variant and the literal `[]` do not. **bytes**: a program loses the
-    functions of the variants and lists that it only reads. It needs a test with
-    a list that is never constructed, read by a pattern, compared and shown. In
-    a prototype, 63 of the 2797 programs of the tests are smaller and three are
-    larger, by 48 bytes or less, 33,992 bytes less in total.
+    that the program constructs its variant: the function of a constructor and a
+    constant of a record. A pattern, the access to a field, the type of a value
+    with an inferred variant and the literal `[]` do not. **bytes**: a program
+    loses the functions of the variants and lists that it only reads. It needs a
+    test with a list that is never constructed, read by a pattern, compared and
+    shown. In a prototype, 63 of the 2797 programs of the tests are smaller and
+    three are larger, by 48 bytes or less, 33,992 bytes less in total.
 15. The strings: the comparison of the units (F096), with the loop for the
     equality, `starts_with` and `ends_with`, and only its test for
     `string_find`, which goes on with the next candidate; the units of UTF-16
