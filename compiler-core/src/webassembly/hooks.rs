@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
+//! The functions of the program that `[webassembly]` gives to the compiler,
+//! such as `echo = { module, function }`, and the check of their types. The
+//! `Hooks` of `runtime` are another thing: the functions of a type of the
+//! runtime.
+
+use super::*;
+
+/// The module of `Option`, in the type of the `echo` function.
+pub(super) const OPTION_MODULE: &str = "gleam/option";
+
+/// The module of `Dynamic` in the standard library, in the types of the
+/// `echo` and `inspect` functions.
+const DYNAMIC_STDLIB_MODULE: &str = "gleam/dynamic";
+
+/// The function of `echo`, `inspect` or `start = { module, function }`.
+#[derive(Debug, Clone)]
+pub(super) struct HookFunction {
+    pub(super) module: EcoString,
+    pub(super) name: EcoString,
+    pub(super) type_: Arc<Type>,
+}
+
+/// The type `name` of the module `module` of the standard library.
+fn stdlib_type(module: &str, name: &str, arguments: Vec<Arc<Type>>) -> Arc<Type> {
+    Arc::new(Type::Named {
+        publicity: Publicity::Public,
+        package: STDLIB_PACKAGE_NAME.into(),
+        module: module.into(),
+        name: name.into(),
+        arguments,
+        inferred_variant: None,
+    })
+}
+
+/// `fn(String, Int, Option(String), Dynamic) -> Nil`, the type of the
+/// function of `echo = { module, function }`. It takes the file and the line
+/// of the `echo`, its message and its value.
+pub(super) fn echo_function_type() -> Arc<Type> {
+    type_::fn_(
+        vec![
+            type_::string(),
+            type_::int(),
+            stdlib_type(OPTION_MODULE, "Option", vec![type_::string()]),
+            stdlib_type(DYNAMIC_STDLIB_MODULE, "Dynamic", vec![]),
+        ],
+        type_::nil(),
+    )
+}
+
+/// `fn(Dynamic) -> String`, the type of the function of
+/// `inspect = { module, function }`.
+pub(super) fn inspect_function_type() -> Arc<Type> {
+    type_::fn_(
+        vec![stdlib_type(DYNAMIC_STDLIB_MODULE, "Dynamic", vec![])],
+        type_::string(),
+    )
+}
+
+/// `fn(fn() -> a) -> Nil`, the type of the function of
+/// `start = { module, function }`, where `a` is the type of the result of
+/// `main`.
+pub(super) fn start_function_type() -> Arc<Type> {
+    type_::fn_(
+        vec![type_::fn_(vec![], type_::generic_var(0))],
+        type_::nil(),
+    )
+}
+
+/// The function of `option` of `[webassembly]`, when it has one, with its
+/// type checked against `expected`.
+pub(super) fn hook(
+    option: &str,
+    hook: &Option<WasmFunction>,
+    all_modules: &HashMap<EcoString, &TypedModule>,
+    expected: &Arc<Type>,
+) -> Result<Option<HookFunction>, Error> {
+    let Some(hook) = hook else {
+        return Ok(None);
+    };
+    let function = hook_function(option, hook, all_modules, expected)?;
+    Ok(Some(HookFunction {
+        module: hook.module.clone(),
+        name: hook.function.clone(),
+        type_: function_type(function),
+    }))
+}
+
+/// The function of `option = { module, function }` of `[webassembly]`,
+/// which must be public and have the type `expected`.
+pub(super) fn hook_function<'a>(
+    option: &str,
+    hook: &WasmFunction,
+    all_modules: &HashMap<EcoString, &'a TypedModule>,
+    expected: &Arc<Type>,
+) -> Result<&'a TypedFunction, Error> {
+    let function = all_modules.get(&hook.module).and_then(|module| {
+        module
+            .definitions
+            .functions
+            .iter()
+            .find(|f| function_name(f) == &hook.function && f.publicity.is_importable())
+            .map(|f| (module, f))
+    });
+    let Some((module, function)) = function else {
+        return Err(Error::UnknownHookFunction {
+            option: option.into(),
+            module: hook.module.clone(),
+            function: hook.function.clone(),
+        });
+    };
+    let type_ = function_type(function);
+    if !same_hook_type(&type_, expected) {
+        return Err(Error::WrongHookFunctionSignature {
+            option: option.into(),
+            module: hook.module.clone(),
+            function: hook.function.clone(),
+            location: function.location,
+            expected: type_pretty_name(&module.names, expected),
+            got: type_pretty_name(&module.names, &type_),
+        });
+    }
+    Ok(function)
+}
+
+/// Returns `true` if `got` is `expected`, where a type variable of
+/// `expected` in a function type matches only a type variable, `false`
+/// otherwise. `same_as` would take any type for a type variable.
+fn same_hook_type(got: &Arc<Type>, expected: &Arc<Type>) -> bool {
+    let got = type_::collapse_links(got.clone());
+    let expected = type_::collapse_links(expected.clone());
+    match (&*got, &*expected) {
+        (Type::Var { .. }, Type::Var { .. }) => true,
+        (
+            Type::Fn { arguments, return_ },
+            Type::Fn {
+                arguments: expected_arguments,
+                return_: expected_return,
+            },
+        ) => {
+            arguments.len() == expected_arguments.len()
+                && arguments
+                    .iter()
+                    .zip(expected_arguments)
+                    .all(|(one, other)| same_hook_type(one, other))
+                && same_hook_type(return_, expected_return)
+        }
+        _ => got.same_as(&expected),
+    }
+}
