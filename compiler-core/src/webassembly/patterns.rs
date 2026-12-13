@@ -184,14 +184,9 @@ impl<'a> Generator<'a> {
                     .bool_not()
                     .br_if(match_.fail_target);
             }
-            Pattern::List {
-                elements,
-                tail,
-                type_,
-                ..
-            } => {
+            Pattern::List { elements, tail, .. } => {
                 let tail = tail.as_ref().map(|tail| &tail.pattern);
-                self.list_pattern(match_, instructions, pattern, type_, elements, tail);
+                self.list_pattern(match_, instructions, pattern, elements, tail);
             }
             Pattern::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
@@ -210,13 +205,12 @@ impl<'a> Generator<'a> {
             }
             Pattern::Constructor {
                 constructor,
-                type_,
                 arguments,
                 ..
             } => {
                 // The name as written can be an alias of an imported constructor.
                 let name = &constructor.expect_ref("inferred pattern constructor").name;
-                self.constructor_pattern(match_, instructions, pattern, name, type_, arguments);
+                self.constructor_pattern(match_, instructions, pattern, name, arguments);
             }
             Pattern::Variable { name, .. } => {
                 let right = self.named_local(&pattern.type_(), name, pattern.location());
@@ -271,11 +265,10 @@ impl<'a> Generator<'a> {
         match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
-        type_: &Arc<Type>,
         elements: &[TypedPattern],
         tail: Option<&TypedPattern>,
     ) {
-        let cons = self.list_cons(type_);
+        let cons = self.list_cons(&pattern.type_());
         let right = self.pattern_local(pattern);
         let _ = instructions.local_set(right);
         // The rest after the last element is needed only to check or bind it.
@@ -307,17 +300,16 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Matches the value on the stack with `pattern`, of the constructor `name`
-    /// of `type_`.
+    /// Matches the value on the stack with `pattern`, of the constructor `name`.
     fn constructor_pattern(
         &mut self,
         match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
         pattern: &TypedPattern,
         name: &EcoString,
-        type_: &Arc<Type>,
         arguments: &[CallArg<TypedPattern>],
     ) {
+        let type_ = &pattern.type_();
         let (custom_type, args) = self.custom_type_expect(type_);
         match custom_type {
             // The value of an enum with one value is that value, so it matches
@@ -458,11 +450,11 @@ impl<'a> Generator<'a> {
                 }
                 Some(field) => {
                     let _ = instructions.local_get(value);
-                    if is_variant {
-                        let _ =
-                            instructions.ref_cast_non_null(HeapType::Concrete(record.type_index));
-                    }
-                    let _ = instructions.struct_get(record.type_index, field);
+                    let _ = if is_variant {
+                        instructions.variant_field_get(record.type_index, Some(field))
+                    } else {
+                        instructions.struct_get(record.type_index, field)
+                    };
                 }
             }
             self._pattern(match_, instructions, element);
