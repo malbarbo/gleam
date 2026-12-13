@@ -253,3 +253,68 @@ pub fn main() {
 "#,
     );
 }
+
+/// The arguments of a function call in an `assert` are an `Array` of the
+/// runtime, which a program sees when it casts the failure itself.
+#[test]
+fn arguments_of_a_failure_cast_to_dynamic() {
+    run_exception_ok(
+        r#"
+@external(webassembly, "builtins", "Failure")
+type Raised
+
+@external(webassembly, "builtins", "failure_catch")
+fn catch_raised(run: fn() -> a) -> Result(a, Raised)
+
+fn fields(data: dynamic.Dynamic, constructor: String) -> List(dynamic.Dynamic) {
+  dynamic.view(
+    data,
+    fn(_) { [] },
+    fn(_) { [] },
+    fn(_) { [] },
+    fn(_) { [] },
+    [],
+    fn(_) { [] },
+    fn(_) { [] },
+    fn(items) { items() },
+    fn(_) { [] },
+    fn(_) { [] },
+    fn(_, _, name, _, fields, _) {
+      assert name == constructor
+      fields
+    },
+    fn(_) { [] },
+    fn(_, _) { [] },
+  )
+}
+
+fn arguments(run: fn() -> a) -> List(dynamic.Dynamic) {
+  let assert Error(raised) = catch_raised(run)
+  let assert [cause, ..] = fields(dynamic.cast(raised), "Failure")
+  let assert [assertion, ..] = fields(cause, "Assert")
+  let assert [arguments] = fields(assertion, "FunctionCall")
+  fields(arguments, "")
+}
+
+fn value(argument: dynamic.Dynamic) -> dynamic.Dynamic {
+  let assert [_, _, value, _] = fields(argument, "Evaluated")
+  value
+}
+
+fn is_equal(a: Int, b: Int) -> Bool {
+  a == b
+}
+
+fn no() -> Bool {
+  False
+}
+
+pub fn main() {
+  let assert [a, b] = arguments(fn() { assert is_equal(1 + 2, 4) })
+  assert value(a) == dynamic.cast(3)
+  assert value(b) == dynamic.cast(4)
+  assert arguments(fn() { assert no() }) == []
+}
+"#,
+    );
+}
