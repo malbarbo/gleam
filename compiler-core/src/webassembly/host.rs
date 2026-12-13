@@ -113,7 +113,11 @@ impl Instructions<'_, '_> {
     }
 
     /// Calls `function`, whose last arguments are the globals `closures`.
-    fn call_with_closures(&mut self, function: FunctionId, closures: Vec<GlobalId>) -> &mut Self {
+    pub(super) fn call_with_closures(
+        &mut self,
+        function: FunctionId,
+        closures: Vec<GlobalId>,
+    ) -> &mut Self {
         for closure in closures {
             let _ = self.global_get(closure);
         }

@@ -44,16 +44,13 @@ enum Cast {
         type_index: TypeId,
         cast: FunctionId,
     },
-    /// Boxes the value with a table of functions for its type.
+    /// Boxes the value with `function`, which takes the name of its type and the
+    /// table of functions for it, `closures`.
     Other {
         boxed: AnyRefBox,
         name: GlobalId,
-        equal: GlobalId,
-        hash: GlobalId,
-        inspect: GlobalId,
-        fields: GlobalId,
-        view: GlobalId,
-        other: FunctionId,
+        function: FunctionId,
+        closures: Vec<GlobalId>,
     },
 }
 
@@ -149,13 +146,9 @@ impl<'a> Generator<'a> {
                 instructions.local_get(value).call(to_string).call(cast)
             }
             Cast::Constant(function) => instructions.call(function),
-            Cast::With { function, closures } => {
-                let _ = instructions.local_get(value);
-                for closure in closures {
-                    let _ = instructions.global_get(closure);
-                }
-                instructions.call(function)
-            }
+            Cast::With { function, closures } => instructions
+                .local_get(value)
+                .call_with_closures(function, closures),
             Cast::Tuple { type_index, casts } => {
                 let dynamics_index = self.array_type_index(&dynamic_type());
                 let from_array = self.function_dynamic_from_array();
@@ -216,30 +209,21 @@ impl<'a> Generator<'a> {
             Cast::Other {
                 boxed,
                 name,
-                equal,
-                hash,
-                inspect,
-                fields,
-                view,
-                other,
+                function,
+                closures,
             } => {
                 let _ = instructions.local_get(value);
                 boxed.box_value(&mut instructions);
                 instructions
                     .global_as_non_null(name)
-                    .global_get(equal)
-                    .global_get(hash)
-                    .global_get(inspect)
-                    .global_get(fields)
-                    .global_get(view)
-                    .call(other)
+                    .call_with_closures(function, closures)
             }
         };
         function.finish(self)
     }
 
     fn dynamic_cast_plan(&mut self, type_: &Arc<Type>) -> Cast {
-        match RuntimeType::of(type_) {
+        match self.hooked_type(type_) {
             Some(RuntimeType::Dynamic) => Cast::Same,
             Some(RuntimeType::Bits) => {
                 Cast::Call(self.dynamic_constructor("dynamic_bit_array", type_))
@@ -324,74 +308,73 @@ impl<'a> Generator<'a> {
     /// Boxes a value of another type, with its table of functions.
     fn dynamic_cast_other(&mut self, type_: &Arc<Type>) -> Cast {
         let boxed = self.any_ref_box(type_);
-        let any_ref = any_ref_type();
         let name = self.string_index(&qualified_type_name(type_));
-        let builtin = BuiltinFunction::DynamicEqual(TypeKey::new(type_));
-        let equal = {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_dynamic_equal(&type_))
-        };
-        let builtin = BuiltinFunction::DynamicHash(self.repr.int.val_type(), TypeKey::new(type_));
-        let hash = {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_dynamic_hash(&type_))
-        };
-        let builtin =
-            BuiltinFunction::DynamicInspect(self.repr.string.val_type(), TypeKey::new(type_));
-        let inspect = {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_dynamic_inspect(&type_))
-        };
-        let equal = self.closure_of(
-            equal,
-            &type_::fn_(vec![any_ref.clone(), any_ref.clone()], type_::bool()),
-        );
-        let hash = self.closure_of(hash, &type_::fn_(vec![any_ref.clone()], type_::int()));
-        let inspect = self.closure_of(inspect, &type_::fn_(vec![any_ref.clone()], type_::string()));
-        // Only a value of the host has fields, see `function_js_fields`.
-        let fields_type = type_::fn_(vec![any_ref.clone()], dynamic_fields_type());
-        let fields = if self.external_val_type(type_) == Some(EXTERNREF) {
+        let any_ref = any_ref_type();
+        let reflection = reflection_type();
+        let key = TypeKey::new(type_);
+        let table = [
+            (
+                self.get_function_builtin(BuiltinFunction::DynamicEqual(key.clone()), |s| {
+                    s.code_dynamic_equal(type_)
+                }),
+                type_::fn_(vec![any_ref.clone(); 2], type_::bool()),
+            ),
+            (
+                self.get_function_builtin(
+                    BuiltinFunction::DynamicHash(self.repr.int.val_type(), key.clone()),
+                    |s| s.code_dynamic_hash(type_),
+                ),
+                type_::fn_(vec![any_ref.clone()], type_::int()),
+            ),
+            (
+                self.get_function_builtin(
+                    BuiltinFunction::DynamicInspect(self.repr.string.val_type(), key.clone()),
+                    |s| s.code_dynamic_inspect(type_),
+                ),
+                type_::fn_(vec![any_ref.clone()], type_::string()),
+            ),
+            (
+                self.function_dynamic_fields(type_),
+                type_::fn_(vec![any_ref.clone()], dynamic_fields_type()),
+            ),
+            {
+                let builtin = BuiltinFunction::DynamicView(self.val_type(&reflection), key);
+                (
+                    self.get_function_builtin(builtin, |s| s.code_dynamic_view(type_)),
+                    type_::fn_(vec![any_ref.clone()], reflection),
+                )
+            },
+        ];
+        let closures = table
+            .iter()
+            .map(|(function, type_)| self.closure_of(*function, type_))
+            .collect();
+        let params = [any_ref, type_::string()]
+            .into_iter()
+            .chain(table.into_iter().map(|(_, type_)| type_))
+            .collect();
+        let function =
+            self.runtime_function_id(DYNAMIC_MODULE, "dynamic_other", params, dynamic_type());
+        Cast::Other {
+            boxed,
+            name,
+            function,
+            closures,
+        }
+    }
+
+    /// The function of the fields of a boxed value of type `type_`. Only a value
+    /// of the host has them, see `function_js_fields`.
+    fn function_dynamic_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
+        if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
             self.function_js_fields(type_)
         } else {
             self.runtime_function_id(
                 DYNAMIC_MODULE,
                 "dynamic_no_fields",
-                vec![any_ref.clone()],
+                vec![any_ref_type()],
                 dynamic_fields_type(),
             )
-        };
-        let fields = self.closure_of(fields, &fields_type);
-        let reflection = reflection_type();
-        let builtin = BuiltinFunction::DynamicView(self.val_type(&reflection), TypeKey::new(type_));
-        let view = {
-            let type_ = type_.clone();
-            self.get_function_builtin(builtin, |s| s.code_dynamic_view(&type_))
-        };
-        let view_type = type_::fn_(vec![any_ref.clone()], reflection);
-        let view = self.closure_of(view, &view_type);
-        let other = self.runtime_function_id(
-            DYNAMIC_MODULE,
-            "dynamic_other",
-            vec![
-                any_ref.clone(),
-                type_::string(),
-                type_::fn_(vec![any_ref.clone(), any_ref.clone()], type_::bool()),
-                type_::fn_(vec![any_ref.clone()], type_::int()),
-                type_::fn_(vec![any_ref], type_::string()),
-                fields_type,
-                view_type,
-            ],
-            dynamic_type(),
-        );
-        Cast::Other {
-            boxed,
-            name,
-            equal,
-            hash,
-            inspect,
-            fields,
-            view,
-            other,
         }
     }
 
