@@ -68,7 +68,14 @@ pub(super) struct Reference {
 
 /// A function bound to a variable by `let`.
 pub(super) struct LetFunction<'a> {
-    pub assignment: &'a TypedAssignment,
+    pub name: &'a EcoString,
+    /// Where the variable is bound.
+    pub definition: SrcSpan,
+    /// Where the function literal is.
+    pub location: SrcSpan,
+    pub type_: &'a Arc<Type>,
+    pub arguments: &'a [TypedArg],
+    pub body: &'a [TypedStatement],
     /// Whether it is in the body of another function bound by `let`.
     pub nested: bool,
 }
@@ -222,15 +229,33 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
     fn visit_typed_assignment(&mut self, assignment: &'ast TypedAssignment) {
         self.pattern_variables
             .extend(assignment.pattern.bound_variables());
-        let is_function = matches!(assignment.value, TypedExpr::Fn { .. })
-            && matches!(assignment.pattern, Pattern::Variable { .. });
-        if is_function {
+        let is_function = if let Pattern::Variable {
+            location: definition,
+            name,
+            ..
+        } = &assignment.pattern
+            && let TypedExpr::Fn {
+                location,
+                type_,
+                arguments,
+                body,
+                ..
+            } = &assignment.value
+        {
             self.let_functions.push(LetFunction {
-                assignment,
+                name,
+                definition: *definition,
+                location: *location,
+                type_,
+                arguments,
+                body,
                 nested: self.depth > 0,
             });
             self.depth += 1;
-        }
+            true
+        } else {
+            false
+        };
         visit_typed_assignment(self, assignment);
         if is_function {
             self.depth -= 1;

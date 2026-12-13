@@ -296,37 +296,19 @@ pub(super) fn collect_local_functions(
         .let_functions
         .iter()
         .filter(|function| !function.nested)
-        .filter_map(|function| {
-            let TypedExpr::Fn {
-                location,
-                type_,
-                arguments,
-                body,
-                ..
-            } = &function.assignment.value
-            else {
-                return None;
-            };
-            let Pattern::Variable {
-                location: definition,
-                name,
-                ..
-            } = &function.assignment.pattern
-            else {
-                return None;
-            };
+        .map(|function| {
             let info = LocalFunction {
-                name: name.clone(),
-                definition: *definition,
-                location: *location,
+                name: function.name.clone(),
+                definition: function.definition,
+                location: function.location,
                 enclosing: enclosing.clone(),
-                type_: type_.clone(),
-                arguments: arguments.clone(),
-                body: body.to_vec(),
+                type_: function.type_.clone(),
+                arguments: function.arguments.to_vec(),
+                body: function.body.to_vec(),
                 captures: OnceCell::new(),
-                is_value: values.contains(definition),
+                is_value: values.contains(&function.definition),
             };
-            Some((*definition, Rc::new(info)))
+            (function.definition, Rc::new(info))
         })
         .collect()
 }
