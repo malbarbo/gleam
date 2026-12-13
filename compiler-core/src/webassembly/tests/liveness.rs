@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{compile_wasm, for_each_operator, run_ok};
 
@@ -430,4 +430,50 @@ pub fn main() {
 "#,
     );
     assert_eq!(cleared_in(&cleared, "or_panic"), ["big", "big"]);
+}
+
+/// A local that nothing reads does not keep its value, such as the one of a
+/// variable that only the guard of a clause with alternatives reads: there is
+/// no use after which it is cleared.
+#[test]
+fn does_not_set_a_local_that_is_never_read() {
+    let src = format!(
+        r#"{LISTS}
+fn guarded(a: List(Int), b: List(Int)) -> Int {{
+  case a, b {{
+    [x, ..rest], [] | [], [x, ..rest] if rest != [1] -> {{
+      let unused = build(x, [])
+      length(build(x, []), 0)
+    }}
+    _, _ -> 0
+  }}
+}}
+
+pub fn main() {{
+  assert guarded([3, 1, 1], []) == 3
+  assert guarded([], [2, 1, 1]) == 2
+  assert guarded([], [2, 1]) == 0
+}}
+"#
+    );
+    run_ok(&src);
+    let mut set = HashSet::new();
+    let mut read = HashSet::new();
+    for_each_operator(&compile_wasm(&src, vec![]), |name, operator| {
+        if name != "guarded" {
+            return;
+        }
+        if let wasmparser::Operator::LocalSet { local_index }
+        | wasmparser::Operator::LocalTee { local_index } = operator
+        {
+            let _ = set.insert(local_index);
+        } else if let wasmparser::Operator::LocalGet { local_index } = operator {
+            let _ = read.insert(local_index);
+        }
+    });
+    assert!(!set.is_empty());
+    assert_eq!(
+        set.difference(&read).collect::<Vec<_>>(),
+        Vec::<&u32>::new()
+    );
 }

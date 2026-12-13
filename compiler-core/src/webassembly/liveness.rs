@@ -17,7 +17,8 @@
 //! otherwise, and a collection starts only on an allocation. A local whose
 //! value is referenced by a param (like the captures of a closure), moved to
 //! another local, or replaced before such a call is not cleared, as that frees
-//! nothing.
+//! nothing. A local that is set and not read later has no last use, so its value
+//! is dropped and not stored.
 
 // The matches on instructions only care about a few of them.
 #![allow(clippy::wildcard_enum_match_arm)]
@@ -27,8 +28,8 @@ use std::collections::{HashMap, HashSet};
 use itertools::Itertools;
 
 use walrus::ir::{
-    BrIf, BrOnCast, BrOnCastFail, BrOnNonNull, BrOnNull, Instr, InstrLocId, InstrSeqId, Local,
-    LocalSet, LocalTee, RefAsNonNull, RefNull,
+    BrIf, BrOnCast, BrOnCastFail, BrOnNonNull, BrOnNull, Drop, Instr, InstrLocId, InstrSeqId,
+    Local, LocalSet, LocalTee, RefAsNonNull, RefNull,
 };
 use walrus::{
     AbstractHeapType, CompositeType, FunctionId, HeapType, LocalFunction, LocalId, ModuleLocals,
@@ -443,6 +444,12 @@ impl Analysis<'_> {
                     }
                     let _ = state.live.insert(get.local);
                 }
+                // A value that nothing reads is not stored.
+                Instr::LocalSet(LocalSet { local }) if !state.live.contains(local) => {
+                    result.push((Instr::Drop(Drop {}), loc));
+                    continue;
+                }
+                Instr::LocalTee(LocalTee { local }) if !state.live.contains(local) => continue,
                 Instr::LocalSet(LocalSet { local }) | Instr::LocalTee(LocalTee { local }) => {
                     let _ = state.live.remove(local);
                     let _ = state.set.insert(*local);
