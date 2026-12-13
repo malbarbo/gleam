@@ -18,6 +18,42 @@ pub(super) enum StaticTarget<'a> {
     Constructor(&'a EcoString),
 }
 
+/// What the code of a module function depends on while it is generated. The
+/// functions in its body, which are generated apart, share it.
+pub(super) struct FunctionContext {
+    pub(super) module: EcoString,
+    /// The name of the function, for the errors, see `panic`.
+    pub(super) name: EcoString,
+    pub(super) specialization: SpecializationId,
+    /// The functions bound by `let`, by the location of the variable.
+    pub(super) local_functions: HashMap<SrcSpan, Rc<LocalFunction>>,
+    /// The known function arguments, by the location where the parameter, or
+    /// a variable bound to it, is defined.
+    pub(super) known_arguments: HashMap<SrcSpan, Known>,
+}
+
+impl FunctionContext {
+    /// The context of the code of `module` that is not in a function.
+    pub(super) fn outside(module: &EcoString) -> Self {
+        FunctionContext {
+            module: module.clone(),
+            name: EcoString::new(),
+            specialization: SpecializationId::OUTSIDE,
+            local_functions: HashMap::new(),
+            known_arguments: HashMap::new(),
+        }
+    }
+}
+
+/// The code of a function of the program, with its types already bound: a
+/// module function, a function bound by `let` or a function literal.
+pub(super) struct FunctionCode<'a> {
+    pub(super) location: SrcSpan,
+    pub(super) type_: &'a Arc<Type>,
+    pub(super) arguments: &'a [TypedArg],
+    pub(super) body: &'a [TypedStatement],
+}
+
 impl<'a> Generator<'a> {
     /// Names the function `id` in `functions`. Two functions with the same
     /// name would be two functions where the program has one.
@@ -58,10 +94,8 @@ impl<'a> Generator<'a> {
             let module = &self.program.module.name;
             let id = if function.external_webassembly.is_some() {
                 self.function_external(function, module, &type_)
-            } else if generic {
-                self.function_generic(function, module, &type_, false, base_name.clone())
             } else {
-                self.function(function, module, true, base_name.clone())
+                self.function(function, module, &type_, !generic)
             };
             if generic || function.external_webassembly.is_some() {
                 let _ = self.wasm_module.exports.add(&base_name, id);
@@ -100,11 +134,6 @@ impl<'a> Generator<'a> {
         self.variant_constructor(params, return_, variant)
     }
 
-    pub(super) fn allocate_specialization(&mut self) -> u32 {
-        self.next_specialization += 1;
-        self.next_specialization
-    }
-
     pub(super) fn allocate_placeholder_function(
         &mut self,
         name: &str,
@@ -118,59 +147,105 @@ impl<'a> Generator<'a> {
         id
     }
 
-    /// Generates `function`, of the module `module`.
-    pub(super) fn _function(
+    /// Runs `generate` with `context` in place of the current one.
+    fn in_function<T>(
         &mut self,
-        function: TypedFunction,
-        module: &EcoString,
+        context: FunctionContext,
+        generate: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = std::mem::replace(&mut self.context, context);
+        let result = generate(self);
+        self.context = previous;
+        result
+    }
+
+    /// Generates the function `name` with the code `function`, which uses
+    /// `captures`. With `closure`, it is the code of a closure: its first param
+    /// is the closure, and the captures are read from its environment. Without
+    /// it, the captures are the first params. `shown_name` is the name in the
+    /// lines of the calls, see `lines`.
+    pub(super) fn code_function(
+        &mut self,
         name: EcoString,
-        specialization: u32,
-        local_functions: HashMap<SrcSpan, Rc<LocalFunction>>,
-        known_arguments: HashMap<SrcSpan, Known>,
+        shown_name: EcoString,
+        function: FunctionCode<'_>,
+        closure: Option<ClosureType>,
+        captures: &[Capture],
     ) -> FunctionId {
-        let params = self.val_types(function_params_types(&function));
-        let results = self.val_types(iter::once(function.return_type.clone()));
+        let FunctionCode {
+            location,
+            type_,
+            arguments,
+            body,
+        } = function;
+        let (gleam_params, return_) = type_.fn_types().expect("function type");
+        let captures_val_types =
+            self.val_types(captures.iter().map(|capture| capture.type_.clone()));
+        let first_params = match &closure {
+            Some(closure) => vec![self.val_type_ref(closure.type_index)],
+            None => captures_val_types.clone(),
+        };
+        let params = first_params
+            .iter()
+            .copied()
+            .chain(self.val_types(gleam_params))
+            .collect_vec();
+        let results = self.val_types(iter::once(return_.clone()));
         let index = self.allocate_placeholder_function(&name, &params, &results);
         self.register_function(name.clone(), index);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
             return index;
         }
-        let saved_module_name = std::mem::replace(&mut self.current_module_name, module.clone());
-        let saved_local_functions = std::mem::replace(&mut self.local_functions, local_functions);
-        let saved_specialization = std::mem::replace(&mut self.specialization, specialization);
-        let saved_known_arguments =
-            std::mem::replace(&mut self.specializations.known_arguments, known_arguments);
-        let saved_function_name = std::mem::replace(
-            &mut self.current_function_name,
-            function_name(&function).clone(),
-        );
-        let locals = Locals::new(self, &function.arguments, &function.body);
+        let locals = Locals::new(self, arguments, body);
         let param_ids = locals.param_ids();
-        let mut code = Function::new(self, &name, &param_ids, &results);
+        let first_locals = first_params
+            .into_iter()
+            .map(|val_type| self.wasm_local(val_type))
+            .collect_vec();
+        let all_param_ids = first_locals.iter().chain(&param_ids).copied().collect_vec();
+        let mut code = Function::new(self, &name, &all_param_ids, &results);
         let counts_stack_depth = self.counts_stack_depth();
         if counts_stack_depth {
             code.count_stack_depth(self.stack_depth().0);
         }
         let mut instructions = code.extend_instructions(self);
-        let scope = Scope::default().with_params(&function.arguments, &param_ids);
+        let captures_locals = match (closure, first_locals.as_slice()) {
+            (None, captures_locals) => captures_locals.to_vec(),
+            (Some(closure), [closure_local]) => {
+                // Copy the captures from the environment to their locals
+                let captures_locals = captures_val_types
+                    .into_iter()
+                    .map(|val_type| self.wasm_local(val_type))
+                    .collect_vec();
+                self.closure_environment_values(
+                    &mut instructions,
+                    &closure,
+                    *closure_local,
+                    captures,
+                );
+                for local in captures_locals.iter().rev() {
+                    let _ = instructions.local_set(*local);
+                }
+                captures_locals
+            }
+            (Some(_), _) => panic!("the code of a closure has one param before its own"),
+        };
+        // The variables bound in the body shadow the captures
+        let mut scope = Scope::default();
+        for (capture, local) in captures.iter().zip(captures_locals) {
+            scope = scope.insert_local(capture.name.clone(), local);
+            self.wasm_module.locals.get_mut(local).name = Some(capture.name.to_string());
+        }
+        let scope = scope.with_params(arguments, &param_ids);
         let line = self.set_call_line(None);
         if counts_stack_depth {
-            self.enter_stack_depth(
-                &mut instructions,
-                &locals,
-                scope.clone(),
-                function.location.start,
-            );
+            self.enter_stack_depth(&mut instructions, &locals, scope.clone(), location.start);
         }
-        self.statements(&mut instructions, scope, &locals, &function.body, true);
+        self.statements(&mut instructions, scope, &locals, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
-        self.record_return(index, &function.return_type, &function.body);
-        self.local_functions = saved_local_functions;
-        self.specialization = saved_specialization;
-        self.specializations.known_arguments = saved_known_arguments;
-        self.current_function_name = saved_function_name;
+        self.record_return(index, &return_, body);
         let _ = instructions.end();
 
         for (local_id, lname) in locals.names() {
@@ -178,72 +253,74 @@ impl<'a> Generator<'a> {
         }
         let real_id = code.finish(self);
         replace_function_body(&mut self.wasm_module, index, real_id);
-        self.record_call_lines_function(index, function_name(&function).clone());
-        self.current_module_name = saved_module_name;
+        self.record_call_lines_function(index, shown_name);
         index
     }
 
+    /// The function `function` of the module `module` used with type `type_`.
     fn function(
         &mut self,
         function: &TypedFunction,
         module: &EcoString,
+        type_: &Arc<Type>,
         export: bool,
-        base_name: EcoString,
     ) -> FunctionId {
-        if let Some(id) = self.find_function(&base_name) {
-            return id;
-        }
-        let specialization = self.allocate_specialization();
-        let mut mono = Monomorphizer::new();
-        let variables = Variables::of(&function.arguments, &function.body);
-        self.bind_pattern_variables(&mut mono, &variables, module);
-        let local_functions = collect_local_functions(&variables, specialization, &mono);
-        // Resolve Generic type vars (from inner lambdas) to Nil for valid WASM types.
-        let function = mono.function(function);
-        let id = self._function(
-            function,
-            module,
-            base_name.clone(),
-            specialization,
-            local_functions,
-            HashMap::new(),
-        );
-        if export {
-            let _ = self.wasm_module.exports.add(&base_name, id);
-        }
-        id
-    }
-
-    fn function_generic(
-        &mut self,
-        function: &TypedFunction,
-        module: &EcoString,
-        required_type: &Arc<Type>,
-        export: bool,
-        base_name: EcoString,
-    ) -> FunctionId {
-        let name = mangle(&base_name, required_type);
+        let base_name = self.base_name(module, function_name(function));
+        let name = instance_name(&base_name, function, type_);
         if let Some(id) = self.find_function(&name) {
             return id;
         }
-        let specialization = self.allocate_specialization();
-        let mut mono = Monomorphizer::with_bound(&function_type(function), required_type);
-        let variables = Variables::of(&function.arguments, &function.body);
-        self.bind_pattern_variables(&mut mono, &variables, module);
-        let local_functions = collect_local_functions(&variables, specialization, &mono);
-        let function = mono.function(function);
-        let id = self._function(
+        let specialization = self.specializations.allocate();
+        let id = self.function_instance(
             function,
             module,
+            type_,
             name.clone(),
             specialization,
-            local_functions,
             HashMap::new(),
         );
         if export {
             let _ = self.wasm_module.exports.add(&name, id);
         }
         id
+    }
+
+    /// Generates the function `name`, which is `function` of the module
+    /// `module` used with type `type_`, for the arguments `known_arguments`.
+    pub(super) fn function_instance(
+        &mut self,
+        function: &TypedFunction,
+        module: &EcoString,
+        type_: &Arc<Type>,
+        name: EcoString,
+        specialization: SpecializationId,
+        known_arguments: HashMap<SrcSpan, Known>,
+    ) -> FunctionId {
+        let generic_type = function_type(function);
+        let mut mono = if is_generic_type(&generic_type) {
+            Monomorphizer::with_bound(&generic_type, type_)
+        } else {
+            Monomorphizer::new()
+        };
+        let variables = Variables::of(&function.arguments, &function.body);
+        self.bind_pattern_variables(&mut mono, &variables, module);
+        let context = FunctionContext {
+            module: module.clone(),
+            name: function_name(function).clone(),
+            specialization,
+            local_functions: collect_local_functions(&variables, specialization, &mono),
+            known_arguments,
+        };
+        let function = mono.function(function);
+        self.in_function(context, |s| {
+            let code = FunctionCode {
+                location: function.location,
+                type_: &function_type(&function),
+                arguments: &function.arguments,
+                body: &function.body,
+            };
+            s.code_function(name, function_name(&function).clone(), code, None, &[])
+        })
     }
 
     /// Binds the type variables of the variables of a function used with a
@@ -281,12 +358,7 @@ impl<'a> Generator<'a> {
         }
         let is_main = *module == self.program.module.name;
         let export = is_main && function.publicity.is_public();
-        let base_name = self.base_name(module, name);
-        if is_generic_type(&function_type(function)) {
-            self.function_generic(function, module, type_, export, base_name)
-        } else {
-            self.function(function, module, export, base_name)
-        }
+        self.function(function, module, type_, export)
     }
 
     /// The name in the WebAssembly module of the function `name` of the module
@@ -335,6 +407,20 @@ fn is_main_funtion(function: &TypedFunction) -> bool {
         .map(|name| name.1 == MAIN)
         .unwrap_or(false)
         && function.arguments.is_empty()
+}
+
+/// The name in the WebAssembly module of `function`, whose `Generator::base_name`
+/// is `base_name`, used with type `type_`.
+pub(super) fn instance_name(
+    base_name: &EcoString,
+    function: &TypedFunction,
+    type_: &Arc<Type>,
+) -> EcoString {
+    if is_generic_type(&function_type(function)) {
+        mangle(base_name, type_)
+    } else {
+        base_name.clone()
+    }
 }
 
 pub(super) fn mangle(name: &EcoString, type_: &Arc<Type>) -> EcoString {

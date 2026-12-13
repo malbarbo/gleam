@@ -26,7 +26,7 @@ impl Generator<'_> {
     /// count in the depth of the calls, `false` otherwise.
     pub(super) fn counts_stack_depth(&self) -> bool {
         self.config.stack_overflow == WasmStackOverflow::Fail
-            && !self.program.is_runtime(&self.current_module_name)
+            && !self.program.is_runtime(&self.context.module)
     }
 
     /// The global of the depth of the calls, and the exported global of its

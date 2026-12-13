@@ -355,7 +355,7 @@ impl<'a> Generator<'a> {
                 let captures = self.function_literal_captures(*location, arguments, body);
                 let (params, return_) = type_.fn_types().expect("function type");
                 let closure = self.closure_type(params, return_);
-                let function = AnonymousFunction {
+                let function = FunctionCode {
                     location: *location,
                     type_,
                     arguments,
@@ -707,7 +707,7 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         definition: SrcSpan,
     ) {
-        if let Some(info) = self.local_functions.get(&definition).cloned() {
+        if let Some(info) = self.context.local_functions.get(&definition).cloned() {
             assert!(
                 info.is_value,
                 "local function {name} used as a value is not marked as one"

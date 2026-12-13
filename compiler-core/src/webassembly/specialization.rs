@@ -79,6 +79,22 @@ pub(super) enum CallTarget {
     Dynamic,
 }
 
+/// The number of a generated function. The functions in its code are named
+/// after it, as their code depends on the types it is generated for.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SpecializationId(u32);
+
+impl SpecializationId {
+    /// The one of the code outside a module function.
+    pub(super) const OUTSIDE: Self = SpecializationId(0);
+}
+
+impl std::fmt::Display for SpecializationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 #[derive(PartialEq, Eq, Hash)]
 struct SpecializationKey {
     base_name: EcoString,
@@ -88,9 +104,8 @@ struct SpecializationKey {
 
 #[derive(Default)]
 pub(super) struct Specializations {
-    /// The known function arguments of the function being generated, by the
-    /// location where the parameter, or a variable bound to it, is defined.
-    pub(super) known_arguments: HashMap<SrcSpan, Known>,
+    /// The number of functions that have a `SpecializationId`.
+    allocated: u32,
     /// The base names of the specializations being generated, with the
     /// identities of their parameters.
     generating: Vec<(EcoString, Vec<Known>)>,
@@ -107,6 +122,13 @@ pub(super) struct Specializations {
     /// The identity of the value that each generated function returns. A
     /// function being generated has none yet.
     pub(super) returns: HashMap<FunctionId, Known>,
+}
+
+impl Specializations {
+    pub(super) fn allocate(&mut self) -> SpecializationId {
+        self.allocated += 1;
+        SpecializationId(self.allocated)
+    }
 }
 
 /// A function with a body that a call names.
@@ -171,13 +193,8 @@ impl<'a> Generator<'a> {
             return None;
         }
         *count += 1;
-        let specialization = self.allocate_specialization();
-        let generic = is_generic_type(&function_type(callee.function));
-        let base_name = if generic {
-            mangle(&callee.base_name, &type_)
-        } else {
-            callee.base_name.clone()
-        };
+        let specialization = self.specializations.allocate();
+        let base_name = instance_name(&callee.base_name, callee.function, &type_);
         let name: EcoString = format!("{base_name}${specialization}").into();
         let knowns = key.knowns.clone();
         let _ = self.specializations.names.insert(key, name.clone());
@@ -256,10 +273,10 @@ impl<'a> Generator<'a> {
         match expr {
             TypedExpr::Var { .. } | TypedExpr::ModuleSelect { .. } => {
                 if let Some(location) = local_variable_definition(expr) {
-                    if let Some(known) = self.specializations.known_arguments.get(&location) {
+                    if let Some(known) = self.context.known_arguments.get(&location) {
                         return Some(*known);
                     }
-                    let info = self.local_functions.get(&location)?.clone();
+                    let info = self.context.local_functions.get(&location)?.clone();
                     return Some(self.local_function_identity(&info));
                 }
                 let id = self.static_callee(expr)?;
@@ -282,7 +299,7 @@ impl<'a> Generator<'a> {
                 let captures = self.function_literal_captures(*location, arguments, body);
                 let (params, return_) = type_.fn_types().expect("function type");
                 let closure = self.closure_type(params, return_);
-                let function = AnonymousFunction {
+                let function = FunctionCode {
                     location: *location,
                     type_: &type_,
                     arguments,
@@ -387,7 +404,7 @@ impl<'a> Generator<'a> {
             if let Statement::Assignment(assignment) = statement
                 && let Pattern::Variable { location, .. } = &assignment.pattern
                 && !matches!(assignment.kind, AssignmentKind::Assert { .. })
-                && !self.local_functions.contains_key(location)
+                && !self.context.local_functions.contains_key(location)
             {
                 self.bind(*location, &assignment.value);
             }
@@ -423,7 +440,7 @@ impl<'a> Generator<'a> {
     /// the identity of a previous binding.
     pub(super) fn bind(&mut self, location: SrcSpan, value: &TypedExpr) {
         let known = self.identity(value);
-        let known_arguments = &mut self.specializations.known_arguments;
+        let known_arguments = &mut self.context.known_arguments;
         let _ = match known {
             Some(known) => known_arguments.insert(location, known),
             None => known_arguments.remove(&location),
@@ -480,19 +497,10 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         knowns: &[Option<Known>],
         name: EcoString,
-        specialization: u32,
+        specialization: SpecializationId,
     ) -> FunctionId {
-        let function = callee.function;
-        let mut mono = if is_generic_type(&function_type(function)) {
-            Monomorphizer::with_bound(&function_type(function), type_)
-        } else {
-            Monomorphizer::new()
-        };
-        let variables = Variables::of(&function.arguments, &function.body);
-        self.bind_pattern_variables(&mut mono, &variables, &callee.module);
-        let local_functions = collect_local_functions(&variables, specialization, &mono);
-        let function = mono.function(function);
-        let known_arguments = function
+        let known_arguments = callee
+            .function
             .arguments
             .iter()
             .zip(knowns)
@@ -502,12 +510,12 @@ impl<'a> Generator<'a> {
             callee.base_name.clone(),
             knowns.iter().flatten().copied().collect(),
         ));
-        let id = self._function(
-            function,
+        let id = self.function_instance(
+            callee.function,
             &callee.module,
+            type_,
             name,
             specialization,
-            local_functions,
             known_arguments,
         );
         let _ = self.specializations.generating.pop();

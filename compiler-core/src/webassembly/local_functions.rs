@@ -7,13 +7,8 @@
 
 use super::*;
 
-/// The code of a function literal.
-pub(super) struct AnonymousFunction<'a> {
-    pub(super) location: SrcSpan,
-    pub(super) type_: &'a Arc<Type>,
-    pub(super) arguments: &'a [TypedArg],
-    pub(super) body: &'a [TypedStatement],
-}
+/// The name of a function literal in the lines of the calls, see `lines`.
+const ANONYMOUS: &str = "<anonymous>";
 
 pub(super) struct LocalFunction {
     name: EcoString,
@@ -21,7 +16,7 @@ pub(super) struct LocalFunction {
     definition: SrcSpan,
     /// Where the function literal is.
     location: SrcSpan,
-    specialization: u32,
+    specialization: SpecializationId,
     enclosing: Monomorphizer,
     type_: Arc<Type>,
     pub(super) arguments: Vec<TypedArg>,
@@ -43,112 +38,24 @@ impl LocalFunction {
 }
 
 impl<'a> Generator<'a> {
-    /// Generates a local function that uses `captures`. With `closure`, it is
-    /// the code of a closure: its first param is the closure, which
-    /// `arguments` don't include, and the captures are read from its
-    /// environment. Without it, the captures are the first params.
-    fn _function_local(
-        &mut self,
-        name: EcoString,
-        function: AnonymousFunction<'_>,
-        closure: Option<ClosureType>,
-        captures: &[Capture],
-    ) -> FunctionId {
-        let AnonymousFunction {
-            location,
-            type_,
-            arguments,
-            body,
-        } = function;
-        let (gleam_params, return_) = type_.fn_types().expect("function type");
-        let captures_val_types =
-            self.val_types(captures.iter().map(|capture| capture.type_.clone()));
-        let closure_param = closure.map(|closure| self.val_type_ref(closure.type_index));
-        let captures_params = if closure.is_some() {
-            vec![]
-        } else {
-            captures_val_types.clone()
-        };
-        let params = closure_param
-            .into_iter()
-            .chain(captures_params)
-            .chain(self.val_types(gleam_params))
-            .collect_vec();
-        let results = self.val_types(iter::once(return_.clone()));
-        let index = self.allocate_placeholder_function(&name, &params, &results);
-        self.register_function(name.clone(), index);
-        let locals = Locals::new(self, arguments, body);
-        let param_ids = locals.param_ids();
-        let closure_local = closure_param.map(|val_type| self.wasm_local(val_type));
-        let captures_locals = captures_val_types
-            .into_iter()
-            .map(|val_type| self.wasm_local(val_type))
-            .collect_vec();
-        let captures_param_ids = if closure.is_some() {
-            vec![]
-        } else {
-            captures_locals.clone()
-        };
-        let all_param_ids = closure_local
-            .into_iter()
-            .chain(captures_param_ids)
-            .chain(param_ids.iter().copied())
-            .collect_vec();
-        let mut code = Function::new(self, &name, &all_param_ids, &results);
-        let counts_stack_depth = self.counts_stack_depth();
-        if counts_stack_depth {
-            code.count_stack_depth(self.stack_depth().0);
-        }
-        let mut instructions = code.extend_instructions(self);
-        if let (Some(closure), Some(closure_local)) = (closure, closure_local) {
-            // Copy the captures from the environment to their locals
-            self.closure_environment_values(&mut instructions, &closure, closure_local, captures);
-            for local in captures_locals.iter().rev() {
-                let _ = instructions.local_set(*local);
-            }
-        }
-        // The variables bound in the body shadow the captures
-        let mut scope = Scope::default();
-        for (capture, local) in captures.iter().zip(captures_locals) {
-            scope = scope.insert_local(capture.name.clone(), local);
-            self.wasm_module.locals.get_mut(local).name = Some(capture.name.to_string());
-        }
-        let scope = scope.with_params(arguments, &param_ids);
-        let line = self.set_call_line(None);
-        if counts_stack_depth {
-            self.enter_stack_depth(&mut instructions, &locals, scope.clone(), location.start);
-        }
-        self.statements(&mut instructions, scope, &locals, body, true);
-        self.restore_call_line(line);
-        let _ = instructions.leave_stack_depth();
-        self.record_return(index, &return_, body);
-        let _ = instructions.end();
-
-        for (local_id, lname) in locals.names() {
-            self.wasm_module.locals.get_mut(local_id).name = Some(lname.to_string());
-        }
-        let real_id = code.finish(self);
-        replace_function_body(&mut self.wasm_module, index, real_id);
-        self.record_call_lines_function(index, "<anonymous>".into());
-        index
-    }
-
+    /// The function `name`, a function literal with the code `function`, see
+    /// `code_function`.
     pub(super) fn function_local(
         &mut self,
         name: EcoString,
-        function: AnonymousFunction<'_>,
+        function: FunctionCode<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
     ) -> FunctionId {
         if let Some(id) = self.find_function(&name) {
             return id;
         }
-        self._function_local(name, function, closure, captures)
+        self.code_function(name, ANONYMOUS.into(), function, closure, captures)
     }
 
     /// The name of the code of the function literal at `location`.
     pub(super) fn function_literal_name(&self, location: SrcSpan, type_: &Arc<Type>) -> EcoString {
-        function_literal_name(location, type_, self.specialization)
+        function_literal_name(location, type_, self.context.specialization)
     }
 
     /// The captures of a function literal.
@@ -168,7 +75,8 @@ impl<'a> Generator<'a> {
         let mut names = HashSet::new();
         let mut expanded: Vec<Capture> = vec![];
         for capture in captures {
-            let captures = if let Some(info) = self.local_functions.get(&capture.definition) {
+            let captures = if let Some(info) = self.context.local_functions.get(&capture.definition)
+            {
                 let captures = self.local_function_captures(info);
                 let closure = (capture.is_value && !captures.is_empty()).then(|| Capture {
                     name: closure_name(info),
@@ -285,7 +193,7 @@ impl<'a> Generator<'a> {
         };
         let name = self.function_literal_name(*location, type_) + "@direct";
         let captures = self.function_literal_captures(*location, parameters, body);
-        let function = AnonymousFunction {
+        let function = FunctionCode {
             location: *location,
             type_,
             arguments: parameters,
@@ -312,16 +220,16 @@ impl<'a> Generator<'a> {
         let (args, body) = info.enclosing.function_local(info);
         let captures = self.local_function_captures(info);
         let nested_locations: Vec<_> = nested.keys().copied().collect();
-        self.local_functions.extend(nested);
-        let function = AnonymousFunction {
+        self.context.local_functions.extend(nested);
+        let function = FunctionCode {
             location: info.location,
             type_: &type_,
             arguments: &args,
             body: &body,
         };
-        let id = self._function_local(name, function, None, &captures);
+        let id = self.code_function(name, ANONYMOUS.into(), function, None, &captures);
         for location in nested_locations {
-            let _ = self.local_functions.remove(&location);
+            let _ = self.context.local_functions.remove(&location);
         }
         id
     }
@@ -331,7 +239,7 @@ impl<'a> Generator<'a> {
         assignment: &TypedAssignment,
     ) -> Option<&Rc<LocalFunction>> {
         if let Pattern::Variable { location, .. } = &assignment.pattern {
-            self.local_functions.get(location)
+            self.context.local_functions.get(location)
         } else {
             None
         }
@@ -340,7 +248,7 @@ impl<'a> Generator<'a> {
     /// The local function that `expr` names, if any.
     pub(super) fn local_function_of(&self, expr: &TypedExpr) -> Option<&Rc<LocalFunction>> {
         captures::local_variable_definition(expr)
-            .and_then(|location| self.local_functions.get(&location))
+            .and_then(|location| self.context.local_functions.get(&location))
     }
 
     /// Whether `expr` is a variable bound to a local function, which must be
@@ -368,7 +276,11 @@ pub(super) fn closure_name(info: &LocalFunction) -> EcoString {
 
 /// The name of the code of the function literal at `location` in the
 /// function generated with `specialization`.
-fn function_literal_name(location: SrcSpan, type_: &Arc<Type>, specialization: u32) -> EcoString {
+fn function_literal_name(
+    location: SrcSpan,
+    type_: &Arc<Type>,
+    specialization: SpecializationId,
+) -> EcoString {
     let type_name = qualified_type_name(type_).replace(" ", "");
     format!(
         "anonymous@{}-{}#{specialization}:{type_name}",
@@ -383,7 +295,7 @@ fn function_literal_name(location: SrcSpan, type_: &Arc<Type>, specialization: u
 /// included, they are collected when they are specialized.
 pub(super) fn collect_local_functions(
     variables: &Variables<'_>,
-    specialization: u32,
+    specialization: SpecializationId,
     enclosing: &Monomorphizer,
 ) -> HashMap<SrcSpan, Rc<LocalFunction>> {
     let values: HashSet<SrcSpan> = variables

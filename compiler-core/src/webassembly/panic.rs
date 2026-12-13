@@ -210,7 +210,7 @@ impl<'a> Generator<'a> {
         start: u32,
     ) {
         let (module, line) = self.source_location(start);
-        let function = self.current_function_name.clone();
+        let function = self.context.name.clone();
         self.push_location(instructions, &module, function, line);
     }
 

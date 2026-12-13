@@ -19,7 +19,7 @@ impl<'a> Generator<'a> {
         // An `echo` in the module of the function would call it again
         // without end.
         if let Some(hook) = &self.program.hooks.echo
-            && hook.module != self.current_module_name
+            && hook.module != self.context.module
         {
             return self.expression_echo_hook(
                 locals,

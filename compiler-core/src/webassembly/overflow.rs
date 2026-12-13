@@ -37,7 +37,7 @@ impl Generator<'_> {
     /// compiled fail when they overflow, `false` otherwise.
     pub(super) fn checks_int_overflow(&self) -> bool {
         self.config.int_overflow == WasmIntOverflow::Fail
-            && !self.program.is_runtime(&self.current_module_name)
+            && !self.program.is_runtime(&self.context.module)
     }
 
     /// `[Int Int] -> [Int]`: `operation` of the two `Int`s, which fails at

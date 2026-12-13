@@ -130,7 +130,7 @@ impl<'a> Generator<'a> {
     /// larger than `TYPE_SIZE_LIMIT` is an error: it is the sign of a type
     /// that grows without bound, and generating it would not terminate. The
     /// type is replaced by `anyref`, and no more function bodies are
-    /// generated (see `_function`), so the generation stops and reports the
+    /// generated (see `code_function`), so the generation stops and reports the
     /// error.
     pub(super) fn val_type(&mut self, type_: &Arc<Type>) -> ValType {
         let mut size = TYPE_SIZE_LIMIT;

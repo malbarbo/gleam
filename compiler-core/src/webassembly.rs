@@ -389,7 +389,6 @@ struct Generator<'a> {
     variants: HashMap<(EcoString, EcoString), Variant>,
     /// The module and the name of each opaque custom type, see `dynamic`.
     opaque_types: HashSet<(EcoString, EcoString)>,
-    local_functions: HashMap<SrcSpan, Rc<LocalFunction>>,
     specializations: Specializations,
     /// The closure singleton of each code function.
     closure_globals: HashMap<FunctionId, GlobalId>,
@@ -403,10 +402,6 @@ struct Generator<'a> {
     /// The closure type of each function type, by its qualified name, see
     /// `closure_type`.
     closure_types: HashMap<EcoString, TypeId>,
-    /// Anonymous functions are named after the specialization that contains
-    /// them, as their code depends on its substitution.
-    specialization: u32,
-    next_specialization: u32,
     builtins: HashMap<BuiltinFunction, FunctionId>,
     /// The indexes of the constructors with values of each custom type, by
     /// the qualified name of its representation, see `constructed`.
@@ -442,11 +437,8 @@ struct Generator<'a> {
     /// The globals that the conversions of the values of the host use, by
     /// name, see `host`.
     host_globals: HashMap<EcoString, GlobalId>,
-    /// The module currently being compiled (may differ from the one of `program` for
-    /// imports).
-    current_module_name: EcoString,
-    /// The function currently being compiled, for the errors, see `panic`.
-    current_function_name: EcoString,
+    /// The module function that is being generated.
+    context: FunctionContext,
     /// `_panic`, when it is called, see `panic`.
     panic: Option<FunctionId>,
     /// The tag of the exception of a failure, and the function that prints
@@ -518,14 +510,11 @@ impl<'a> Generator<'a> {
             types: HashMap::new(),
             variants: HashMap::new(),
             opaque_types: HashSet::new(),
-            local_functions: HashMap::new(),
             specializations: Specializations::default(),
             closure_globals: HashMap::new(),
             function_closures: HashMap::new(),
             adapters: HashMap::new(),
             closure_types: HashMap::new(),
-            specialization: 0,
-            next_specialization: 0,
             builtins: HashMap::new(),
             constructed: HashMap::new(),
             pending: HashMap::new(),
@@ -541,8 +530,7 @@ impl<'a> Generator<'a> {
             constants: HashMap::new(),
             functions: HashMap::new(),
             host_globals: HashMap::new(),
-            current_module_name: program.module.name.clone(),
-            current_function_name: EcoString::new(),
+            context: FunctionContext::outside(&program.module.name),
             panic: None,
             failure_tag: None,
             panic_exit: None,
@@ -561,7 +549,7 @@ impl<'a> Generator<'a> {
     /// The module of the code that is being compiled and the line of the
     /// offset `start` of it.
     fn source_location(&self, start: u32) -> (EcoString, u32) {
-        let module = &self.current_module_name;
+        let module = &self.context.module;
         (
             module.clone(),
             self.program.lines(module).line_number(start),
