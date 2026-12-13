@@ -6,6 +6,18 @@
 
 use super::*;
 
+/// What `_start` calls.
+#[derive(Clone, Copy)]
+pub(super) enum Entry {
+    Main(FunctionId),
+    /// The function of `start`, used with the type of `main`, with the closure
+    /// of `main`.
+    Start {
+        start: FunctionId,
+        main: GlobalId,
+    },
+}
+
 impl<'a> Generator<'a> {
     pub(super) fn function_start(&mut self, constants: FunctionId) -> FunctionId {
         self.code_command_start();
@@ -18,18 +30,17 @@ impl<'a> Generator<'a> {
     /// instantiating the module do not run it twice. A failure that nothing
     /// catches is printed by `_panic_exit`, see `panic`.
     fn code_command_start(&mut self) {
-        let Some(main) = self.main else {
+        let Some(entry) = self.entry else {
             return;
         };
         let uncaught = self.failures.uncaught().map(|(tag, panic_exit)| {
             let failure = self.val_type(&self.failure_type());
             (panic_exit, tag, InstrSeqType::Simple(Some(failure)))
         });
-        let main_start = self.main_start;
         let call_main = |instructions: &mut Instructions<'_, '_>| {
-            let _ = match main_start {
-                Some((start, main)) => instructions.global_get(main).call(start).drop(),
-                None => instructions.call(main).drop(),
+            let _ = match entry {
+                Entry::Start { start, main } => instructions.global_get(main).call(start).drop(),
+                Entry::Main(main) => instructions.call(main).drop(),
             };
         };
         let mut function = Function::new(self, "_start", &[], &[]);
@@ -76,18 +87,18 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// The function of `start`, used with `main`, whose type is `type_`, and
-    /// the closure of `main`, when the config has `start`.
-    pub(super) fn main_start(
-        &mut self,
-        main: FunctionId,
-        type_: &Arc<Type>,
-    ) -> Option<(FunctionId, GlobalId)> {
-        let start = self.program.hooks.start.as_ref()?;
+    /// What `_start` calls, for the function `main` with type `type_`: the
+    /// function of `start` when the config has one.
+    pub(super) fn entry(&mut self, main: FunctionId, type_: &Arc<Type>) -> Entry {
+        let Some(start) = &self.program.hooks.start else {
+            return Entry::Main(main);
+        };
         let (_, result) = type_.fn_types().expect("the type of main");
         let start_type =
             Monomorphizer::with_variables_bound(&start.type_, &result).type_(&start.type_);
-        let function = self.function_named(&start.module, &start.name, &start_type);
-        Some((function, self.closure_of(main, type_)))
+        Entry::Start {
+            start: self.function_named(&start.module, &start.name, &start_type),
+            main: self.closure_of(main, type_),
+        }
     }
 }

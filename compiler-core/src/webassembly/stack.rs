@@ -25,8 +25,7 @@ impl Generator<'_> {
     /// Returns `true` if the functions of the module that is being compiled
     /// count in the depth of the calls, `false` otherwise.
     pub(super) fn counts_stack_depth(&self) -> bool {
-        self.config.stack_overflow == WasmStackOverflow::Fail
-            && !self.program.is_runtime(&self.context.module)
+        self.config.stack_overflow == WasmStackOverflow::Fail && !self.in_runtime()
     }
 
     /// The global of the depth of the calls, and the exported global of its
@@ -35,23 +34,12 @@ impl Generator<'_> {
         if let Some(globals) = self.stack_depth {
             return globals;
         }
-        let depth = self.wasm_module.globals.add_local(
-            ValType::I32,
-            true,
-            false,
-            ConstExpr::Value(Value::I32(0)),
-        );
-        self.wasm_module.globals.get_mut(depth).name = Some("_stack_depth".into());
-        let limit = self.wasm_module.globals.add_local(
-            ValType::I32,
-            true,
-            false,
-            // The depth is an `i32`, which a larger limit does not fit.
-            ConstExpr::Value(Value::I32(
-                i32::try_from(self.config.stack_limit).unwrap_or(i32::MAX),
-            )),
-        );
-        self.wasm_module.globals.get_mut(limit).name = Some(STACK_LIMIT.into());
+        let zero = ConstExpr::Value(Value::I32(0));
+        let depth = self.add_global("_stack_depth", ValType::I32, zero, true);
+        // The depth is an `i32`, which a larger limit does not fit.
+        let limit = i32::try_from(self.config.stack_limit).unwrap_or(i32::MAX);
+        let limit = ConstExpr::Value(Value::I32(limit));
+        let limit = self.add_global(STACK_LIMIT, ValType::I32, limit, true);
         let _ = self.wasm_module.exports.add(STACK_LIMIT, limit);
         self.stack_depth = Some((depth, limit));
         (depth, limit)

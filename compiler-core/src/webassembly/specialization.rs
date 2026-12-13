@@ -141,7 +141,7 @@ impl Specializations {
 }
 
 /// A function with a body that a call names.
-pub(super) struct Callee<'a> {
+struct Callee<'a> {
     module: EcoString,
     function: &'a TypedFunction,
     base_name: EcoString,
@@ -150,7 +150,7 @@ pub(super) struct Callee<'a> {
 impl<'a> Generator<'a> {
     /// The specialization of the function that `fun` names for the known
     /// function arguments of `arguments`, if any is known.
-    pub(super) fn specialized_callee(
+    fn specialized_callee(
         &mut self,
         fun: &TypedExpr,
         arguments: &[CallArg<TypedExpr>],
@@ -402,7 +402,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The identity of the value of `statements`, binding their variables.
-    pub(super) fn statements_identity(&mut self, statements: &[TypedStatement]) -> Option<Known> {
+    fn statements_identity(&mut self, statements: &[TypedStatement]) -> Option<Known> {
         let (last, rest) = statements.split_last()?;
         for statement in rest {
             if let Statement::Assignment(assignment) = statement

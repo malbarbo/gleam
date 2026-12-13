@@ -48,9 +48,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.expression(self, locals, scope.clone(), expression);
         } else {
             // `|> echo` prints the value of the previous step
-            let previous = scope
-                .find_local(PIPE_VARIABLE)
-                .expect("echo with no previous step in a pipe");
+            let previous = scope.local(PIPE_VARIABLE);
             let _ = instructions.local_get(previous);
         }
         let _ = instructions.local_set(expr);
@@ -132,9 +130,7 @@ impl<'a> Generator<'a> {
         if let Some(expression) = expression {
             let _ = instructions.expression(self, locals, scope.clone(), expression);
         } else {
-            let previous = scope
-                .find_local(PIPE_VARIABLE)
-                .expect("echo with no previous step in a pipe");
+            let previous = scope.local(PIPE_VARIABLE);
             let _ = instructions.local_get(previous);
         }
         let _ = instructions

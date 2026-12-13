@@ -298,7 +298,7 @@ impl<'a> Generator<'a> {
                 return self.validate_rust_numbers_external(function, name, available);
             }
             Implementation::Array(array_function) => {
-                if self.program.module.type_info.package != RUNTIME_PACKAGE {
+                if !self.program.is_runtime(&self.program.module.name) {
                     return Err(unknown());
                 }
                 return self.validate_array_external(function, name, array_function);

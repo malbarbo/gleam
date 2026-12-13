@@ -495,7 +495,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The tag of the exception of a failure.
-    pub(super) fn failure_tag(&mut self) -> walrus::TagId {
+    fn failure_tag(&mut self) -> walrus::TagId {
         if let Some(tag) = self.failures.tag {
             return tag;
         }

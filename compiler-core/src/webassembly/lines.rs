@@ -73,7 +73,7 @@ impl Generator<'_> {
     pub(super) fn call_lines(&self) -> Option<Rc<CallLines>> {
         self.lines
             .as_ref()
-            .filter(|_| !self.program.is_runtime(&self.context.module))
+            .filter(|_| !self.in_runtime())
             .map(|lines| lines.calls.clone())
     }
 
@@ -95,11 +95,11 @@ impl Generator<'_> {
     /// Records `name` as the name of the function `id` of the module that
     /// is being compiled, when it records its lines.
     pub(super) fn record_call_lines_function(&mut self, id: FunctionId, name: EcoString) {
-        let module = &self.context.module;
-        if let Some(lines) = &mut self.lines
-            && !self.program.is_runtime(module)
-        {
-            let file = self.program.source_file(module);
+        if self.in_runtime() {
+            return;
+        }
+        if let Some(lines) = &mut self.lines {
+            let file = self.program.source_file(&self.context.module);
             let _ = lines.functions.insert(id, (name, file));
         }
     }

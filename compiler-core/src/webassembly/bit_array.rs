@@ -827,17 +827,17 @@ impl Generator<'_> {
         // functions.
         let _ = self.bit_array_from_bytes_id();
         let type_index = self.type_index(&type_::bit_array());
-        let id = self.wasm_module.globals.add_local(
-            self.val_type_ref_nullable(type_index),
-            true,
-            false,
-            const_expr_ref_null(type_index),
-        );
-        self.wasm_module.globals.get_mut(id).name = Some(format!(
+        let name = format!(
             "bit_array@{}<{} bits>",
             self.bit_arrays.globals.len(),
             bits.size
-        ));
+        );
+        let id = self.add_global(
+            &name,
+            self.val_type_ref_nullable(type_index),
+            const_expr_ref_null(type_index),
+            true,
+        );
         let _ = self.bit_arrays.globals.insert(bits, id);
         id
     }

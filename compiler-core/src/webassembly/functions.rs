@@ -116,8 +116,7 @@ impl<'a> Generator<'a> {
                 let _ = self.wasm_module.exports.add(&base_name, id);
             }
             if is_main_funtion(function) {
-                self.main = Some(id);
-                self.main_start = self.main_start(id, &type_);
+                self.entry = Some(self.entry(id, &type_));
             }
         }
     }

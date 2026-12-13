@@ -316,7 +316,10 @@ impl<'a> Generator<'a> {
         arguments: Vec<Arc<Type>>,
         return_: Arc<Type>,
     ) -> FunctionId {
-        let type_ = self.represent(&type_::fn_(arguments, return_));
-        self.function_named(&module.into(), &name.into(), &type_)
+        self.function_runtime(
+            &module.into(),
+            &name.into(),
+            &type_::fn_(arguments, return_),
+        )
     }
 }

@@ -55,13 +55,12 @@ impl Generator<'_> {
         }
         let dynamic = self.runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![]);
         let type_index = self.type_index(&dynamic);
-        let global = self.wasm_module.globals.add_local(
+        let global = self.add_global(
+            "_global",
             self.val_type_ref_nullable(type_index),
-            true,
-            false,
             const_expr_ref_null(type_index),
+            true,
         );
-        self.wasm_module.globals.get_mut(global).name = Some("_global".into());
         self.state_global = Some(global);
         global
     }

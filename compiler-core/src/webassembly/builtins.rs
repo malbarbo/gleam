@@ -480,7 +480,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn builtin_type(&self, function: &BuiltinFunction) -> (Vec<ValType>, Vec<ValType>) {
+    fn builtin_type(&self, function: &BuiltinFunction) -> (Vec<ValType>, Vec<ValType>) {
         match function {
             BuiltinFunction::Equal(val_type, _) => (vec![*val_type, *val_type], vec![BOOL_VALTYPE]),
             BuiltinFunction::IntRepr(val_type)

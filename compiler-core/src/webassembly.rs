@@ -100,6 +100,7 @@ use program::*;
 use runtime::RUNTIME_PACKAGE;
 use scope::*;
 use specialization::*;
+use start::Entry;
 use string::*;
 use types::*;
 use wasm_types::*;
@@ -378,7 +379,7 @@ pub fn module(
 struct Generator<'a> {
     program: &'a Program<'a>,
     config: &'a WebAssemblyConfig,
-    pub(super) wasm_module: walrus::Module,
+    wasm_module: walrus::Module,
     repr: Representations,
     /// Links the functions of builtins-wasm into the module.
     linker: link::Linker,
@@ -390,7 +391,8 @@ struct Generator<'a> {
     constructors: Constructors<'a>,
     /// The functions of builtins-wasm, by name.
     rust_functions: HashMap<EcoString, FunctionId>,
-    main: Option<FunctionId>,
+    /// What `_start` calls, when the program has a `main`.
+    entry: Option<Entry>,
     /// The first error found while generating the code, see `val_type`.
     error: Option<Error>,
     /// Interned string literals and the global each one owns. Insertion
@@ -420,9 +422,6 @@ struct Generator<'a> {
     stack_depth: Option<(GlobalId, GlobalId)>,
     /// With `call_lines`, see `lines`.
     lines: Option<lines::LineRecords>,
-    /// The function of `start`, used with the type of `main`, and the closure
-    /// of `main` that `_start` passes to it.
-    main_start: Option<(FunctionId, GlobalId)>,
     /// Whether the program runs in a JavaScript host, see `panic`: always
     /// with JavaScript strings, and otherwise when it calls a function of the
     /// host, which `module` guesses from the ones it declares and `compile`
@@ -476,7 +475,7 @@ impl<'a> Generator<'a> {
             builtins: Builtins::default(),
             constructors: Constructors::default(),
             rust_functions: HashMap::new(),
-            main: None,
+            entry: None,
             error: None,
             strings: IndexMap::new(),
             bit_arrays: BitArrays::default(),
@@ -490,7 +489,6 @@ impl<'a> Generator<'a> {
             checked_int: HashMap::new(),
             stack_depth: None,
             lines: call_lines.then(lines::LineRecords::default),
-            main_start: None,
             javascript_host,
             calls_host: false,
             imports_environment: false,
@@ -550,6 +548,11 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// Whether the code that is being generated is of the runtime.
+    fn in_runtime(&self) -> bool {
+        self.program.is_runtime(&self.context.module)
+    }
+
     /// Records the error that `error` gives, when it is the first one.
     fn record_error(&mut self, error: impl FnOnce(&Self) -> Error) {
         if self.error.is_none() {
@@ -557,7 +560,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn wasm_local(&mut self, val_type: ValType) -> LocalId {
+    fn wasm_local(&mut self, val_type: ValType) -> LocalId {
         self.wasm_module.locals.add(val_type)
     }
 }
