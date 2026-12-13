@@ -121,7 +121,6 @@ impl<'a> Generator<'a> {
     /// function arguments of `arguments`, if any is known.
     pub(super) fn specialized_callee(
         &mut self,
-        scope: &Scope,
         fun: &TypedExpr,
         arguments: &[CallArg<TypedExpr>],
     ) -> Option<FunctionId> {
@@ -146,7 +145,7 @@ impl<'a> Generator<'a> {
                 if !*specialized {
                     return None;
                 }
-                let known = self.identity(scope, &argument.value)?;
+                let known = self.identity(&argument.value)?;
                 (!recursive || self.stable(&callee.base_name, known)).then_some(known)
             })
             .collect_vec();
@@ -160,7 +159,8 @@ impl<'a> Generator<'a> {
             knowns,
         };
         if let Some(name) = self.specializations.names.get(&key) {
-            return Some(self.find_global_expect(name).func_id());
+            let id = self.find_function(name);
+            return Some(id.expect("a specialization registered before its generation"));
         }
         let count = self
             .specializations
@@ -182,7 +182,7 @@ impl<'a> Generator<'a> {
         let knowns = key.knowns.clone();
         let _ = self.specializations.names.insert(key, name.clone());
         let id = self.function_specialized(&callee, &type_, &knowns, name, specialization);
-        Some(id.func_id())
+        Some(id)
     }
 
     /// The function with a body that `fun` names, if any.
@@ -199,16 +199,10 @@ impl<'a> Generator<'a> {
         if function.external_webassembly.is_some() {
             return None;
         }
-        // The same base names as `var` and `function_imported`
-        let base_name = if *module != self.program.module.name {
-            imported_base_name(module, name)
-        } else {
-            name.clone()
-        };
         Some(Callee {
             module: module.clone(),
             function,
-            base_name,
+            base_name: self.base_name(module, name),
         })
     }
 
@@ -256,7 +250,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The identity of the value of `expr`, if a single one reaches it.
-    pub(super) fn identity(&mut self, scope: &Scope, expr: &TypedExpr) -> Option<Known> {
+    pub(super) fn identity(&mut self, expr: &TypedExpr) -> Option<Known> {
         let type_ = expr.type_();
         let _ = type_.fn_types()?;
         match expr {
@@ -268,7 +262,7 @@ impl<'a> Generator<'a> {
                     let info = self.local_functions.get(&location)?.clone();
                     return Some(self.local_function_identity(&info));
                 }
-                let id = self.static_callee(scope, expr)?;
+                let id = self.static_callee(expr)?;
                 Some(if expr.is_record_constructor_function() {
                     Known::Constructor(id)
                 } else {
@@ -294,14 +288,12 @@ impl<'a> Generator<'a> {
                     arguments,
                     body,
                 };
-                let id = self
-                    .function_local(name, function, Some(closure), &captures)
-                    .func_id();
+                let id = self.function_local(name, function, Some(closure), &captures);
                 let _ = self.specializations.created.insert(id);
                 Some(Known::Code(id))
             }
             TypedExpr::Call { fun, arguments, .. } => {
-                let id = match self.call_target(scope, fun, arguments) {
+                let id = match self.call_target(fun, arguments) {
                     CallTarget::Known(known) => known.id(),
                     CallTarget::Direct(id) | CallTarget::Local(_, id) => id,
                     CallTarget::Literal | CallTarget::Dynamic => return None,
@@ -309,7 +301,7 @@ impl<'a> Generator<'a> {
                 let known = self.specializations.returns.get(&id).copied()?;
                 self.has_signature(known, &type_).then_some(known)
             }
-            TypedExpr::Block { statements, .. } => self.statements_identity(scope, statements),
+            TypedExpr::Block { statements, .. } => self.statements_identity(statements),
             TypedExpr::Case { clauses, .. } => {
                 // A clause that does not return gives no value to join
                 let knowns = clauses
@@ -320,7 +312,7 @@ impl<'a> Generator<'a> {
                             TypedExpr::Panic { .. } | TypedExpr::Todo { .. }
                         )
                     })
-                    .map(|clause| self.identity(scope, &clause.then))
+                    .map(|clause| self.identity(&clause.then))
                     .collect_vec();
                 let first = (*knowns.first()?)?;
                 knowns
@@ -334,16 +326,16 @@ impl<'a> Generator<'a> {
                 finally,
                 ..
             } => {
-                self.bind(scope, first_value.value.location(), &first_value.value);
+                self.bind(first_value.value.location(), &first_value.value);
                 for (assignment, _) in assignments {
-                    self.bind(scope, assignment.value.location(), &assignment.value);
+                    self.bind(assignment.value.location(), &assignment.value);
                 }
-                self.identity(scope, finally)
+                self.identity(finally)
             }
             TypedExpr::Echo {
                 expression: Some(expression),
                 ..
-            } => self.identity(scope, expression),
+            } => self.identity(expression),
             // Boxed
             TypedExpr::Int { .. }
             | TypedExpr::Float { .. }
@@ -389,11 +381,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The identity of the value of `statements`, binding their variables.
-    pub(super) fn statements_identity(
-        &mut self,
-        scope: &Scope,
-        statements: &[TypedStatement],
-    ) -> Option<Known> {
+    pub(super) fn statements_identity(&mut self, statements: &[TypedStatement]) -> Option<Known> {
         let (last, rest) = statements.split_last()?;
         for statement in rest {
             if let Statement::Assignment(assignment) = statement
@@ -401,16 +389,16 @@ impl<'a> Generator<'a> {
                 && !matches!(assignment.kind, AssignmentKind::Assert { .. })
                 && !self.local_functions.contains_key(location)
             {
-                self.bind(scope, *location, &assignment.value);
+                self.bind(*location, &assignment.value);
             }
         }
         match last {
-            Statement::Expression(expr) => self.identity(scope, expr),
+            Statement::Expression(expr) => self.identity(expr),
             Statement::Assignment(assignment) => {
                 if let Some(info) = self.local_function_definition(assignment).cloned() {
                     return Some(self.local_function_identity(&info));
                 }
-                self.identity(scope, &assignment.value)
+                self.identity(&assignment.value)
             }
             Statement::Use(_) | Statement::Assert(_) => None,
         }
@@ -433,8 +421,8 @@ impl<'a> Generator<'a> {
     /// A variable can be bound more than once, as the body of a clause with
     /// alternative patterns is generated for each, so a boxed value removes
     /// the identity of a previous binding.
-    pub(super) fn bind(&mut self, scope: &Scope, location: SrcSpan, value: &TypedExpr) {
-        let known = self.identity(scope, value);
+    pub(super) fn bind(&mut self, location: SrcSpan, value: &TypedExpr) {
+        let known = self.identity(value);
         let known_arguments = &mut self.specializations.known_arguments;
         let _ = match known {
             Some(known) => known_arguments.insert(location, known),
@@ -445,24 +433,23 @@ impl<'a> Generator<'a> {
     /// How the call of `fun` with `arguments` is emitted.
     pub(super) fn call_target(
         &mut self,
-        scope: &Scope,
         fun: &TypedExpr,
         arguments: &[CallArg<TypedExpr>],
     ) -> CallTarget {
         if let TypedExpr::Fn { .. } = fun {
             return CallTarget::Literal;
         }
-        if let Some(id) = self.specialized_callee(scope, fun, arguments) {
+        if let Some(id) = self.specialized_callee(fun, arguments) {
             return CallTarget::Direct(id);
         }
         if let Some(info) = self.local_function_of(fun).cloned() {
             let id = self.local_function_code(&info);
             return CallTarget::Local(info, id);
         }
-        if let Some(id) = self.static_callee(scope, fun) {
+        if let Some(id) = self.static_callee(fun) {
             return CallTarget::Direct(id);
         }
-        match self.identity(scope, fun) {
+        match self.identity(fun) {
             Some(known) => CallTarget::Known(known),
             None => CallTarget::Dynamic,
         }
@@ -473,7 +460,6 @@ impl<'a> Generator<'a> {
     /// called before the state of the body is restored.
     pub(super) fn record_return(
         &mut self,
-        scope: &Scope,
         id: FunctionId,
         return_: &Arc<Type>,
         body: &[TypedStatement],
@@ -481,7 +467,7 @@ impl<'a> Generator<'a> {
         if return_.fn_types().is_none() {
             return;
         }
-        if let Some(known) = self.statements_identity(scope, body) {
+        if let Some(known) = self.statements_identity(body) {
             let _ = self.specializations.returns.insert(id, known);
         }
     }
@@ -495,7 +481,7 @@ impl<'a> Generator<'a> {
         knowns: &[Option<Known>],
         name: EcoString,
         specialization: u32,
-    ) -> Id {
+    ) -> FunctionId {
         let function = callee.function;
         let mut mono = if is_generic_type(&function_type(function)) {
             Monomorphizer::with_bound(&function_type(function), type_)

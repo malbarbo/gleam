@@ -656,15 +656,16 @@ impl<'a> Generator<'a> {
         // The class of the dicts is `null` when the program has none.
         let dict_class = self.js_dict_export("default").unwrap_or_else(|| {
             let name: EcoString = "_no_dict_class".into();
-            if let Some(id) = self.find_global(&name) {
-                return id.global_id();
+            if let Some(global) = self.host_globals.get(&name) {
+                return *global;
             }
             let null = ConstExpr::RefNull(RefType {
                 nullable: true,
                 heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
             });
-            self.add_const(&name, EXTERNREF, null, false, false)
-                .global_id()
+            let global = self.add_global(&name, EXTERNREF, null, false);
+            let _ = self.host_globals.insert(name, global);
+            global
         });
         let dict = self.runtime_named_type(DICT_MODULE, "Dict", vec![dynamic.clone(); 2]);
         let dict_type = type_::fn_(vec![js_value.clone()], dict.clone());
@@ -765,13 +766,13 @@ impl<'a> Generator<'a> {
         let _ = self.program.find_module(STDLIB_DICT)?;
         let module = self.host_module_path(&"../dict.mjs".into(), &STDLIB_DICT.into());
         let key = ecow::eco_format!("{module}#{name}");
-        if let Some(id) = self.find_global(&key) {
-            return Some(id.global_id());
+        if let Some(global) = self.host_globals.get(&key) {
+            return Some(*global);
         }
         let (global, _) = self
             .wasm_module
             .add_import_global(&module, name, EXTERNREF, false, false);
-        self.globals.borrow_mut().push(Id::global(key, global));
+        let _ = self.host_globals.insert(key, global);
         Some(global)
     }
 
@@ -785,12 +786,12 @@ impl<'a> Generator<'a> {
         results: &[ValType],
     ) -> FunctionId {
         let import_name = ecow::eco_format!("{module}#{name}{params:?}{results:?}");
-        if let Some(id) = self.find_global(&import_name) {
-            return id.func_id();
+        if let Some(id) = self.find_function(&import_name) {
+            return id;
         }
         let type_ = self.wasm_module.types.add(params, results);
         let (import, _) = self.wasm_module.add_import_func(module, name, type_);
-        let _ = self.add_function_to_globals(import_name, import);
+        self.register_function(import_name, import);
         import
     }
 

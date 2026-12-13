@@ -992,3 +992,25 @@ pub fn main() {
     run(src, 2);
     assert_eq!(specializations(src, "f$").len(), 1);
 }
+
+/// `g` is the function `f`, and not the param `f` that hides it.
+#[test]
+fn call_of_a_constant_whose_function_a_param_hides() {
+    let src = r#"
+const g = f
+
+fn f(x: Int) -> Int {
+    x + 1
+}
+
+fn h(f: Int) -> Int {
+    g(1) + f
+}
+
+pub fn main() {
+    assert h(2) == 4
+}
+"#;
+    run_ok(src);
+    assert_eq!(count_ref_calls(&compile_wasm(src, vec![])), 0);
+}

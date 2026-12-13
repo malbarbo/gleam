@@ -29,9 +29,7 @@ impl<'a> Generator<'a> {
                     let info = info.clone();
                     let captures = self.local_function_captures(&info);
                     for capture in captures.iter() {
-                        let local = scope.find_local(&capture.name).unwrap_or_else(|| {
-                            panic!("captured variable {} is not in scope", capture.name)
-                        });
+                        let local = scope.local(&capture.name);
                         scope = scope.insert_local(hidden_name(&info, &capture.name), local);
                     }
                     if info.is_value && !captures.is_empty() {
@@ -311,14 +309,14 @@ impl<'a> Generator<'a> {
             } => {
                 let mut scope = scope;
                 // The references to a pipe variable are defined at its value
-                self.bind(&scope, first_value.value.location(), &first_value.value);
+                self.bind(first_value.value.location(), &first_value.value);
                 let first_index = locals.for_pipeline_assignment(first_value);
                 let _ = instructions
                     .expression(self, locals, scope.clone(), &first_value.value)
                     .local_set(first_index);
                 scope = scope.insert_local(first_value.name.clone(), first_index);
                 for (assignment, _) in assignments {
-                    self.bind(&scope, assignment.value.location(), &assignment.value);
+                    self.bind(assignment.value.location(), &assignment.value);
                     let assign_index = locals.for_pipeline_assignment(assignment);
                     let _ = instructions
                         .expression(self, locals, scope.clone(), &assignment.value)
@@ -330,25 +328,17 @@ impl<'a> Generator<'a> {
             TypedExpr::Var {
                 name, constructor, ..
             } => match &constructor.variant {
-                ValueConstructorVariant::ModuleFn { module, name, .. }
-                    if module.as_str() != self.program.module.name.as_str() =>
-                {
-                    let type_ = expression.type_();
-                    let id = self.function_imported(module, name, &type_);
-                    let closure = self.closure_of(id.func_id(), &type_);
-                    let _ = instructions.global_get(closure);
+                ValueConstructorVariant::LocalVariable { location, .. } => {
+                    self.local_variable(&scope, instructions, name, *location);
                 }
                 ValueConstructorVariant::ModuleConstant { literal, .. } => {
                     self.constant_value(instructions, literal, &expression.type_());
                 }
-                ValueConstructorVariant::LocalVariable { location, .. } => {
-                    let type_ = expression.type_();
-                    self.expression_var(&scope, instructions, name, &type_, Some(*location));
+                ValueConstructorVariant::ModuleFn { module, name, .. } => {
+                    self.function_value(instructions, module, name, &expression.type_());
                 }
-                ValueConstructorVariant::ModuleFn { .. }
-                | ValueConstructorVariant::Record { .. } => {
-                    let name = constructor_name(name, constructor);
-                    self.expression_var(&scope, instructions, name, &expression.type_(), None);
+                ValueConstructorVariant::Record { name, .. } => {
+                    self.constructor_value(instructions, name, &expression.type_());
                 }
             },
             TypedExpr::Call { fun, arguments, .. } => {
@@ -373,11 +363,11 @@ impl<'a> Generator<'a> {
                 };
                 let id = self.function_local(name, function, Some(closure), &captures);
                 if captures.is_empty() {
-                    let closure = self.closure_global(id.func_id(), &closure);
+                    let closure = self.closure_global(id, &closure);
                     let _ = instructions.global_get(closure);
                 } else {
                     let locals = self.captures_locals(&scope, &captures);
-                    self.closure_new(instructions, &closure, id.func_id(), &captures, locals);
+                    self.closure_new(instructions, &closure, id, &captures, locals);
                 }
             }
             TypedExpr::Case {
@@ -455,9 +445,7 @@ impl<'a> Generator<'a> {
                 let (custom_type, _) = self.custom_type_expect(type_);
                 match custom_type {
                     CustomType::Struct { .. } | CustomType::Union { .. } => {
-                        let id = self
-                            .static_callee(&scope, constructor)
-                            .expect("record constructor");
+                        let id = self.static_callee(constructor).expect("record constructor");
                         let _ = instructions
                             .expressions(
                                 self,
@@ -485,13 +473,10 @@ impl<'a> Generator<'a> {
                 ..
             } => match constructor {
                 ModuleValueConstructor::Fn { .. } => {
-                    let type_ = expression.type_();
-                    let id = self.function_imported(module_name, label, &type_);
-                    let closure = self.closure_of(id.func_id(), &type_);
-                    let _ = instructions.global_get(closure);
+                    self.function_value(instructions, module_name, label, &expression.type_());
                 }
                 ModuleValueConstructor::Record { name, .. } => {
-                    self.expression_var(&scope, instructions, name, &expression.type_(), None);
+                    self.constructor_value(instructions, name, &expression.type_());
                 }
                 ModuleValueConstructor::Constant { literal, .. } => {
                     self.constant_value(instructions, literal, &expression.type_());
@@ -520,7 +505,7 @@ impl<'a> Generator<'a> {
         // stack, so a tail call gains nothing there.
         let tail = tail && !fun.is_record_constructor_function();
         let args = arguments.iter().map(|arg| &arg.value);
-        let target = self.call_target(&scope, fun, arguments);
+        let target = self.call_target(fun, arguments);
         let direct = match target {
             CallTarget::Literal => {
                 self.function_literal_call(instructions, locals, scope, fun, args, tail);
@@ -714,58 +699,55 @@ impl<'a> Generator<'a> {
         };
     }
 
-    pub(super) fn expression_var(
+    /// The value of the local variable `name`, defined at `definition`.
+    pub(super) fn local_variable(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
         name: &EcoString,
-        type_: &Arc<Type>,
-        definition: Option<SrcSpan>,
+        definition: SrcSpan,
     ) {
-        if let Some(info) =
-            definition.and_then(|location| self.local_functions.get(&location).cloned())
-        {
+        if let Some(info) = self.local_functions.get(&definition).cloned() {
             assert!(
                 info.is_value,
                 "local function {name} used as a value is not marked as one"
             );
             self.local_function_value(scope, instructions, &info);
-            return;
+        } else {
+            let _ = instructions.local_get(scope.local(name));
         }
-        if type_.fn_types().is_none()
-            && let Some((CustomType::Enum { values }, _)) = self.custom_type(type_)
-            && values.contains(name)
-        {
-            let value = Self::enum_value_index(&values, name);
-            let _ = instructions.i32_const(value as i32);
-            return;
-        }
-        let id = self.var_id(scope, name, type_);
+    }
 
-        let _ = match id.kind {
-            IdKind::Func => {
-                if type_.fn_types().is_none()
-                    && type_
-                        .named_type_information()
-                        .is_some_and(|(module, _, _)| {
-                            self.variants.contains_key(&(module, name.clone()))
-                        })
-                {
-                    // variant with no args must be called
-                    instructions.call(id.func_id())
-                } else {
-                    let closure = self.closure_of(id.func_id(), type_);
-                    instructions.global_get(closure)
-                }
-            }
-            IdKind::Global => {
-                if self.is_ref_non_null(type_) {
-                    instructions.global_as_non_null(id.global_id())
-                } else {
-                    instructions.global_get(id.global_id())
-                }
-            }
-            IdKind::Local => instructions.local_get(id.local_id()),
+    /// The closure of the function `name` of the module `module`.
+    fn function_value(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        module: &EcoString,
+        name: &EcoString,
+        type_: &Arc<Type>,
+    ) {
+        let function = self.function_named(module, name, type_);
+        let closure = self.closure_of(function, type_);
+        let _ = instructions.global_get(closure);
+    }
+
+    /// The value of the constructor `name`, which is a closure when it has
+    /// fields.
+    fn constructor_value(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        name: &EcoString,
+        type_: &Arc<Type>,
+    ) {
+        let _ = if type_.fn_types().is_some() {
+            let function = self.constructor_function(name, type_);
+            let closure = self.closure_of(function, type_);
+            instructions.global_get(closure)
+        } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
+            instructions.i32_const(Self::enum_value_index(&values, name) as i32)
+        } else {
+            let function = self.constructor_function(name, type_);
+            instructions.call(function)
         };
     }
 
@@ -778,7 +760,7 @@ impl<'a> Generator<'a> {
         result: bool,
     ) -> Scope {
         if let Pattern::Variable { location, .. } = &assignment.pattern {
-            self.bind(&scope, *location, &assignment.value);
+            self.bind(*location, &assignment.value);
         }
         let body_id = instructions.id();
         let _ = instructions.expression(self, locals, scope.clone(), &assignment.value);

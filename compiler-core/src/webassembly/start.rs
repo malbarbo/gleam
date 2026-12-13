@@ -90,9 +90,7 @@ impl<'a> Generator<'a> {
         let (_, result) = type_.fn_types().expect("the type of main");
         let start_type =
             Monomorphizer::with_variables_bound(&start.type_, &result).type_(&start.type_);
-        let function = self
-            .function_imported(&start.module, &start.name, &start_type)
-            .func_id();
+        let function = self.function_named(&start.module, &start.name, &start_type);
         Some((function, self.closure_of(main, type_)))
     }
 }

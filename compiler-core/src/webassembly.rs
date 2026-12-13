@@ -433,7 +433,15 @@ struct Generator<'a> {
     /// `bit_array_from_bytes` of the runtime, once a bit array is used.
     bit_array_from_bytes: Option<FunctionId>,
     consts: Vec<WasmConst>,
-    globals: Rc<RefCell<Vec<Id>>>,
+    /// The global of each constant of the main module. A function constant has
+    /// the global of the closure of the function.
+    constants: HashMap<EcoString, GlobalId>,
+    /// The functions, by their names in the WebAssembly module. A function is
+    /// added before its code is generated, so its recursive calls find it.
+    functions: HashMap<EcoString, FunctionId>,
+    /// The globals that the conversions of the values of the host use, by
+    /// name, see `host`.
+    host_globals: HashMap<EcoString, GlobalId>,
     /// The module currently being compiled (may differ from the one of `program` for
     /// imports).
     current_module_name: EcoString,
@@ -530,7 +538,9 @@ impl<'a> Generator<'a> {
             bit_arrays: IndexMap::new(),
             bit_array_from_bytes: None,
             consts: vec![],
-            globals: Rc::default(),
+            constants: HashMap::new(),
+            functions: HashMap::new(),
+            host_globals: HashMap::new(),
             current_module_name: program.module.name.clone(),
             current_function_name: EcoString::new(),
             panic: None,

@@ -590,7 +590,7 @@ impl<'a> Generator<'a> {
         function: &TypedFunction,
         module: &EcoString,
         type_: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         if self.config.failure != WasmFailure::Exception && self.error.is_none() {
             self.error = Some(Error::CatchWithoutException {
                 module: module.clone(),
@@ -603,8 +603,7 @@ impl<'a> Generator<'a> {
             self.val_type(&run.result()),
             TypeKey::new(type_),
         );
-        let index = self.get_function_builtin(builtin, |s| s.code_failure_catch(&run));
-        Id::func(FAILURE_CATCH.into(), index)
+        self.get_function_builtin(builtin, |s| s.code_failure_catch(&run))
     }
 
     /// The code of `failure_catch`. The arena goes back to where it was when
@@ -681,15 +680,14 @@ impl<'a> Generator<'a> {
     }
 
     /// `stack_overflow_try` for its type `type_`.
-    pub(super) fn function_stack_overflow_try(&mut self, type_: &Arc<Type>) -> Id {
+    pub(super) fn function_stack_overflow_try(&mut self, type_: &Arc<Type>) -> FunctionId {
         let run = RunFunction::of(type_).expect("a validated external function");
         let builtin = BuiltinFunction::StackOverflowTry(
             self.val_type(&run.run),
             self.val_type(&run.result()),
             TypeKey::new(type_),
         );
-        let index = self.get_function_builtin(builtin, |s| s.code_stack_overflow_try(&run));
-        Id::func(STACK_OVERFLOW_TRY.into(), index)
+        self.get_function_builtin(builtin, |s| s.code_stack_overflow_try(&run))
     }
 
     /// The code of `stack_overflow_try`. The import calls a function of the module with a

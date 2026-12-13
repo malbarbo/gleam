@@ -182,15 +182,14 @@ impl<'a> Generator<'a> {
         &mut self,
         array_function: ArrayFunction,
         fn_type: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         let (arguments, return_) = fn_type
             .fn_types()
             .expect("array function must be a function type");
         let element = self
             .array_function_element(array_function, &arguments, &return_)
             .expect("checked array function type");
-        let index = self.function_array(array_function, &element);
-        Id::func(array_function.name().into(), index)
+        self.function_array(array_function, &element)
     }
 
     /// The function of `Array` for arrays of `element`.

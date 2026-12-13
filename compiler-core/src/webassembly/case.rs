@@ -21,8 +21,7 @@ impl<'a> Generator<'a> {
                 && !self.is_local_function(subject)
             {
                 // Subject is a local variable — reuse its existing local
-                let id = self.var_id(scope, name, &subject.type_());
-                subjects_locals.push(id.local_id());
+                subjects_locals.push(scope.local(name));
             } else {
                 let index = locals.for_subject(subject);
                 // evaluate and save subject into a new local
@@ -280,11 +279,10 @@ impl<'a> Generator<'a> {
             }
             ClauseGuard::Var {
                 name,
-                type_,
                 definition_location,
                 ..
             } => {
-                self.expression_var(scope, instructions, name, type_, Some(*definition_location));
+                self.local_variable(scope, instructions, name, *definition_location);
             }
             ClauseGuard::TupleIndex { tuple, index, .. } => {
                 let types = tuple.type_().tuple_types().expect("tuple type");

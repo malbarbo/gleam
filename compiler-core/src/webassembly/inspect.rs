@@ -8,7 +8,7 @@
 use super::*;
 
 impl<'a> Generator<'a> {
-    pub(super) fn function_inspect(&mut self, fn_type: &Arc<Type>) -> Id {
+    pub(super) fn function_inspect(&mut self, fn_type: &Arc<Type>) -> FunctionId {
         let (params, _) = fn_type.fn_types().expect("inspect must be a function type");
         let arg_type = params
             .into_iter()
@@ -16,15 +16,16 @@ impl<'a> Generator<'a> {
             .expect("inspect takes one argument");
 
         let builtin = BuiltinFunction::Inspect(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        let name = builtin.name();
-        let index = self.get_function_builtin(builtin, |s| s.code_inspect(&arg_type));
-        let _ = self.add_function_to_globals(name.clone(), index);
-        Id::func(name, index)
+        self.get_function_builtin(builtin, |s| s.code_inspect(&arg_type))
     }
 
     /// `string.inspect` with `inspect = { module, function }`, the call of
     /// the function with the value as `Dynamic`.
-    pub(super) fn function_inspect_hook(&mut self, fn_type: &Arc<Type>, hook: &HookFunction) -> Id {
+    pub(super) fn function_inspect_hook(
+        &mut self,
+        fn_type: &Arc<Type>,
+        hook: &HookFunction,
+    ) -> FunctionId {
         let (params, _) = fn_type.fn_types().expect("inspect must be a function type");
         let arg_type = params
             .into_iter()
@@ -32,12 +33,9 @@ impl<'a> Generator<'a> {
             .expect("inspect takes one argument");
         let builtin =
             BuiltinFunction::InspectHook(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        let name = builtin.name();
-        let index = self.get_function_builtin(builtin, |s| {
+        self.get_function_builtin(builtin, |s| {
             let cast = s.function_dynamic_cast(&arg_type);
-            let function = s
-                .function_imported(&hook.module, &hook.name, &hook.type_)
-                .func_id();
+            let function = s.function_named(&hook.module, &hook.name, &hook.type_);
             let arg_vt = s.val_type(&arg_type);
             let value = s.wasm_local(arg_vt);
             let string_vt = s.repr.string.val_type();
@@ -49,9 +47,7 @@ impl<'a> Generator<'a> {
                 .call(function)
                 .end();
             code.finish(s)
-        });
-        let _ = self.add_function_to_globals(name.clone(), index);
-        Id::func(name, index)
+        })
     }
 
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {

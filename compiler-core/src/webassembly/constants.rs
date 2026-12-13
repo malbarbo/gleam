@@ -8,8 +8,8 @@ use super::*;
 
 #[derive(Clone)]
 pub(super) enum WasmConst {
-    /// The value of a global created by the start function, a string or a
-    /// bit array.
+    /// The value of another global: the one of a string or of a bit array,
+    /// which the start function creates, or the one of another constant.
     Global { dest: GlobalId, src: GlobalId },
     Constant {
         global_index: GlobalId,
@@ -20,10 +20,6 @@ pub(super) enum WasmConst {
         type_index: TypeId,
         tag: Option<i32>,
         elements: Vec<TypedConstant>,
-    },
-    Var {
-        global_index: GlobalId,
-        name: EcoString,
     },
 }
 
@@ -47,7 +43,25 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn module_constant(&mut self, module_constant: &TypedModuleConstant) -> Id {
+    /// The global of the constant `name` of the main module.
+    fn constant_global(&mut self, name: &EcoString) -> GlobalId {
+        let constant = self
+            .program
+            .module
+            .definitions
+            .constants
+            .iter()
+            .find(|constant| constant.name == *name)
+            .unwrap_or_else(|| panic!("the constant {name} should be in the main module"));
+        self.module_constant(constant)
+    }
+
+    /// The global of the constant `module_constant` of the main module,
+    /// created on first use.
+    fn module_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
+        if let Some(global) = self.constants.get(&module_constant.name) {
+            return *global;
+        }
         if let Constant::Var {
             constructor: Some(constructor),
             ..
@@ -84,9 +98,8 @@ impl<'a> Generator<'a> {
             if export {
                 let _ = self.wasm_module.exports.add(const_name, global);
             }
-            let id = Id::global(const_name.clone(), global);
-            self.globals.borrow_mut().push(id.clone());
-            return id;
+            self.register_constant(const_name, global);
+            return global;
         }
 
         match &*module_constant.value {
@@ -113,10 +126,7 @@ impl<'a> Generator<'a> {
                     true,
                 );
                 let src = self.string_index(value);
-                self.consts.push(WasmConst::Global {
-                    dest: id.global_id(),
-                    src,
-                });
+                self.consts.push(WasmConst::Global { dest: id, src });
                 id
             }
             Constant::Tuple { elements, .. } => {
@@ -132,7 +142,7 @@ impl<'a> Generator<'a> {
                     true,
                 );
                 self.consts.push(WasmConst::Struct {
-                    global_index: id.global_id(),
+                    global_index: id,
                     type_index,
                     tag: None,
                     elements: elements
@@ -159,7 +169,7 @@ impl<'a> Generator<'a> {
                     true,
                 );
                 self.consts.push(WasmConst::Constant {
-                    global_index: id.global_id(),
+                    global_index: id,
                     value: Box::new(module_constant.value.as_ref().clone()),
                 });
                 id
@@ -201,7 +211,7 @@ impl<'a> Generator<'a> {
                             true,
                         );
                         self.consts.push(WasmConst::Struct {
-                            global_index: id.global_id(),
+                            global_index: id,
                             type_index,
                             tag: None,
                             elements: arguments
@@ -255,7 +265,7 @@ impl<'a> Generator<'a> {
                             .map(|(e, _)| e.value.clone())
                             .collect();
                         self.consts.push(WasmConst::Struct {
-                            global_index: id.global_id(),
+                            global_index: id,
                             type_index,
                             tag: layout.tagged.then_some(index.into()),
                             elements,
@@ -293,12 +303,8 @@ impl<'a> Generator<'a> {
                     )
                 };
                 let id = self.add_const(const_name, val_type, expr, export, true);
-                // Generates the named constant if it is not yet.
-                let _ = self.var_id(&Scope::Global(self.globals.clone()), name, type_);
-                self.consts.push(WasmConst::Var {
-                    global_index: id.global_id(),
-                    name: name.clone(),
-                });
+                let src = self.constant_global(name);
+                self.consts.push(WasmConst::Global { dest: id, src });
                 id
             }
             Constant::BitArray { segments, .. } => {
@@ -314,11 +320,11 @@ impl<'a> Generator<'a> {
                 // is created by the start function.
                 let const_ = match Bits::of_literal(segments, self.repr.float) {
                     Some(bits) => WasmConst::Global {
-                        dest: id.global_id(),
+                        dest: id,
                         src: self.bit_array_global(bits),
                     },
                     None => WasmConst::Constant {
-                        global_index: id.global_id(),
+                        global_index: id,
                         value: Box::new(module_constant.value.as_ref().clone()),
                     },
                 };
@@ -340,7 +346,7 @@ impl<'a> Generator<'a> {
                     true,
                 );
                 self.consts.push(WasmConst::Constant {
-                    global_index: id.global_id(),
+                    global_index: id,
                     value: Box::new(module_constant.value.as_ref().clone()),
                 });
                 id
@@ -452,16 +458,36 @@ impl<'a> Generator<'a> {
                 if let Some(function) = self.constant_function(const_, type_) {
                     let closure = self.closure_of(function, type_);
                     let _ = instructions.global_get(closure);
-                } else if let Some(ValueConstructorVariant::ModuleConstant {
-                    literal, module, ..
-                }) = constructor
+                    return;
+                }
+                match constructor
                     .as_deref()
                     .map(|constructor| &constructor.variant)
-                    && (*module != self.program.module.name || is_generic_type(&literal.type_()))
                 {
-                    self.constant_value(instructions, literal, type_);
-                } else {
-                    self.expression_var(scope, instructions, name, type_, None);
+                    // In a guard, a variable of its clause or of the function.
+                    Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
+                        self.local_variable(scope, instructions, name, *location);
+                    }
+                    Some(ValueConstructorVariant::ModuleConstant {
+                        literal, module, ..
+                    }) if *module != self.program.module.name
+                        || is_generic_type(&literal.type_()) =>
+                    {
+                        self.constant_value(instructions, literal, type_);
+                    }
+                    Some(ValueConstructorVariant::ModuleConstant { .. }) => {
+                        let global = self.constant_global(name);
+                        let _ = if self.is_ref_non_null(type_) {
+                            instructions.global_as_non_null(global)
+                        } else {
+                            instructions.global_get(global)
+                        };
+                    }
+                    Some(
+                        ValueConstructorVariant::ModuleFn { .. }
+                        | ValueConstructorVariant::Record { .. },
+                    )
+                    | None => panic!("{name} should be a constant or a local variable"),
                 }
             }
             Constant::BitArray { segments, .. } => {
@@ -504,9 +530,7 @@ impl<'a> Generator<'a> {
     ) -> Option<FunctionId> {
         let _ = type_.fn_types()?;
         let target = constant_target(constant)?;
-        let global = Scope::Global(self.globals.clone());
-        let id = self.static_target_id(&global, target, type_);
-        matches!(id.kind, IdKind::Func).then(|| id.func_id())
+        Some(self.static_target_id(target, type_))
     }
 
     /// Pushes the value of the constant `constant` used with type `type_`. A
@@ -517,38 +541,51 @@ impl<'a> Generator<'a> {
         constant: &TypedConstant,
         type_: &Arc<Type>,
     ) {
-        // A module constant names no local variables.
-        let global = Scope::Global(self.globals.clone());
         if let Some(function) = self.constant_function(constant, type_) {
             let closure = self.closure_of(function, type_);
             let _ = instructions.global_get(closure);
         } else if is_generic_type(&constant.type_()) {
             let constant = Monomorphizer::with_bound(&constant.type_(), type_).constant(constant);
-            self._constant(&global, instructions, &constant);
+            self._constant(&Scope::default(), instructions, &constant);
         } else {
-            self._constant(&global, instructions, constant);
+            self._constant(&Scope::default(), instructions, constant);
         }
     }
 
-    pub(super) fn add_const(
+    fn add_const(
         &mut self,
         name: &EcoString,
         val_type: ValType,
         expr: ConstExpr,
         export: bool,
         mutable: bool,
-    ) -> Id {
-        let index = self
+    ) -> GlobalId {
+        let global = self.add_global(name, val_type, expr, mutable);
+        if export {
+            let _ = self.wasm_module.exports.add(name, global);
+        }
+        self.register_constant(name, global);
+        global
+    }
+
+    fn register_constant(&mut self, name: &EcoString, global: GlobalId) {
+        let previous = self.constants.insert(name.clone(), global);
+        assert!(previous.is_none(), "the constant {name} has two globals");
+    }
+
+    pub(super) fn add_global(
+        &mut self,
+        name: &str,
+        val_type: ValType,
+        expr: ConstExpr,
+        mutable: bool,
+    ) -> GlobalId {
+        let global = self
             .wasm_module
             .globals
             .add_local(val_type, mutable, false, expr);
-        self.wasm_module.globals.get_mut(index).name = Some(name.to_string());
-        if export {
-            let _ = self.wasm_module.exports.add(name, index);
-        }
-        let id = Id::global(name.clone(), index);
-        self.globals.borrow_mut().push(id.clone());
-        id
+        self.wasm_module.globals.get_mut(global).name = Some(name.to_string());
+        global
     }
 
     /// Creates the constants of the module. It is generated before the start
@@ -559,7 +596,6 @@ impl<'a> Generator<'a> {
     pub(super) fn function_constants(&mut self) -> FunctionId {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);
-        let scope = Scope::Global(self.globals.clone());
         for const_ in self.consts.clone() {
             match const_ {
                 WasmConst::Global { dest, src } => {
@@ -570,7 +606,7 @@ impl<'a> Generator<'a> {
                     value,
                 } => {
                     let _ = instructions
-                        .constant(self, &scope, &value)
+                        .constant(self, &Scope::default(), &value)
                         .global_set(global_index);
                 }
                 WasmConst::Struct {
@@ -583,13 +619,8 @@ impl<'a> Generator<'a> {
                         let _ = instructions.i32_const(tag);
                     }
                     let _ = instructions
-                        .constants(self, &scope, &elements)
+                        .constants(self, &Scope::default(), &elements)
                         .struct_new(type_index)
-                        .global_set(global_index);
-                }
-                WasmConst::Var { global_index, name } => {
-                    let _ = instructions
-                        .global_get(self.find_global_expect(&name).global_id())
                         .global_set(global_index);
                 }
             }

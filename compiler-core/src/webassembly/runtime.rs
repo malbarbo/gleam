@@ -212,8 +212,7 @@ impl<'a> Generator<'a> {
         name: &str,
         type_: Arc<Type>,
     ) -> FunctionId {
-        self.function_imported(module, &name.into(), &type_)
-            .func_id()
+        self.function_named(module, &name.into(), &type_)
     }
 
     /// `type_` with each external type represented by the runtime replaced
@@ -270,9 +269,9 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         name: &EcoString,
         type_: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         let type_ = self.represent(type_);
-        self.function_imported(module, name, &type_)
+        self.function_named(module, name, &type_)
     }
 
     /// Registers the types of the runtime, which programs don't import.
@@ -317,7 +316,6 @@ impl<'a> Generator<'a> {
         return_: Arc<Type>,
     ) -> FunctionId {
         let type_ = self.represent(&type_::fn_(arguments, return_));
-        self.function_imported(&module.into(), &name.into(), &type_)
-            .func_id()
+        self.function_named(&module.into(), &name.into(), &type_)
     }
 }

@@ -62,9 +62,9 @@ impl Generator<'_> {
         builtin: BuiltinFunctionExternal,
         function: &TypedFunction,
         module: &EcoString,
-    ) -> Id {
+    ) -> FunctionId {
         let name = ecow::eco_format!("{}_checked@{module}", builtin.name());
-        if let Some(id) = self.find_global(&name) {
+        if let Some(id) = self.find_function(&name) {
             return id;
         }
         let int_vt = self.repr.int.val_type();
@@ -93,7 +93,8 @@ impl Generator<'_> {
             });
         let _ = instructions.local_get(result).float_to_int_sat().end();
         let index = code.finish(self);
-        self.add_function_to_globals(name, index)
+        self.register_function(name, index);
+        index
     }
 
     /// `name(a, b, location..)`, with the values of `push_failure_location`.

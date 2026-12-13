@@ -397,10 +397,13 @@ impl Generator<'_> {
                     self.constant_value(instructions, literal, &type_::int());
                 }
                 Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
-                    let location = Some(*location);
-                    self.expression_var(scope, instructions, name, &type_::int(), location);
+                    self.local_variable(scope, instructions, name, *location);
                 }
-                _ => self.expression_var(scope, instructions, name, &type_::int(), None),
+                Some(
+                    ValueConstructorVariant::ModuleFn { .. }
+                    | ValueConstructorVariant::Record { .. },
+                )
+                | None => panic!("the size {name} should be a constant or a local variable"),
             },
             BitArraySize::Block { inner, .. } => self.bit_array_size(scope, instructions, inner),
             BitArraySize::BinaryOperator {

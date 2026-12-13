@@ -19,19 +19,15 @@ pub(super) enum StaticTarget<'a> {
 }
 
 impl<'a> Generator<'a> {
-    pub(super) fn add_function_to_globals(&mut self, name: EcoString, index: FunctionId) -> Id {
-        let id = Id::func(name, index);
-        self.globals.borrow_mut().push(id.clone());
-        id
+    /// Names the function `id` in `functions`. Two functions with the same
+    /// name would be two functions where the program has one.
+    pub(super) fn register_function(&mut self, name: EcoString, id: FunctionId) {
+        let previous = self.functions.insert(name.clone(), id);
+        assert!(previous.is_none(), "two functions have the name {name}");
     }
 
-    pub(super) fn find_global(&self, name: &str) -> Option<Id> {
-        find_global(name, &self.globals)
-    }
-
-    pub(super) fn find_global_expect(&self, name: &str) -> Id {
-        self.find_global(name)
-            .unwrap_or_else(|| panic!("global \"{name}\" to be registered"))
+    pub(super) fn find_function(&self, name: &str) -> Option<FunctionId> {
+        self.functions.get(name).copied()
     }
 
     pub(super) fn functions(&mut self) {
@@ -68,84 +64,40 @@ impl<'a> Generator<'a> {
                 self.function(function, module, true, base_name.clone())
             };
             if generic || function.external_webassembly.is_some() {
-                let _ = self.wasm_module.exports.add(&base_name, id.func_id());
+                let _ = self.wasm_module.exports.add(&base_name, id);
             }
             if is_main_funtion(function) {
-                self.main = Some(id.func_id());
-                self.main_start = self.main_start(id.func_id(), &type_);
+                self.main = Some(id);
+                self.main_start = self.main_start(id, &type_);
             }
         }
-    }
-
-    fn var(&mut self, name: &EcoString, required_type: &Arc<Type>) -> Id {
-        if is_generic_type(required_type) {
-            panic!("generic type should not reach code generation: {required_type:#?}");
-        }
-
-        for module_constant in &self.program.module.definitions.constants {
-            if &module_constant.name == name {
-                assert!(required_type.same_as(&module_constant.type_));
-                return self.module_constant(module_constant);
-            }
-        }
-
-        for function in &self.program.module.definitions.functions {
-            if function_name(function) == name {
-                let module = &self.program.module.name;
-                if function.external_webassembly.is_some() {
-                    return self.function_external(function, module, required_type);
-                }
-                let export = function.publicity.is_public();
-                let base_name = function_name(function).into();
-                return if is_generic_type(&function_type(function)) {
-                    self.function_generic(function, module, required_type, export, base_name)
-                } else {
-                    self.function(function, module, export, base_name)
-                };
-            }
-        }
-
-        panic!("module value {name} should be a constant or a function");
     }
 
     /// The id of the function `target` used with type `type_`.
     pub(super) fn static_target_id(
         &mut self,
-        scope: &Scope,
         target: StaticTarget<'_>,
         type_: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         match target {
-            StaticTarget::Function { module, name } if *module != self.program.module.name => {
-                self.function_imported(module, name, type_)
-            }
-            StaticTarget::Function { name, .. } | StaticTarget::Constructor(name) => {
-                self.var_id(scope, name, type_)
-            }
+            StaticTarget::Function { module, name } => self.function_named(module, name, type_),
+            StaticTarget::Constructor(name) => self.constructor_function(name, type_),
         }
     }
 
-    pub(super) fn var_id(&mut self, scope: &Scope, name: &EcoString, type_: &Arc<Type>) -> Id {
-        // A constructor is looked up in the module of its type first, as the
-        // scope may have a constructor with the same name of another module,
-        // like `Error` of a custom type and `gleam.Error`.
-        if let Some(variant) = {
-            let return_type = type_.fn_types().map_or(type_.clone(), |(_, r)| r);
-            return_type
-                .named_type_information()
-                .and_then(|(module, _, _)| self.variants.get(&(module, name.clone())).cloned())
-        } {
-            let id = if let Some((params, return_)) = type_.fn_types() {
-                self.variant_constructor(params, return_, variant)
-            } else {
-                self.variant_constructor(vec![], type_.clone(), variant)
-            };
-            Id::func(name.clone(), id)
-        } else if let Some(id) = scope.find(name) {
-            id
-        } else {
-            self.var(name, type_)
-        }
+    /// The function of the constructor `name` used with type `type_`, the one
+    /// of its values when it has no fields.
+    pub(super) fn constructor_function(
+        &mut self,
+        name: &EcoString,
+        type_: &Arc<Type>,
+    ) -> FunctionId {
+        let (params, return_) = type_.fn_types().unwrap_or_else(|| (vec![], type_.clone()));
+        let (module, _, _) = return_
+            .named_type_information()
+            .expect("the type of a constructor");
+        let variant = self.variant_expect(module, name.clone());
+        self.variant_constructor(params, return_, variant)
     }
 
     pub(super) fn allocate_specialization(&mut self) -> u32 {
@@ -175,14 +127,14 @@ impl<'a> Generator<'a> {
         specialization: u32,
         local_functions: HashMap<SrcSpan, Rc<LocalFunction>>,
         known_arguments: HashMap<SrcSpan, Known>,
-    ) -> Id {
+    ) -> FunctionId {
         let params = self.val_types(function_params_types(&function));
         let results = self.val_types(iter::once(function.return_type.clone()));
         let index = self.allocate_placeholder_function(&name, &params, &results);
-        let id = self.add_function_to_globals(name.clone(), index);
+        self.register_function(name.clone(), index);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
-            return id;
+            return index;
         }
         let saved_module_name = std::mem::replace(&mut self.current_module_name, module.clone());
         let saved_local_functions = std::mem::replace(&mut self.local_functions, local_functions);
@@ -201,11 +153,7 @@ impl<'a> Generator<'a> {
             code.count_stack_depth(self.stack_depth().0);
         }
         let mut instructions = code.extend_instructions(self);
-        let scope = Scope::with_params(
-            Scope::Global(self.globals.clone()),
-            &function.arguments,
-            &param_ids,
-        );
+        let scope = Scope::default().with_params(&function.arguments, &param_ids);
         let line = self.set_call_line(None);
         if counts_stack_depth {
             self.enter_stack_depth(
@@ -215,16 +163,10 @@ impl<'a> Generator<'a> {
                 function.location.start,
             );
         }
-        self.statements(
-            &mut instructions,
-            scope.clone(),
-            &locals,
-            &function.body,
-            true,
-        );
+        self.statements(&mut instructions, scope, &locals, &function.body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
-        self.record_return(&scope, index, &function.return_type, &function.body);
+        self.record_return(index, &function.return_type, &function.body);
         self.local_functions = saved_local_functions;
         self.specialization = saved_specialization;
         self.specializations.known_arguments = saved_known_arguments;
@@ -238,7 +180,7 @@ impl<'a> Generator<'a> {
         replace_function_body(&mut self.wasm_module, index, real_id);
         self.record_call_lines_function(index, function_name(&function).clone());
         self.current_module_name = saved_module_name;
-        id
+        index
     }
 
     fn function(
@@ -247,8 +189,8 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         export: bool,
         base_name: EcoString,
-    ) -> Id {
-        if let Some(id) = self.find_global(&base_name) {
+    ) -> FunctionId {
+        if let Some(id) = self.find_function(&base_name) {
             return id;
         }
         let specialization = self.allocate_specialization();
@@ -267,7 +209,7 @@ impl<'a> Generator<'a> {
             HashMap::new(),
         );
         if export {
-            let _ = self.wasm_module.exports.add(&base_name, id.func_id());
+            let _ = self.wasm_module.exports.add(&base_name, id);
         }
         id
     }
@@ -279,9 +221,9 @@ impl<'a> Generator<'a> {
         required_type: &Arc<Type>,
         export: bool,
         base_name: EcoString,
-    ) -> Id {
+    ) -> FunctionId {
         let name = mangle(&base_name, required_type);
-        if let Some(id) = self.find_global(&name) {
+        if let Some(id) = self.find_function(&name) {
             return id;
         }
         let specialization = self.allocate_specialization();
@@ -299,7 +241,7 @@ impl<'a> Generator<'a> {
             HashMap::new(),
         );
         if export {
-            let _ = self.wasm_module.exports.add(&name, id.func_id());
+            let _ = self.wasm_module.exports.add(&name, id);
         }
         id
     }
@@ -326,32 +268,44 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn function_imported(
+    /// The function `name` of the module `module` used with type `type_`.
+    pub(super) fn function_named(
         &mut self,
-        module_name: &EcoString,
-        fn_name: &EcoString,
-        required_type: &Arc<Type>,
-    ) -> Id {
-        let function = self.program.function(module_name, fn_name);
+        module: &EcoString,
+        name: &EcoString,
+        type_: &Arc<Type>,
+    ) -> FunctionId {
+        let function = self.program.function(module, name);
         if function.external_webassembly.is_some() {
-            return self.function_external(function, module_name, required_type);
+            return self.function_external(function, module, type_);
         }
-        let base_name = imported_base_name(module_name, fn_name);
+        let is_main = *module == self.program.module.name;
+        let export = is_main && function.publicity.is_public();
+        let base_name = self.base_name(module, name);
         if is_generic_type(&function_type(function)) {
-            self.function_generic(function, module_name, required_type, false, base_name)
+            self.function_generic(function, module, type_, export, base_name)
         } else {
-            self.function(function, module_name, false, base_name)
+            self.function(function, module, export, base_name)
+        }
+    }
+
+    /// The name in the WebAssembly module of the function `name` of the module
+    /// `module`, which is qualified when it is not in the main one.
+    pub(super) fn base_name(&self, module: &EcoString, name: &EcoString) -> EcoString {
+        if *module == self.program.module.name {
+            name.clone()
+        } else {
+            ecow::eco_format!("{module}.{name}")
         }
     }
 
     /// Returns the function `fun` statically names, if any, so a call to it
     /// can be emitted as a direct `call` instead of a `call_ref` on a
     /// function reference.
-    pub(super) fn static_callee(&mut self, scope: &Scope, fun: &TypedExpr) -> Option<FunctionId> {
+    pub(super) fn static_callee(&mut self, fun: &TypedExpr) -> Option<FunctionId> {
         // Local functions take their captures, see `local_function_of`
         let target = static_target(fun)?;
-        let id = self.static_target_id(scope, target, &fun.type_());
-        matches!(id.kind, IdKind::Func).then(|| id.func_id())
+        Some(self.static_target_id(target, &fun.type_()))
     }
 }
 
@@ -390,12 +344,6 @@ pub(super) fn mangle(name: &EcoString, type_: &Arc<Type>) -> EcoString {
     } else {
         name.clone() + "::" + type_name.replace(" ", "")
     }
-}
-
-/// The base name of the function `name` imported from the module `module`,
-/// qualified to avoid collisions.
-pub(super) fn imported_base_name(module: &EcoString, name: &EcoString) -> EcoString {
-    format!("{module}.{name}").into()
 }
 
 /// The name of the constructor `constructor`, written as `name`: an imported

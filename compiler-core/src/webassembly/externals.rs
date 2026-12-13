@@ -483,7 +483,7 @@ impl<'a> Generator<'a> {
         function: &TypedFunction,
         module: &EcoString,
         required_type: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         let (external_module, fname, _) = function
             .external_webassembly
             .as_ref()
@@ -540,7 +540,7 @@ impl<'a> Generator<'a> {
                 }
                 // Created on first use, also for externals declared in
                 // imported modules.
-                Id::func(fname.clone(), self.get_function_builtin_external(builtin))
+                self.get_function_builtin_external(builtin)
             }
         }
     }
@@ -554,15 +554,16 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         module: &EcoString,
         type_: &Arc<Type>,
-    ) -> Id {
+    ) -> FunctionId {
         self.calls_host |= !self.program.is_runtime(module);
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
-        if let Some(id) = self.find_global(&import_name) {
+        if let Some(id) = self.find_function(&import_name) {
             return id;
         }
         let index = self.function_host_call(&host_module, name, type_);
-        self.add_function_to_globals(import_name, index)
+        self.register_function(import_name, index);
+        index
     }
 }
 

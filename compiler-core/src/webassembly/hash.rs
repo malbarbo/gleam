@@ -35,15 +35,12 @@ pub(super) const MULTIPLIER: i32 = 0x0100_0193;
 
 impl<'a> Generator<'a> {
     /// The `hash` external with the type `fn(T) -> Int`.
-    pub(super) fn function_hash_external(&mut self, fn_type: &Arc<Type>) -> Id {
+    pub(super) fn function_hash_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
         let (params, _) = fn_type.fn_types().expect("hash must be a function type");
         let arg_type = params.into_iter().next().expect("hash takes one argument");
         let builtin =
             BuiltinFunction::HashExternal(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        let name = builtin.name();
-        let index = self.get_function_builtin(builtin, |s| s.code_hash_external(&arg_type));
-        let _ = self.add_function_to_globals(name.clone(), index);
-        Id::func(name, index)
+        self.get_function_builtin(builtin, |s| s.code_hash_external(&arg_type))
     }
 
     fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {

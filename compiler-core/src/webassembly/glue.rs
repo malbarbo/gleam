@@ -97,30 +97,36 @@ impl<'a> Generator<'a> {
 
     /// The glue of the Rust function `name` with the Gleam type `fn_type`,
     /// created on first use.
-    pub(super) fn function_rust(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> Id {
+    pub(super) fn function_rust(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> FunctionId {
         let glue_name: EcoString = format!("{name}@glue").into();
-        if let Some(id) = self.find_global(&glue_name) {
+        if let Some(id) = self.find_function(&glue_name) {
             return id;
         }
         let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
         let index = self.code_rust_glue(name, &params, &return_);
-        self.add_function_to_globals(glue_name, index)
+        self.register_function(glue_name, index);
+        index
     }
 
     /// The Rust function `name`, which takes wasm numbers and returns one, or
     /// nothing when the result of the Gleam type `fn_type` is `Nil`.
-    pub(super) fn function_rust_numbers(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> Id {
+    pub(super) fn function_rust_numbers(
+        &mut self,
+        name: &EcoString,
+        fn_type: &Arc<Type>,
+    ) -> FunctionId {
         let target = self.rust_function(name);
         let (params, return_) = fn_type.fn_types().expect("a function of wasm numbers");
         if !return_.is_nil() {
-            return Id::func(name.clone(), target);
+            return target;
         }
         let glue_name: EcoString = format!("{name}@glue").into();
-        if let Some(id) = self.find_global(&glue_name) {
+        if let Some(id) = self.find_function(&glue_name) {
             return id;
         }
         let index = self.code_environment_call(&glue_name, target, &params, &return_);
-        self.add_function_to_globals(glue_name, index)
+        self.register_function(glue_name, index);
+        index
     }
 
     fn code_rust_glue(
@@ -203,11 +209,11 @@ impl<'a> Generator<'a> {
         name: EcoString,
         code: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        if let Some(id) = self.find_global(&name) {
-            return id.func_id();
+        if let Some(id) = self.find_function(&name) {
+            return id;
         }
         let index = code(self);
-        let _ = self.add_function_to_globals(name, index);
+        self.register_function(name, index);
         index
     }
 

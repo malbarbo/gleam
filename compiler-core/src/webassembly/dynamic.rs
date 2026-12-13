@@ -64,11 +64,10 @@ enum Cast {
 
 impl<'a> Generator<'a> {
     /// The `dynamic_cast` external with the type `fn(T) -> Dynamic`.
-    pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> Id {
+    pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
         let (params, _) = fn_type.fn_types().expect("cast must be a function type");
         let arg_type = params.into_iter().next().expect("cast takes one argument");
-        let index = self.function_dynamic_cast(&arg_type);
-        Id::func(DYNAMIC_CAST.into(), index)
+        self.function_dynamic_cast(&arg_type)
     }
 
     /// `dynamic_cast(T)`, `fn(T) -> Dynamic`.
@@ -482,9 +481,7 @@ impl<'a> Generator<'a> {
 
     /// `(anyref) -> String`: the text of a boxed value of type `T`.
     fn code_dynamic_inspect(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let inspect = self
-            .function_inspect(&type_::fn_(vec![type_.clone()], type_::string()))
-            .func_id();
+        let inspect = self.function_inspect(&type_::fn_(vec![type_.clone()], type_::string()));
         let string_vt = self.repr.string.val_type();
         // params
         let value = self.wasm_local(ANYREF);

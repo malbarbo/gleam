@@ -257,16 +257,16 @@ impl<'a> Generator<'a> {
                 .all(|constructor| constructor.arguments.is_empty())
             {
                 // The values are exported for the host, a value is used by
-                // its index (see `expression_var`).
+                // its index (see `constructor_value`).
                 if custom_type.publicity.is_public() && module_name == self.program.module.name {
                     for (value, constructor) in custom_type.constructors.iter().enumerate() {
-                        let _ = self.add_const(
+                        let global = self.add_global(
                             &constructor.name,
                             ValType::I32,
                             ConstExpr::Value(Value::I32(value as i32)),
-                            true,
                             false,
                         );
+                        let _ = self.wasm_module.exports.add(&constructor.name, global);
                     }
                 }
                 CustomType::Enum {

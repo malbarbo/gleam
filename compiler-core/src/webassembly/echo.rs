@@ -44,17 +44,12 @@ impl<'a> Generator<'a> {
 
         let (dest, expr) = locals.for_echo(echo);
 
-        let expr = match expr {
-            Ok(expr) => expr,
-            Err(name) => self.var_id(scope, name, &echo.type_()).local_id(),
-        };
-
         if let Some(expression) = expression {
             let _ = instructions.expression(self, locals, scope.clone(), expression);
         } else {
             // `|> echo` prints the value of the previous step
             let previous = scope
-                .find_local(&PIPE_VARIABLE.into())
+                .find_local(PIPE_VARIABLE)
                 .expect("echo with no previous step in a pipe");
             let _ = instructions.local_get(previous);
         }
@@ -133,15 +128,12 @@ impl<'a> Generator<'a> {
         let (module, line) = self.source_location(echo.location().start);
         let file = self.string_index(&self.program.source_file(&module));
         let type_ = echo.type_();
-        let expr = match locals.for_echo(echo).1 {
-            Ok(expr) => expr,
-            Err(name) => self.var_id(scope, name, &type_).local_id(),
-        };
+        let (_, expr) = locals.for_echo(echo);
         if let Some(expression) = expression {
             let _ = instructions.expression(self, locals, scope.clone(), expression);
         } else {
             let previous = scope
-                .find_local(&PIPE_VARIABLE.into())
+                .find_local(PIPE_VARIABLE)
                 .expect("echo with no previous step in a pipe");
             let _ = instructions.local_get(previous);
         }
@@ -175,9 +167,7 @@ impl<'a> Generator<'a> {
             }
         }
         let cast = self.function_dynamic_cast(&type_);
-        let function = self
-            .function_imported(&hook.module, &hook.name, &hook.type_)
-            .func_id();
+        let function = self.function_named(&hook.module, &hook.name, &hook.type_);
         let _ = instructions
             .local_get(expr)
             .call(cast)

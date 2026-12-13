@@ -53,7 +53,7 @@ impl<'a> Generator<'a> {
         function: AnonymousFunction<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
-    ) -> Id {
+    ) -> FunctionId {
         let AnonymousFunction {
             location,
             type_,
@@ -76,7 +76,7 @@ impl<'a> Generator<'a> {
             .collect_vec();
         let results = self.val_types(iter::once(return_.clone()));
         let index = self.allocate_placeholder_function(&name, &params, &results);
-        let id = self.add_function_to_globals(name.clone(), index);
+        self.register_function(name.clone(), index);
         let locals = Locals::new(self, arguments, body);
         let param_ids = locals.param_ids();
         let closure_local = closure_param.map(|val_type| self.wasm_local(val_type));
@@ -108,20 +108,20 @@ impl<'a> Generator<'a> {
             }
         }
         // The variables bound in the body shadow the captures
-        let mut scope = Scope::Global(self.globals.clone());
+        let mut scope = Scope::default();
         for (capture, local) in captures.iter().zip(captures_locals) {
             scope = scope.insert_local(capture.name.clone(), local);
             self.wasm_module.locals.get_mut(local).name = Some(capture.name.to_string());
         }
-        let scope = Scope::with_params(scope, arguments, &param_ids);
+        let scope = scope.with_params(arguments, &param_ids);
         let line = self.set_call_line(None);
         if counts_stack_depth {
             self.enter_stack_depth(&mut instructions, &locals, scope.clone(), location.start);
         }
-        self.statements(&mut instructions, scope.clone(), &locals, body, true);
+        self.statements(&mut instructions, scope, &locals, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
-        self.record_return(&scope, index, &return_, body);
+        self.record_return(index, &return_, body);
         let _ = instructions.end();
 
         for (local_id, lname) in locals.names() {
@@ -130,7 +130,7 @@ impl<'a> Generator<'a> {
         let real_id = code.finish(self);
         replace_function_body(&mut self.wasm_module, index, real_id);
         self.record_call_lines_function(index, "<anonymous>".into());
-        id
+        index
     }
 
     pub(super) fn function_local(
@@ -139,8 +139,8 @@ impl<'a> Generator<'a> {
         function: AnonymousFunction<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
-    ) -> Id {
-        if let Some(id) = self.find_global(&name) {
+    ) -> FunctionId {
+        if let Some(id) = self.find_function(&name) {
             return id;
         }
         self._function_local(name, function, closure, captures)
@@ -296,7 +296,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.local_get(local);
         }
         let _ = instructions.expressions(self, locals, scope, arguments);
-        let _ = instructions.call_maybe_tail(id.func_id(), tail);
+        let _ = instructions.call_maybe_tail(id, tail);
     }
 
     /// The code of the local function `info`, whose first params are its
@@ -304,8 +304,8 @@ impl<'a> Generator<'a> {
     pub(super) fn local_function_code(&mut self, info: &LocalFunction) -> FunctionId {
         let type_ = info.type_();
         let name = function_literal_name(info.location, &type_, info.specialization);
-        if let Some(id) = self.find_global(&name) {
-            return id.func_id();
+        if let Some(id) = self.find_function(&name) {
+            return id;
         }
         let variables = Variables::of(&info.arguments, &info.body);
         let nested = collect_local_functions(&variables, info.specialization, &info.enclosing);
@@ -323,7 +323,7 @@ impl<'a> Generator<'a> {
         for location in nested_locations {
             let _ = self.local_functions.remove(&location);
         }
-        id.func_id()
+        id
     }
 
     pub(super) fn local_function_definition(
@@ -358,14 +358,7 @@ pub(super) fn hidden_name(info: &LocalFunction, capture: &str) -> EcoString {
 
 /// The locals of `scope` with the captured variables `names`.
 fn scope_locals(scope: &Scope, names: impl IntoIterator<Item = EcoString>) -> Vec<LocalId> {
-    names
-        .into_iter()
-        .map(|name| {
-            scope
-                .find_local(&name)
-                .unwrap_or_else(|| panic!("captured variable {name} should be in scope"))
-        })
-        .collect()
+    names.into_iter().map(|name| scope.local(&name)).collect()
 }
 
 /// The name of the scope entry with the closure of the local function `info`.

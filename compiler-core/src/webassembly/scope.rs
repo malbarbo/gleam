@@ -4,8 +4,8 @@
 //! The names in scope in a function, and the wasm locals that its code needs.
 
 use ecow::EcoString;
-use std::{cell::RefCell, collections::HashMap, ptr, rc::Rc, sync::Arc};
-use walrus::{FunctionId, GlobalId, LocalId, ValType};
+use std::{collections::HashMap, ptr, rc::Rc, sync::Arc};
+use walrus::{LocalId, ValType};
 
 use crate::{
     ast::{
@@ -26,120 +26,50 @@ use vec1::Vec1;
 
 use super::{Generator, divisor_is_safe};
 
-#[derive(Clone, PartialEq)]
-pub(super) enum IdKind {
-    Global,
-    Func,
-    Local,
-}
+/// The local variables in scope. A clone shares the variables, and the ones
+/// added to it are not in the original.
+#[derive(Clone, Default)]
+pub(super) struct Scope(Option<Rc<Variable>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum IdIndex {
-    Global(GlobalId),
-    Func(FunctionId),
-    Local(LocalId),
-}
-
-#[derive(Clone)]
-pub(super) struct Id {
-    pub kind: IdKind,
-    pub name: EcoString,
-    pub index: IdIndex,
-}
-
-impl Id {
-    pub(super) fn global(name: EcoString, index: GlobalId) -> Id {
-        Id {
-            kind: IdKind::Global,
-            name,
-            index: IdIndex::Global(index),
-        }
-    }
-
-    pub(super) fn func(name: EcoString, index: FunctionId) -> Id {
-        Id {
-            kind: IdKind::Func,
-            name,
-            index: IdIndex::Func(index),
-        }
-    }
-
-    fn local(name: EcoString, index: LocalId) -> Id {
-        Id {
-            kind: IdKind::Local,
-            name,
-            index: IdIndex::Local(index),
-        }
-    }
-
-    pub(super) fn global_id(&self) -> GlobalId {
-        match self.index {
-            IdIndex::Global(id) => id,
-            IdIndex::Func(_) | IdIndex::Local(_) => panic!("expected global id"),
-        }
-    }
-
-    pub(super) fn func_id(&self) -> FunctionId {
-        match self.index {
-            IdIndex::Func(id) => id,
-            IdIndex::Global(_) | IdIndex::Local(_) => panic!("expected function id"),
-        }
-    }
-
-    pub(super) fn local_id(&self) -> LocalId {
-        match self.index {
-            IdIndex::Local(id) => id,
-            IdIndex::Global(_) | IdIndex::Func(_) => panic!("expected local id"),
-        }
-    }
-}
-
-pub(super) fn find_global(name: &str, globals: &RefCell<Vec<Id>>) -> Option<Id> {
-    globals.borrow().iter().find(|id| id.name == name).cloned()
-}
-
-#[derive(Clone)]
-pub(super) enum Scope {
-    Global(Rc<RefCell<Vec<Id>>>),
-    Entry(Id, Rc<Scope>),
+struct Variable {
+    name: EcoString,
+    local: LocalId,
+    outer: Scope,
 }
 
 impl Scope {
-    /// The scope `base` extended with the params.
-    pub(super) fn with_params(base: Scope, args: &[TypedArg], param_ids: &[LocalId]) -> Scope {
-        let mut scope = base;
-        for (arg, &index) in args.iter().zip(param_ids) {
+    /// The scope extended with the params.
+    pub(super) fn with_params(mut self, args: &[TypedArg], param_ids: &[LocalId]) -> Scope {
+        for (arg, &local) in args.iter().zip(param_ids) {
             if let Some(name) = arg.get_variable_name() {
-                scope = scope.insert_local(name.clone(), index);
+                self = self.insert_local(name.clone(), local);
             }
         }
-        scope
+        self
     }
 
-    pub(super) fn insert_local(&self, name: EcoString, index: LocalId) -> Scope {
-        Scope::Entry(Id::local(name, index), self.clone().into())
+    pub(super) fn insert_local(&self, name: EcoString, local: LocalId) -> Scope {
+        Scope(Some(Rc::new(Variable {
+            name,
+            local,
+            outer: self.clone(),
+        })))
     }
 
-    pub(super) fn find(&self, name: &EcoString) -> Option<Id> {
-        match self {
-            Scope::Global(globals) => find_global(name, globals),
-            Scope::Entry(id, _scope) if &id.name == name => Some(id.clone()),
-            Scope::Entry(_id, scope) => scope.find(name),
+    pub(super) fn find_local(&self, name: &str) -> Option<LocalId> {
+        let mut scope = self;
+        while let Some(variable) = &scope.0 {
+            if variable.name == name {
+                return Some(variable.local);
+            }
+            scope = &variable.outer;
         }
+        None
     }
 
-    /// Finds a local variable, without looking at the globals.
-    pub(super) fn find_local(&self, name: &EcoString) -> Option<LocalId> {
-        match self {
-            Scope::Global(_) => None,
-            Scope::Entry(id, _scope) if &id.name == name => Some(id.local_id()),
-            Scope::Entry(_id, scope) => scope.find_local(name),
-        }
-    }
-
-    fn find_expect(&self, name: &EcoString) -> Id {
-        self.find(name)
-            .unwrap_or_else(|| panic!("variable \"{name}\" to be in scope"))
+    pub(super) fn local(&self, name: &str) -> LocalId {
+        self.find_local(name)
+            .unwrap_or_else(|| panic!("the variable {name} should be in scope"))
     }
 }
 
@@ -252,14 +182,14 @@ impl Locals {
         let left = if let Some(name) = left.var_name()
             && left.is_local_var()
         {
-            scope.find_expect(name).local_id()
+            scope.local(name)
         } else {
             self._get(LocalKey::new(LocalKind::DivOperand, left))
         };
         let right = if let Some(name) = right.var_name()
             && right.is_local_var()
         {
-            scope.find_expect(name).local_id()
+            scope.local(name)
         } else {
             self._get(LocalKey::new(LocalKind::DivOperand, right))
         };
@@ -294,12 +224,12 @@ impl Locals {
         right: &TypedClauseGuard,
     ) -> (LocalId, LocalId) {
         let left = if let ClauseGuard::Var { name, .. } = left {
-            scope.find_expect(name).local_id()
+            scope.local(name)
         } else {
             self._get(LocalKey::new(LocalKind::DivOperand, left))
         };
         let right = if let ClauseGuard::Var { name, .. } = right {
-            scope.find_expect(name).local_id()
+            scope.local(name)
         } else {
             self._get(LocalKey::new(LocalKind::DivOperand, right))
         };
@@ -442,23 +372,16 @@ impl Locals {
         // the number of written bytes
         let key = LocalKey::new(LocalKind::EchoWritten, echo);
         self._insert_with_val_type(generator, key, ValType::I32);
-        if !echo.is_var() {
-            let key = LocalKey::new(LocalKind::Echo, echo);
-            self._insert(generator, key, &echo.type_(), "echo", echo.location());
-        }
+        let key = LocalKey::new(LocalKind::Echo, echo);
+        self._insert(generator, key, &echo.type_(), "echo", echo.location());
     }
 
-    pub(super) fn for_echo<'echo>(
-        &self,
-        echo: &'echo TypedExpr,
-    ) -> (LocalId, Result<LocalId, &'echo EcoString>) {
+    /// The local of the number of bytes that `echo` writes, and the one of its
+    /// value.
+    pub(super) fn for_echo(&self, echo: &TypedExpr) -> (LocalId, LocalId) {
         (
             self._get(LocalKey::new(LocalKind::EchoWritten, echo)),
-            if let Some(name) = echo.var_name() {
-                Err(name)
-            } else {
-                Ok(self._get(LocalKey::new(LocalKind::Echo, echo)))
-            },
+            self._get(LocalKey::new(LocalKind::Echo, echo)),
         )
     }
 

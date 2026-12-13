@@ -23,16 +23,16 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         name: &EcoString,
         function: &TypedFunction,
-    ) -> Id {
+    ) -> FunctionId {
         let (params, return_) = function_type(function)
             .fn_types()
             .expect("an external function");
         // A function of a Gleam module is `module.name`, see
-        // `imported_base_name`. Two externals may give the function
+        // `Generator::base_name`. Two externals may give the function
         // different types.
         let type_ = qualified_function_type_name(&params, &return_);
         let global_name = ecow::eco_format!("{module}#{name}:{type_}");
-        if let Some(id) = self.find_global(&global_name) {
+        if let Some(id) = self.find_function(&global_name) {
             return id;
         }
         self.imports_environment = true;
@@ -44,7 +44,8 @@ impl<'a> Generator<'a> {
         } else {
             import
         };
-        self.add_function_to_globals(global_name, index)
+        self.register_function(global_name, index);
+        index
     }
 
     /// The wasm types of the params and of the results of a function of the
