@@ -292,11 +292,8 @@ impl Utf8String {
 
 impl<'a, 'b> Instructions<'a, 'b> {
     /// `[dst: bytes, dst_off, src: String, src_off, len] -> []`.
-    pub(super) fn bytes_copy_from_string(&mut self) -> &mut Self {
-        match self.repr.string {
-            StringType::Utf8(utf8) => self.call(utf8.copy_to_bytes),
-            StringType::Js(_) => unreachable!("a JavaScript string has no bytes"),
-        }
+    pub(super) fn bytes_copy_from_string(&mut self, utf8: Utf8String) -> &mut Self {
+        self.call(utf8.copy_to_bytes)
     }
 
     /// `[bytes] -> [String]`: the string of all the bytes, which must not be

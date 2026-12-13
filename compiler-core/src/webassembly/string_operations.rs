@@ -163,7 +163,7 @@ impl<'a> Generator<'a> {
                             .local_get(b)
                             .i32_const(0)
                             .local_get(len_b)
-                            .bytes_copy_from_string()
+                            .bytes_copy_from_string(utf8)
                             // written.value = end + len_b
                             .local_get(written)
                             .local_get(end)
@@ -197,14 +197,14 @@ impl<'a> Generator<'a> {
             .local_get(a)
             .i32_const(0)
             .local_get(len_a)
-            .bytes_copy_from_string()
+            .bytes_copy_from_string(utf8)
             // r[len_a..] = b
             .local_get(r)
             .local_get(len_a)
             .local_get(b)
             .i32_const(0)
             .local_get(len_b)
-            .bytes_copy_from_string()
+            .bytes_copy_from_string(utf8)
             // { r, 0, len, Cell(len) }
             .local_get(r)
             .i32_const(0)
@@ -818,9 +818,10 @@ impl<'a> Generator<'a> {
     /// `string_join(strings, separator)`: one pass to size the result and
     /// another to copy, so the cost is linear in the total size instead of quadratic as with repeated `<>`.
     pub(super) fn code_string_join(&mut self) -> FunctionId {
-        if let StringType::Js(js) = self.repr.string {
-            return self.code_js_string_join(js);
-        }
+        let utf8 = match self.repr.string {
+            StringType::Utf8(utf8) => utf8,
+            StringType::Js(js) => return self.code_js_string_join(js),
+        };
         let string_vt = self.repr.string.val_type();
         let cons = self.string_list_cons();
         // params
@@ -866,7 +867,7 @@ impl<'a> Generator<'a> {
                     .i32_const(0)
                     .local_get(separator)
                     .string_len()
-                    .bytes_copy_from_string()
+                    .bytes_copy_from_string(utf8)
                     .local_get(pos)
                     .local_get(separator)
                     .string_len()
@@ -880,7 +881,7 @@ impl<'a> Generator<'a> {
                 .i32_const(0)
                 .local_get(item)
                 .string_len()
-                .bytes_copy_from_string()
+                .bytes_copy_from_string(utf8)
                 .local_get(pos)
                 .local_get(item)
                 .string_len()
