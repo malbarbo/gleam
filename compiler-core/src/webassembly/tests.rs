@@ -350,34 +350,63 @@ fn codegen_in(
     )
 }
 
-/// Extract type names from the wasm binary's name section.
-pub fn wasm_type_names(wasm_bytes: &[u8]) -> Vec<String> {
-    let mut names = vec![];
+/// The subsections of the name section of the wasm binary.
+fn name_subsections(wasm_bytes: &[u8]) -> Vec<wasmparser::Name<'_>> {
+    let mut subsections = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
         if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
             && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
         {
             for subsection in name_section {
-                if let wasmparser::Name::Type(type_names) = subsection.expect("valid wasm") {
-                    for naming in type_names {
-                        let naming = naming.expect("valid wasm");
-                        names.push(naming.name.to_string());
-                    }
-                }
+                subsections.push(subsection.expect("valid wasm"));
             }
         }
     }
-    names
+    subsections
+}
+
+/// The index and the name of each item of `names`.
+fn indexed_names(names: wasmparser::NameMap<'_>) -> impl Iterator<Item = (u32, String)> {
+    names.into_iter().map(|naming| {
+        let naming = naming.expect("valid wasm");
+        (naming.index, naming.name.to_string())
+    })
+}
+
+/// The index and the name of the types in the wasm binary.
+fn indexed_type_names(wasm_bytes: &[u8]) -> Vec<(u32, String)> {
+    let mut types = vec![];
+    for subsection in name_subsections(wasm_bytes) {
+        if let wasmparser::Name::Type(names) = subsection {
+            types.extend(indexed_names(names));
+        }
+    }
+    types
+}
+
+/// The index and the name of the functions in the wasm binary.
+fn indexed_function_names(wasm_bytes: &[u8]) -> Vec<(u32, String)> {
+    let mut functions = vec![];
+    for subsection in name_subsections(wasm_bytes) {
+        if let wasmparser::Name::Function(names) = subsection {
+            functions.extend(indexed_names(names));
+        }
+    }
+    functions
+}
+
+/// The names of the types in the wasm binary.
+pub fn wasm_type_names(wasm_bytes: &[u8]) -> Vec<String> {
+    let names = indexed_type_names(wasm_bytes).into_iter();
+    names.map(|(_, name)| name).collect()
 }
 
 /// The number of fields of each named struct type of the wasm binary.
 pub fn wasm_struct_fields(wasm_bytes: &[u8]) -> HashMap<String, usize> {
     let mut types = vec![];
-    let mut names = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::TypeSection(reader) = &payload {
-            for group in reader.clone() {
+        if let wasmparser::Payload::TypeSection(reader) = payload.expect("valid wasm") {
+            for group in reader {
                 for type_ in group.expect("valid wasm").types() {
                     let fields = match &type_.composite_type.inner {
                         wasmparser::CompositeInnerType::Struct(struct_) => {
@@ -391,59 +420,25 @@ pub fn wasm_struct_fields(wasm_bytes: &[u8]) -> HashMap<String, usize> {
                 }
             }
         }
-        if let wasmparser::Payload::CustomSection(section) = &payload
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Type(type_names) = subsection.expect("valid wasm") {
-                    for naming in type_names {
-                        let naming = naming.expect("valid wasm");
-                        names.push((naming.index, naming.name.to_string()));
-                    }
-                }
-            }
-        }
     }
-    names
+    indexed_type_names(wasm_bytes)
         .into_iter()
         .filter_map(|(index, name)| Some((name, (*types.get(index as usize)?)?)))
         .collect()
 }
 
-/// Extract function names from the wasm binary's name section.
+/// The names of the functions in the wasm binary.
 pub fn wasm_function_names(wasm_bytes: &[u8]) -> Vec<String> {
-    let mut names = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Function(function_names) = subsection.expect("valid wasm")
-                {
-                    for naming in function_names {
-                        names.push(naming.expect("valid wasm").name.to_string());
-                    }
-                }
-            }
-        }
-    }
-    names
+    let names = indexed_function_names(wasm_bytes).into_iter();
+    names.map(|(_, name)| name).collect()
 }
 
-/// Extract global names from the wasm binary's name section.
+/// The names of the globals in the wasm binary.
 pub fn wasm_global_names(wasm_bytes: &[u8]) -> Vec<String> {
     let mut names = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Global(global_names) = subsection.expect("valid wasm") {
-                    for naming in global_names {
-                        names.push(naming.expect("valid wasm").name.to_string());
-                    }
-                }
-            }
+    for subsection in name_subsections(wasm_bytes) {
+        if let wasmparser::Name::Global(globals) = subsection {
+            names.extend(indexed_names(globals).map(|(_, name)| name));
         }
     }
     names
@@ -452,37 +447,20 @@ pub fn wasm_global_names(wasm_bytes: &[u8]) -> Vec<String> {
 /// The names of the named locals of each function in the wasm binary, in the
 /// order of their indexes.
 pub fn wasm_local_names(wasm_bytes: &[u8]) -> HashMap<String, Vec<String>> {
-    let mut functions = HashMap::new();
-    let mut locals = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                let subsection = subsection.expect("valid wasm");
-                if let wasmparser::Name::Function(names) = subsection {
-                    for naming in names {
-                        let naming = naming.expect("valid wasm");
-                        let _ = functions.insert(naming.index, naming.name.to_string());
-                    }
-                } else if let wasmparser::Name::Local(names) = subsection {
-                    for function in names {
-                        let function = function.expect("valid wasm");
-                        let names = function
-                            .names
-                            .into_iter()
-                            .map(|naming| naming.expect("valid wasm").name.to_string())
-                            .collect::<Vec<_>>();
-                        locals.push((function.index, names));
-                    }
-                }
-            }
+    let functions: HashMap<_, _> = indexed_function_names(wasm_bytes).into_iter().collect();
+    let mut locals = HashMap::new();
+    for subsection in name_subsections(wasm_bytes) {
+        let wasmparser::Name::Local(names) = subsection else {
+            continue;
+        };
+        for function in names {
+            let function = function.expect("valid wasm");
+            let name = functions.get(&function.index).cloned().unwrap_or_default();
+            let names = indexed_names(function.names).map(|(_, name)| name);
+            let _ = locals.insert(name, names.collect());
         }
     }
     locals
-        .into_iter()
-        .map(|(index, names)| (functions.get(&index).cloned().unwrap_or_default(), names))
-        .collect()
 }
 
 /// Count the calls through function references (`call_ref` and
@@ -502,22 +480,7 @@ pub fn count_ref_calls(wasm_bytes: &[u8]) -> usize {
 /// Calls `f` with each operator in the code of the wasm binary and the name
 /// of the function that contains it.
 pub fn for_each_operator(wasm_bytes: &[u8], mut f: impl FnMut(&str, wasmparser::Operator<'_>)) {
-    let mut names = HashMap::new();
-    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(name_section) = section.as_known()
-        {
-            for subsection in name_section {
-                if let wasmparser::Name::Function(function_names) = subsection.expect("valid wasm")
-                {
-                    for naming in function_names {
-                        let naming = naming.expect("valid wasm");
-                        let _ = names.insert(naming.index, naming.name.to_string());
-                    }
-                }
-            }
-        }
-    }
+    let names: HashMap<_, _> = indexed_function_names(wasm_bytes).into_iter().collect();
     let mut index = 0;
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
         let payload = payload.expect("valid wasm");
