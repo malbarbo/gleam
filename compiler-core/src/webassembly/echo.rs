@@ -136,21 +136,15 @@ impl<'a> Generator<'a> {
             .expect("the message of the echo function");
         match message {
             Some(message) => {
-                let some = self.variant_constructor(
-                    vec![type_::string()],
-                    option,
-                    self.variant_expect(OPTION_MODULE.into(), "Some".into()),
-                );
+                let index = self.constructor_index(&option, "Some");
+                let some = self.variant_constructor(vec![type_::string()], option, index);
                 let _ = instructions
                     .expression(self, scope.clone(), message)
                     .call(some);
             }
             None => {
-                let none = self.variant_constructor(
-                    vec![],
-                    option,
-                    self.variant_expect(OPTION_MODULE.into(), "None".into()),
-                );
+                let index = self.constructor_index(&option, "None");
+                let none = self.variant_constructor(vec![], option, index);
                 let _ = instructions.call(none);
             }
         }

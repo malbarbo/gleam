@@ -476,7 +476,7 @@ impl<'a> Generator<'a> {
     /// printable ASCII codes is shown as `charlist.from_string("...")`.
     fn code_charlist_repr(&mut self) -> FunctionId {
         let list_type = type_::list(type_::int());
-        let (custom_type, args) = self.list_custom_type(&list_type);
+        let (custom_type, args) = self.definition_expect(&list_type);
         let (_, struct_index, _) =
             self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
@@ -592,7 +592,7 @@ impl<'a> Generator<'a> {
 
     fn code_list_repr(&mut self, item_type: &Arc<Type>) -> FunctionId {
         let list_type = type_::list(item_type.clone());
-        let (custom_type, args) = self.list_custom_type(&list_type);
+        let (custom_type, args) = self.definition_expect(&list_type);
         let (_, struct_index, _) =
             self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
         let (rest_field, first_field) = self.list_cons_fields(&list_type);

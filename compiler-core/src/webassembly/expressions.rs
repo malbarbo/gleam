@@ -127,7 +127,7 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, _) = self.list_custom_type(type_);
+                let (custom_type, _) = self.definition_expect(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let _ = self.list_cons_type(type_);
                 if let Some(rest) = tail {

@@ -327,14 +327,14 @@ impl<'a> Generator<'a> {
     /// `builtins/failure` of the runtime.
     fn failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
         let type_ = self.runtime_named_type(FAILURE_MODULE, type_, vec![]);
-        let variant = self.variant_expect(FAILURE_MODULE.into(), constructor.into());
-        let params = variant
-            .constructor()
+        let index = self.constructor_index(&type_, constructor);
+        let (custom_type, _) = self.definition_expect(&type_);
+        let params = constructor_at(&custom_type, index)
             .arguments
             .iter()
             .map(|argument| argument.type_.clone())
             .collect();
-        self.variant_constructor(params, type_, variant)
+        self.variant_constructor(params, type_, index)
     }
 
     /// Pushes the values of the `Cause` of `error`, at `start`.

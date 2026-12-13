@@ -309,11 +309,9 @@ impl<'a> Generator<'a> {
                     | CustomType::Union { .. }
                     | CustomType::External { .. }
                     | CustomType::Runtime { .. }
-                    | CustomType::Array => Some(self.variant_constructor(
-                        types.clone(),
-                        type_.clone(),
-                        self.variant_expect(module.clone(), constructor),
-                    )),
+                    | CustomType::Array => {
+                        Some(self.variant_constructor(types.clone(), type_.clone(), index))
+                    }
                 };
                 // params
                 let value = self.wasm_local(EXTERNREF);

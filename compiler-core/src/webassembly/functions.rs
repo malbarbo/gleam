@@ -145,11 +145,8 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
     ) -> FunctionId {
         let (params, return_) = type_.fn_types().unwrap_or_else(|| (vec![], type_.clone()));
-        let (module, _, _) = return_
-            .named_type_information()
-            .expect("the type of a constructor");
-        let variant = self.variant_expect(module, name.clone());
-        self.variant_constructor(params, return_, variant)
+        let index = self.constructor_index(&return_, name);
+        self.variant_constructor(params, return_, index)
     }
 
     pub(super) fn allocate_placeholder_function(

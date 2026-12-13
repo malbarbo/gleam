@@ -161,7 +161,7 @@ impl<'a> Generator<'a> {
                 id
             }
             Constant::List { type_, .. } => {
-                let (custom_type, _) = self.list_custom_type(type_);
+                let (custom_type, _) = self.definition_expect(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let val_type = self.val_type_ref_nullable(supertype_index);
                 let id = self.add_const(
@@ -380,7 +380,7 @@ impl<'a> Generator<'a> {
                 tail,
                 ..
             } => {
-                let (custom_type, _) = self.list_custom_type(type_);
+                let (custom_type, _) = self.definition_expect(type_);
                 let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
                 let cons_fn = self.cons_constructor(type_);
                 let _ = match tail {
@@ -418,10 +418,7 @@ impl<'a> Generator<'a> {
                     let value = Self::enum_value_index(&values, name);
                     let _ = instructions.i32_const(value as i32);
                 } else {
-                    let (module, _, _) = type_
-                        .named_type_information()
-                        .expect("named type information");
-                    let variant = self.variant_expect(module, name.clone());
+                    let index = self.constructor_index(type_, name);
                     let id = self.variant_constructor(
                         arguments
                             .iter()
@@ -429,7 +426,7 @@ impl<'a> Generator<'a> {
                             .map(|arg| arg.value.type_())
                             .collect(),
                         type_.clone(),
-                        variant,
+                        index,
                     );
                     let _ = instructions
                         .constants(

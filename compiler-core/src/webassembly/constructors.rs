@@ -26,15 +26,20 @@ pub(super) struct Constructors<'a> {
 }
 
 impl<'a> Generator<'a> {
+    /// The function of the constructor at `index` of `return_`, whose fields
+    /// have the types `params`.
     pub(super) fn variant_constructor(
         &mut self,
         params: Vec<Arc<Type>>,
         return_: Arc<Type>,
-        variant: Variant,
+        index: usize,
     ) -> FunctionId {
-        self.constructed(&return_, variant.index);
-        let key = match &variant.custom_type {
-            CustomType::Union { .. } => TypeKey::variant(&return_, &variant.constructor().name),
+        self.constructed(&return_, index);
+        let (custom_type, args) = self.custom_type_expect(&return_);
+        let key = match &custom_type {
+            CustomType::Union { custom_type } => {
+                TypeKey::variant(&return_, &constructor_at(custom_type, index).name)
+            }
             CustomType::External { .. }
             | CustomType::Enum { .. }
             | CustomType::Struct { .. }
@@ -48,16 +53,14 @@ impl<'a> Generator<'a> {
         );
 
         self.get_function_builtin(builtin, |s| {
-            s.code_variant_constructor_for(return_, variant)
+            s.code_variant_constructor_for(return_, &custom_type, &args, index)
         })
     }
 
     pub(super) fn ok_variant_constructor(&mut self, ok: Arc<Type>, error: Arc<Type>) -> FunctionId {
-        self.variant_constructor(
-            vec![ok.clone()],
-            type_::result(ok, error),
-            self.variant_expect(PRELUDE_MODULE_NAME.into(), "Ok".into()),
-        )
+        let result = type_::result(ok.clone(), error);
+        let index = self.constructor_index(&result, "Ok");
+        self.variant_constructor(vec![ok], result, index)
     }
 
     pub(super) fn error_variant_constructor(
@@ -65,33 +68,31 @@ impl<'a> Generator<'a> {
         ok: Arc<Type>,
         error: Arc<Type>,
     ) -> FunctionId {
-        self.variant_constructor(
-            vec![error.clone()],
-            type_::result(ok, error),
-            self.variant_expect(PRELUDE_MODULE_NAME.into(), "Error".into()),
-        )
+        let result = type_::result(ok, error.clone());
+        let index = self.constructor_index(&result, "Error");
+        self.variant_constructor(vec![error], result, index)
     }
 
     /// The constructor of the lists of type `list_type` that are not empty:
     /// `fn(rest, first) -> List(a)`.
     pub(super) fn cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {
-        let (custom_type, args) = self.list_custom_type(list_type);
+        let (_, args) = self.definition_expect(list_type);
         let item_type = args.first().expect("list item type").clone();
         self.variant_constructor(
             vec![type_::list(item_type.clone()), item_type],
             list_type.clone(),
-            Variant {
-                custom_type: CustomType::Union { custom_type },
-                index: CONS_INDEX,
-            },
+            CONS_INDEX,
         )
     }
 
-    fn code_variant_constructor_for(&mut self, return_: Arc<Type>, variant: Variant) -> FunctionId {
-        let (_, _, args) = return_
-            .named_type_information()
-            .expect("named type information");
-        let (type_index, tag, types) = match &variant.custom_type {
+    fn code_variant_constructor_for(
+        &mut self,
+        return_: Arc<Type>,
+        custom_type: &CustomType,
+        args: &[Arc<Type>],
+        index: usize,
+    ) -> FunctionId {
+        let (type_index, tag, types) = match custom_type {
             CustomType::External { .. }
             | CustomType::Runtime { .. }
             | CustomType::Array
@@ -99,28 +100,25 @@ impl<'a> Generator<'a> {
                 panic!("external/enum types should not reach code generation")
             }
             CustomType::Struct { custom_type } => {
-                let (type_index, types) = self.mono_struct_type_index(&return_, custom_type, &args);
+                let (type_index, types) = self.mono_struct_type_index(&return_, custom_type, args);
                 (type_index, None, types)
             }
             CustomType::Union { custom_type } => {
                 let (_, type_index, types) =
-                    self.mono_union_subtype_index(&return_, custom_type, variant.index, &args);
-                let tag = self
-                    .union_layout(&return_)
-                    .tagged
-                    .then_some(variant.index as i32);
+                    self.mono_union_subtype_index(&return_, custom_type, index, args);
+                let tag = self.union_layout(&return_).tagged.then_some(index as i32);
                 (type_index, tag, types)
             }
         };
-        let (null_supertype, field_mapping) =
-            if let CustomType::Union { custom_type } = &variant.custom_type {
-                let layout = self.union_layout(&return_);
-                let null_supertype = (layout.null_tag == Some(variant.index))
-                    .then(|| self.mono_union_supertype_index(&return_, custom_type));
-                (null_supertype, layout.fields(variant.index).to_vec())
-            } else {
-                (None, self.field_indices(&types))
-            };
+        let (null_supertype, field_mapping) = if let CustomType::Union { custom_type } = custom_type
+        {
+            let layout = self.union_layout(&return_);
+            let null_supertype = (layout.null_tag == Some(index))
+                .then(|| self.mono_union_supertype_index(&return_, custom_type));
+            (null_supertype, layout.fields(index).to_vec())
+        } else {
+            (None, self.field_indices(&types))
+        };
         let result_type = self.val_type(&return_);
         // Params in Gleam (declaration) order — this is the function signature.
         let param_vts = self.val_types(types);

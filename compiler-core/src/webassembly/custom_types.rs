@@ -42,33 +42,10 @@ pub(super) enum CustomType {
     Array,
 }
 
-/// The constructor at `index` of `custom_type`.
-#[derive(Clone, Debug)]
-pub(super) struct Variant {
-    pub(super) custom_type: CustomType,
-    pub(super) index: usize,
-}
-
-impl Variant {
-    pub(super) fn constructor(&self) -> &TypedRecordConstructor {
-        match &self.custom_type {
-            CustomType::Struct { custom_type } | CustomType::Union { custom_type } => {
-                constructor_at(custom_type, self.index)
-            }
-            CustomType::External { .. }
-            | CustomType::Enum { .. }
-            | CustomType::Runtime { .. }
-            | CustomType::Array => panic!("a constructor with fields"),
-        }
-    }
-}
-
-/// The custom types, their constructors and which ones are opaque, by module
-/// and name.
+/// The custom types and which ones are opaque, by module and name.
 #[derive(Default)]
 pub(super) struct CustomTypes {
     types: HashMap<(EcoString, EcoString), CustomType>,
-    variants: HashMap<(EcoString, EcoString), Variant>,
     opaque: HashSet<(EcoString, EcoString)>,
 }
 
@@ -320,16 +297,6 @@ impl<'a> Generator<'a> {
                 }
             };
 
-            for (index, constructor) in custom_type.constructors.iter().enumerate() {
-                let _ = self.types.variants.insert(
-                    (module_name.into(), constructor.name.clone()),
-                    Variant {
-                        custom_type: type_.clone(),
-                        index,
-                    },
-                );
-            }
-
             self.types
                 .insert(module_name.into(), custom_type.name.clone(), type_);
         }
@@ -514,19 +481,23 @@ impl<'a> Generator<'a> {
     /// The struct of the `Cons` of `list_type`. Records that the program
     /// constructs values of it, see `constructed`.
     pub(super) fn list_cons_type(&mut self, list_type: &Arc<Type>) -> TypeId {
-        let (custom_type, args) = self.list_custom_type(list_type);
+        let (custom_type, args) = self.definition_expect(list_type);
         self.mono_union_subtype_index(list_type, &custom_type, CONS_INDEX, &args)
             .1
     }
 
-    pub(super) fn list_custom_type(
+    /// The definition of `type_`, whose constructors have fields, and the
+    /// arguments of `type_`.
+    pub(super) fn definition_expect(
         &self,
-        list_type: &Arc<Type>,
+        type_: &Arc<Type>,
     ) -> (Rc<TypedCustomType>, Vec<Arc<Type>>) {
-        match self.custom_type_expect(list_type) {
-            (CustomType::Union { custom_type }, args) => (custom_type, args),
-            _ => panic!("list type to be a union"),
-        }
+        let (CustomType::Struct { custom_type } | CustomType::Union { custom_type }, args) =
+            self.custom_type_expect(type_)
+        else {
+            panic!("a type of constructors with fields: {type_:?}")
+        };
+        (custom_type, args)
     }
 
     /// The indices of the fields `rest` and `first` in the struct of the
@@ -540,12 +511,14 @@ impl<'a> Generator<'a> {
         (*rest, *first)
     }
 
-    pub(super) fn variant_expect(&self, module: EcoString, name: EcoString) -> Variant {
-        self.types
-            .variants
-            .get(&(module, name))
-            .expect("variant to be registered")
-            .clone()
+    /// The index of the constructor `name` of `type_`, which has fields.
+    pub(super) fn constructor_index(&self, type_: &Arc<Type>, name: &str) -> usize {
+        let (custom_type, _) = self.definition_expect(type_);
+        custom_type
+            .constructors
+            .iter()
+            .position(|constructor| constructor.name == name)
+            .expect("constructor of the type")
     }
 
     pub(super) fn enum_value_index(values: &[EcoString], name: &EcoString) -> usize {
