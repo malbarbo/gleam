@@ -406,53 +406,6 @@ impl From<Arc<Type>> for BuiltinType {
 }
 
 impl<'a> Generator<'a> {
-    /// Creates the constants of the module. It is generated before the start
-    /// function, which creates the strings and the literal bit arrays and then
-    /// calls it, because the
-    /// values it constructs may generate functions that use new strings (see
-    /// `get_function_constructor`).
-    pub(super) fn function_constants(&mut self) -> FunctionId {
-        let mut function = Function::new(self, "$constants", &[], &[]);
-        let mut instructions = function.extend_instructions(self);
-        let scope = Scope::Global(self.globals.clone());
-        for const_ in self.consts.clone() {
-            match const_ {
-                WasmConst::Global { dest, src } => {
-                    let _ = instructions.global_get(src).global_set(dest);
-                }
-                WasmConst::Constant {
-                    global_index,
-                    value,
-                } => {
-                    let _ = instructions
-                        .constant(self, &scope, &value)
-                        .global_set(global_index);
-                }
-                WasmConst::Struct {
-                    global_index,
-                    type_index,
-                    tag,
-                    elements,
-                } => {
-                    if let Some(tag) = tag {
-                        let _ = instructions.i32_const(tag);
-                    }
-                    let _ = instructions
-                        .constants(self, &scope, &elements)
-                        .struct_new(type_index)
-                        .global_set(global_index);
-                }
-                WasmConst::Var { global_index, name } => {
-                    let _ = instructions
-                        .global_get(self.find_global_expect(&name).global_id())
-                        .global_set(global_index);
-                }
-            }
-        }
-        let _ = instructions.end();
-        function.finish(self)
-    }
-
     /// A function on values of `never_type`, which do not exist.
     pub(super) fn code_never(&mut self, params: &[ValType], results: &[ValType]) -> FunctionId {
         let params = params
