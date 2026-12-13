@@ -17,12 +17,10 @@ pub(super) const HASH: &str = "hash";
 #[derive(Clone, Copy)]
 pub(super) enum Hash {
     I32,
-    Int,
-    Float,
     /// Functions can't be compared, so they all hash the same.
     Constant,
-    /// The bits of the external numbers `I64`, `F32` and `F64`.
     I64,
+    /// The bits of the float.
     F32,
     F64,
     Call(FunctionId),
@@ -64,34 +62,8 @@ impl<'a> Generator<'a> {
         hash: Hash,
     ) {
         let mix = self.function_hash_mix();
-        let fold_int = match self.repr.int {
-            WasmInt::I32 => None,
-            WasmInt::I64 => Some(self.function_fold_i64()),
-        };
-        let fold_float = match self.repr.float {
-            WasmFloat::F32 => None,
-            WasmFloat::F64 => Some(self.function_fold_i64()),
-        };
-        let fold = |instructions: &mut Instructions<'_, '_>, fold: Option<FunctionId>| {
-            if let Some(fold) = fold {
-                let _ = instructions.call(fold);
-            }
-        };
         let _ = match hash {
             Hash::I32 => instructions.call(mix),
-            Hash::Int => {
-                fold(instructions, fold_int);
-                instructions.call(mix)
-            }
-            Hash::Float => {
-                // `-0.0 + 0.0` is `0.0`, as `0.0 == -0.0`
-                let _ = instructions
-                    .float_const("0.0")
-                    .float_add()
-                    .float_reinterpret();
-                fold(instructions, fold_float);
-                instructions.call(mix)
-            }
             Hash::Constant => instructions.drop().i32_const(SEED),
             Hash::I64 => {
                 let fold = self.function_fold_i64();
@@ -115,8 +87,13 @@ impl<'a> Generator<'a> {
             Hash::Call(function) => instructions.call(function),
             Hash::Hook(function) => {
                 let _ = instructions.call(function);
-                fold(instructions, fold_int);
-                instructions
+                match self.repr.int {
+                    WasmInt::I32 => instructions,
+                    WasmInt::I64 => {
+                        let fold = self.function_fold_i64();
+                        instructions.call(fold)
+                    }
+                }
             }
         };
     }
@@ -141,9 +118,15 @@ impl<'a> Generator<'a> {
         } else if type_.fn_types().is_some() {
             return Hash::Constant;
         } else if type_.is_int() {
-            return Hash::Int;
+            return match self.repr.int {
+                WasmInt::I32 => Hash::I32,
+                WasmInt::I64 => Hash::I64,
+            };
         } else if type_.is_float() {
-            return Hash::Float;
+            return match self.repr.float {
+                WasmFloat::F32 => Hash::F32,
+                WasmFloat::F64 => Hash::F64,
+            };
         } else if type_.is_utf_codepoint() {
             return Hash::I32;
         } else if let Some((CustomType::Enum { .. }, _)) = self.custom_type(type_) {
