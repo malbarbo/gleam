@@ -974,6 +974,44 @@ impl<'a> Generator<'a> {
             EXTERNREF
         }
     }
+
+    /// The name of the host module `host_module` in the program. As in a
+    /// JavaScript import, a relative path is relative to the module `module`
+    /// that declares it, so it is made relative to the program.
+    pub(super) fn host_module_path(
+        &self,
+        host_module: &EcoString,
+        module: &EcoString,
+    ) -> EcoString {
+        if !host_module.starts_with("./") && !host_module.starts_with("../") {
+            return host_module.clone();
+        }
+        let declaring = self.all_modules.get(module).copied().unwrap_or(self.module);
+        let mut path = build_directory(declaring);
+        // The `..` that leave the directory of the packages.
+        let mut above = 0;
+        for part in host_module.split('/') {
+            match part {
+                "." => {}
+                ".." => {
+                    if path.pop().is_none() {
+                        above += 1;
+                    }
+                }
+                _ => path.push(part),
+            }
+        }
+        let from = build_directory(self.module);
+        let common = if above == 0 {
+            path.iter().zip(&from).take_while(|(a, b)| a == b).count()
+        } else {
+            0
+        };
+        let up = from.len() - common + above;
+        let mut relative = if up == 0 { vec!["."] } else { vec![".."; up] };
+        relative.extend(path.iter().skip(common));
+        relative.join("/").into()
+    }
 }
 
 /// The capture of the JavaScript function of the closures that call it.
@@ -989,3 +1027,11 @@ fn js_function_capture(generator: &Generator<'_>) -> Capture {
 /// The module of the functions of the host that create and call JavaScript
 /// values, see `runtime/js.gleam`.
 pub(super) const GLEAM_JS: &str = "gleam:js";
+
+/// The parts of the path of the directory of `module` in the build directory.
+fn build_directory(module: &TypedModule) -> Vec<&str> {
+    let mut path = vec![module.type_info.package.as_str()];
+    path.extend(module.name.split('/'));
+    let _ = path.pop();
+    path
+}
