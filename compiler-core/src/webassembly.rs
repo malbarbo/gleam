@@ -4020,8 +4020,7 @@ impl<'a> Generator<'a> {
                 if *operator != BinOp::Concatenate {
                     unreachable!("invalid constant binop made it to code generation");
                 }
-                let concat =
-                    self.function_string_concat();
+                let concat = self.function_string_concat();
                 let _ = instructions
                     .constant(self, scope, left)
                     .constant(self, scope, right)
@@ -4657,7 +4656,9 @@ impl<'a> Generator<'a> {
                 self.function_runtime(&runtime_module, fname, required_type)
             }
             Implementation::Rust => self.function_rust(fname, &function_type(function)),
-            Implementation::RustNumbers => self.function_rust_numbers(fname, &function_type(function)),
+            Implementation::RustNumbers => {
+                self.function_rust_numbers(fname, &function_type(function))
+            }
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.
@@ -5658,8 +5659,7 @@ impl<'a> Generator<'a> {
             BinOp::GtEqFloat => instructions.float_ge(),
             // String
             BinOp::Concatenate => {
-                let concat =
-                    self.function_string_concat();
+                let concat = self.function_string_concat();
                 instructions.call(concat)
             }
             // Eq
@@ -6701,8 +6701,7 @@ impl<'a> Generator<'a> {
                         .bool_not();
                 }
                 BinOp::Concatenate => {
-                    let concat =
-                        self.function_string_concat();
+                    let concat = self.function_string_concat();
                     let _ = instructions
                         .clause_guards(self, locals, scope, [left.as_ref(), right.as_ref()])
                         .call(concat);
