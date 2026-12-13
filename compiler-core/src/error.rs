@@ -2149,202 +2149,7 @@ Is your editor still running and connected to the language server?"
             }
 
             Error::WebAssembly { path, src, error } => {
-                let (title, text, hint, location) = match error {
-                    crate::webassembly::Error::UnknownExternalType { location, name } => (
-                        "Unknown external type",
-                        format!(
-                            "The external type \"{name}\" is not supported by the WebAssembly target."
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::UnknownBuiltinFunction { location, name } => (
-                        "Unknown builtin function",
-                        format!("The function \"{name}\" is not available in the builtins module."),
-                        did_you_mean(name, &crate::webassembly::builtin_function_names()),
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::WrongBuiltinFunctionSignature {
-                        location,
-                        name,
-                        expected,
-                        got,
-                    } => (
-                        "Wrong builtin function signature",
-                        format!(
-                            "The function \"{name}\" has an incorrect signature for the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::WrongWasiFunctionSignature {
-                        location,
-                        name,
-                        expected,
-                        got,
-                    } => (
-                        "Wrong WASI function signature",
-                        format!(
-                            "The function \"{name}\" of WASI has another signature in the runtime of the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::UnknownExternalModule { location, module } => (
-                        "Unknown external module",
-                        format!(
-                            "The module \"{module}\" can't provide external types. Only \"builtins\" provides them for the WebAssembly target."
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::ExternalOutsideStdlib { location } => (
-                        "Unsupported external",
-                        "On the WebAssembly target, only the standard library can use the module \"builtins\".".into(),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::ReservedModuleName { name } => (
-                        "Reserved module name",
-                        format!(
-                            "The module name \"{name}\" is reserved by the WebAssembly target, \
-which provides a module with this name."
-                        ),
-                        Some("Rename the module.".into()),
-                        Some(SrcSpan::default()),
-                    ),
-                    crate::webassembly::Error::WrongExternalTypeArity {
-                        location,
-                        name,
-                        expected,
-                        got,
-                    } => (
-                        "Wrong external type arity",
-                        format!(
-                            "The external type \"{name}\" of the WebAssembly target takes {expected} type parameters, but this one has {got}."
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::UnsupportedFeature { location, feature } => (
-                        "Unsupported feature",
-                        format!("{feature} is not yet supported by the WebAssembly target."),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::IntLiteralOutOfRange {
-                        module: _,
-                        location,
-                        value,
-                        target,
-                    } => (
-                        "Integer literal out of range",
-                        format!("The value {value} does not fit in {target}."),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::FloatLiteralOutOfRange {
-                        module: _,
-                        location,
-                        value,
-                        target,
-                    } => (
-                        "Float literal out of range",
-                        format!("The value {value} does not fit in {target}."),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::TypeTooLarge { type_, definition } => (
-                        "Type too large",
-                        format!(
-                            "The type {type_} is too large for the WebAssembly target, \
-which generates code for each type a function or a custom type is used with.
-
-A type grows without bound when a function calls itself, through other \
-functions, with a larger type, or when a custom type has a field that is a \
-function that returns the same custom type with a larger type."
-                        ),
-                        None,
-                        definition.as_ref().map(|(_, location)| *location),
-                    ),
-                    crate::webassembly::Error::ExternalTypeWithoutRepresentation {
-                        type_,
-                        definition,
-                    } => (
-                        "External type without representation",
-                        format!(
-                            "The type {type_} has no constructors, so it is an external type, \
-but it is not declared for the WebAssembly target with \
-`@external(webassembly, ...)`, so its values have no representation in it."
-                        ),
-                        None,
-                        definition.as_ref().map(|(_, location)| *location),
-                    ),
-                    crate::webassembly::Error::CatchWithoutException { location, .. } => (
-                        "Catch without exceptions",
-                        wrap(
-                            "This program catches a failure, but a failure only \
-raises an exception that can be caught with `failure = \"exception\"` in the \
-`[webassembly]` section of `gleam.toml`.",
-                        ),
-                        Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::AssertWithoutException => (
-                        "Assert without exceptions",
-                        wrap(
-                            "The `assert` option of the `[webassembly]` section of \
-`gleam.toml` calls a function that catches the failure of each `assert`, and a \
-failure only raises an exception that can be caught with \
-`failure = \"exception\"`.",
-                        ),
-                        Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
-                        None,
-                    ),
-                    crate::webassembly::Error::UnknownHookFunction {
-                        option,
-                        module,
-                        function,
-                    } => (
-                        "Unknown hook function",
-                        wrap(&format!(
-                            "The `{option}` option of the `[webassembly]` section of \
-`gleam.toml` names the function `{module}.{function}`, but the program has no \
-public function with this name."
-                        )),
-                        None,
-                        None,
-                    ),
-                    crate::webassembly::Error::WrongHookFunctionSignature {
-                        option,
-                        module,
-                        function,
-                        location,
-                        expected,
-                        got,
-                    } => (
-                        "Wrong hook function signature",
-                        format!(
-                            "The function `{module}.{function}` of the `{option}` option of the `[webassembly]` section of `gleam.toml` has an incorrect signature.\n\nExpected: {expected}\n     Got: {got}"
-                        ),
-                        None,
-                        Some(*location),
-                    ),
-                    crate::webassembly::Error::GenericLocalVariable { name, location, .. } => (
-                        "Local variable used with different types",
-                        format!(
-                            "The variable \"{name}\" is used here with a different type than \
-in another use.
-
-Gleam does not generalise `let`, but a value whose type has a type variable \
-of an annotation, like the local function `fn(x: a) -> a {{ x }}`, can be used \
-with different types. The WebAssembly target generates the code of a value \
-once, so it can be used with only one type."
-                        ),
-                        Some("Define the function at the top level of the module.".into()),
-                        Some(*location),
-                    ),
-                };
+                let (title, text, hint, location) = webassembly_error_details(error);
                 vec![Diagnostic {
                     title: title.into(),
                     text,
@@ -5831,6 +5636,206 @@ pub struct Unformatted {
     pub destination: Utf8PathBuf,
     pub input: EcoString,
     pub output: String,
+}
+
+/// The title, the text, the hint and the location of an error of the WebAssembly
+/// backend.
+fn webassembly_error_details(
+    error: &crate::webassembly::Error,
+) -> (&'static str, String, Option<String>, Option<SrcSpan>) {
+    use crate::webassembly::Error;
+    match error {
+        Error::UnknownExternalType { location, name } => (
+            "Unknown external type",
+            format!("The external type \"{name}\" is not supported by the WebAssembly target."),
+            None,
+            Some(*location),
+        ),
+        Error::UnknownBuiltinFunction { location, name } => (
+            "Unknown builtin function",
+            format!("The function \"{name}\" is not available in the builtins module."),
+            did_you_mean(name, &crate::webassembly::builtin_function_names()),
+            Some(*location),
+        ),
+        Error::WrongBuiltinFunctionSignature {
+            location,
+            name,
+            expected,
+            got,
+        } => (
+            "Wrong builtin function signature",
+            format!(
+                "The function \"{name}\" has an incorrect signature for the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::WrongWasiFunctionSignature {
+            location,
+            name,
+            expected,
+            got,
+        } => (
+            "Wrong WASI function signature",
+            format!(
+                "The function \"{name}\" of WASI has another signature in the runtime of the WebAssembly target.\n\nExpected: {expected}\n     Got: {got}"
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::UnknownExternalModule { location, module } => (
+            "Unknown external module",
+            format!(
+                "The module \"{module}\" can't provide external types. Only \"builtins\" provides them for the WebAssembly target."
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::ExternalOutsideStdlib { location } => (
+            "Unsupported external",
+            "On the WebAssembly target, only the standard library can use the module \"builtins\"."
+                .into(),
+            None,
+            Some(*location),
+        ),
+        Error::ReservedModuleName { name } => (
+            "Reserved module name",
+            format!(
+                "The module name \"{name}\" is reserved by the WebAssembly target, \
+which provides a module with this name."
+            ),
+            Some("Rename the module.".into()),
+            Some(SrcSpan::default()),
+        ),
+        Error::WrongExternalTypeArity {
+            location,
+            name,
+            expected,
+            got,
+        } => (
+            "Wrong external type arity",
+            format!(
+                "The external type \"{name}\" of the WebAssembly target takes {expected} type parameters, but this one has {got}."
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::UnsupportedFeature { location, feature } => (
+            "Unsupported feature",
+            format!("{feature} is not yet supported by the WebAssembly target."),
+            None,
+            Some(*location),
+        ),
+        Error::IntLiteralOutOfRange {
+            module: _,
+            location,
+            value,
+            target,
+        } => (
+            "Integer literal out of range",
+            format!("The value {value} does not fit in {target}."),
+            None,
+            Some(*location),
+        ),
+        Error::FloatLiteralOutOfRange {
+            module: _,
+            location,
+            value,
+            target,
+        } => (
+            "Float literal out of range",
+            format!("The value {value} does not fit in {target}."),
+            None,
+            Some(*location),
+        ),
+        Error::TypeTooLarge { type_, definition } => (
+            "Type too large",
+            format!(
+                "The type {type_} is too large for the WebAssembly target, \
+which generates code for each type a function or a custom type is used with.
+
+A type grows without bound when a function calls itself, through other \
+functions, with a larger type, or when a custom type has a field that is a \
+function that returns the same custom type with a larger type."
+            ),
+            None,
+            definition.as_ref().map(|(_, location)| *location),
+        ),
+        Error::ExternalTypeWithoutRepresentation { type_, definition } => (
+            "External type without representation",
+            format!(
+                "The type {type_} has no constructors, so it is an external type, \
+but it is not declared for the WebAssembly target with \
+`@external(webassembly, ...)`, so its values have no representation in it."
+            ),
+            None,
+            definition.as_ref().map(|(_, location)| *location),
+        ),
+        Error::CatchWithoutException { location, .. } => (
+            "Catch without exceptions",
+            wrap(
+                "This program catches a failure, but a failure only \
+raises an exception that can be caught with `failure = \"exception\"` in the \
+`[webassembly]` section of `gleam.toml`.",
+            ),
+            Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
+            Some(*location),
+        ),
+        Error::AssertWithoutException => (
+            "Assert without exceptions",
+            wrap(
+                "The `assert` option of the `[webassembly]` section of \
+`gleam.toml` calls a function that catches the failure of each `assert`, and a \
+failure only raises an exception that can be caught with \
+`failure = \"exception\"`.",
+            ),
+            Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
+            None,
+        ),
+        Error::UnknownHookFunction {
+            option,
+            module,
+            function,
+        } => (
+            "Unknown hook function",
+            wrap(&format!(
+                "The `{option}` option of the `[webassembly]` section of \
+`gleam.toml` names the function `{module}.{function}`, but the program has no \
+public function with this name."
+            )),
+            None,
+            None,
+        ),
+        Error::WrongHookFunctionSignature {
+            option,
+            module,
+            function,
+            location,
+            expected,
+            got,
+        } => (
+            "Wrong hook function signature",
+            format!(
+                "The function `{module}.{function}` of the `{option}` option of the `[webassembly]` section of `gleam.toml` has an incorrect signature.\n\nExpected: {expected}\n     Got: {got}"
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::GenericLocalVariable { name, location, .. } => (
+            "Local variable used with different types",
+            format!(
+                "The variable \"{name}\" is used here with a different type than \
+in another use.
+
+Gleam does not generalise `let`, but a value whose type has a type variable \
+of an annotation, like the local function `fn(x: a) -> a {{ x }}`, can be used \
+with different types. The WebAssembly target generates the code of a value \
+once, so it can be used with only one type."
+            ),
+            Some("Define the function at the top level of the module.".into()),
+            Some(*location),
+        ),
+    }
 }
 
 pub fn wrap(text: &str) -> String {
