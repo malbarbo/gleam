@@ -22,6 +22,14 @@ pub(super) enum WasmConst {
     },
 }
 
+/// The value with which the global of a constant is created.
+enum ConstValue {
+    /// The value of the constant.
+    Final(ConstExpr),
+    /// A value that the start function replaces, see `WasmConst`.
+    SetAtStart(ConstExpr),
+}
+
 impl<'a> Generator<'a> {
     pub(super) fn constants(&mut self) {
         for module_constant in &self.program.module.definitions.constants {
@@ -112,24 +120,21 @@ impl<'a> Generator<'a> {
             Constant::Int { int_value, .. } => self.add_const(
                 const_name,
                 self.repr.int.val_type(),
-                self.repr.int.int_const(int_value),
+                ConstValue::Final(self.repr.int.int_const(int_value)),
                 export,
-                false,
             ),
             Constant::Float { value, .. } => self.add_const(
                 const_name,
                 self.repr.float.val_type(),
-                self.repr.float.float_const(value),
+                ConstValue::Final(self.repr.float.float_const(value)),
                 export,
-                false,
             ),
             Constant::String { value, .. } => {
                 let id = self.add_const(
                     const_name,
                     self.repr.string.val_type_nullable(),
-                    self.repr.string.null_const(),
+                    ConstValue::SetAtStart(self.repr.string.null_const()),
                     export,
-                    true,
                 );
                 let src = self.string_index(value);
                 self.consts.push(WasmConst::Global { dest: id, src });
@@ -143,9 +148,8 @@ impl<'a> Generator<'a> {
                 let id = self.add_const(
                     const_name,
                     val_type,
-                    const_expr_ref_null(type_index),
+                    ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                     export,
-                    true,
                 );
                 self.consts.push(WasmConst::Struct {
                     global_index: id,
@@ -167,9 +171,8 @@ impl<'a> Generator<'a> {
                 let id = self.add_const(
                     const_name,
                     val_type,
-                    const_expr_ref_null(supertype_index),
+                    ConstValue::SetAtStart(const_expr_ref_null(supertype_index)),
                     export,
-                    true,
                 );
                 self.consts.push(WasmConst::Constant {
                     global_index: id,
@@ -193,9 +196,8 @@ impl<'a> Generator<'a> {
                         self.add_const(
                             const_name,
                             ValType::I32,
-                            ConstExpr::Value(Value::I32(value as i32)),
+                            ConstValue::Final(ConstExpr::Value(Value::I32(value as i32))),
                             export,
-                            false,
                         )
                     }
                     CustomType::Struct { custom_type } => {
@@ -206,9 +208,8 @@ impl<'a> Generator<'a> {
                         let id = self.add_const(
                             const_name,
                             val_type,
-                            const_expr_ref_null(type_index),
+                            ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                             export,
-                            true,
                         );
                         self.consts.push(WasmConst::Struct {
                             global_index: id,
@@ -236,9 +237,8 @@ impl<'a> Generator<'a> {
                             return self.add_const(
                                 const_name,
                                 self.val_type_ref_nullable(supertype_index),
-                                const_expr_ref_null(supertype_index),
+                                ConstValue::Final(const_expr_ref_null(supertype_index)),
                                 export,
-                                false,
                             );
                         }
                         let (_, type_index, _) =
@@ -247,9 +247,8 @@ impl<'a> Generator<'a> {
                         let id = self.add_const(
                             const_name,
                             val_type,
-                            const_expr_ref_null(type_index),
+                            ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                             export,
-                            true,
                         );
                         // The elements go in the order of the struct fields,
                         // where the shared fields come first.
@@ -296,7 +295,7 @@ impl<'a> Generator<'a> {
                         self.val_type_ref_nullable(type_index),
                     )
                 };
-                let id = self.add_const(const_name, val_type, expr, export, true);
+                let id = self.add_const(const_name, val_type, ConstValue::SetAtStart(expr), export);
                 let src = self.constant_global(name);
                 self.consts.push(WasmConst::Global { dest: id, src });
                 id
@@ -306,9 +305,8 @@ impl<'a> Generator<'a> {
                 let id = self.add_const(
                     const_name,
                     self.val_type_ref_nullable(type_index),
-                    const_expr_ref_null(type_index),
+                    ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                     export,
-                    true,
                 );
                 // A literal one is the global of its bits, and any other one
                 // is created by the start function.
@@ -335,9 +333,8 @@ impl<'a> Generator<'a> {
                 let id = self.add_const(
                     const_name,
                     self.repr.string.val_type_nullable(),
-                    self.repr.string.null_const(),
+                    ConstValue::SetAtStart(self.repr.string.null_const()),
                     export,
-                    true,
                 );
                 self.consts.push(WasmConst::Constant {
                     global_index: id,
@@ -535,10 +532,13 @@ impl<'a> Generator<'a> {
         &mut self,
         name: &EcoString,
         val_type: ValType,
-        expr: ConstExpr,
+        value: ConstValue,
         export: bool,
-        mutable: bool,
     ) -> GlobalId {
+        let (expr, mutable) = match value {
+            ConstValue::Final(expr) => (expr, false),
+            ConstValue::SetAtStart(expr) => (expr, true),
+        };
         let global = self.add_global(name, val_type, expr, mutable);
         if export {
             let _ = self.wasm_module.exports.add(name, global);
