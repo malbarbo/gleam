@@ -5,7 +5,7 @@
 
 # Types and state of `Generator`
 
-Status: in progress, from 507a0af83
+Status: done, 2026-12-13, last commit 5b1ff9f5b
 
 Reviewed on 2026-12-13 by three subagents, against 1be36ffeb. One checked the
 state of `Generator`, with a prototype of the borrows and the outputs of the
@@ -280,3 +280,42 @@ Runtime:
 - **A typed key for each generated function**, in place of the string of the
   map. The string is the name of the function in the module, which has to be
   unique anyway.
+
+## What landed
+
+The 20 steps, from 507a0af83. `Generator` went from 63 fields to 29. Each
+commit was checked with the tests of the backend, clippy, and the outputs of
+the programs that the tests compile, 2772 at the end, with three
+configurations for each program. At the end, `cargo test -p gleam-core` (4347),
+`make -C test/language webassembly` (497) and the tests of `builtins-wasm` (14)
+pass.
+
+Closed: the findings of the section "Types and state of `Generator`", which
+left `plans/review-findings.md`, and F133. F140 left it too, as its code is
+gone. The first half of F248 is closed. The second half of F228 and the long function of F118 went to the section
+of the fourth front. The ones of decision 8 are refused, with the reason there.
+
+Different from the plan:
+
+- `Encoding` is in `SegmentKind`, the kind of a segment, and not in `Write`,
+  which went away.
+- `AnyRefBox` is the type of how a value is in an `anyref`.
+- `bit_array_never_extended` is the constructor of step 18. `DOther(..)` adds
+  33 bytes to a program that has `js_dynamic_with`, as the last variant of a
+  `case` is tested too.
+
+The reviews, each over the commits of its wave:
+
+- The first found that a guard with a constant copied its value, without the
+  variant, fixed in `type_/guard.rs` (e51f07c95), and three parts to simplify.
+- The second found that a variable read only by the guard of a clause with
+  alternatives stayed alive in the body. `liveness.rs` now does not store a
+  value in a local that is never read (533f20330): of 2766 outputs, 2377 are
+  smaller and none is larger, 318,620 bytes less in all.
+- The third found that the new check of `replace_function_body` stopped a debug
+  build of the compiler in a program with a type too large, in place of its
+  error (722d238a4), and the seven cleanups after it.
+
+Left for the fourth front: `params_locals` and `with_params` are always used
+together. The division by a literal in a guard and the constants made again in
+each use are in `PENDING.md`.

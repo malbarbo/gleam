@@ -31,250 +31,14 @@ deletes it from this file when it closes it.
   Add a comment in the host that points to that list, or name the codes on
   both sides.
 
-## Types and state of `Generator`
-
-- **F019**, medium, `compiler-core/src/webassembly/custom_types.rs:257`: Whether the type
-  is a union is stored twice and can disagree. Store index: usize in Variant
-  always, and derive the tag from the layout of the union where the struct is
-  created.
-- **F074**, medium, `compiler-core/src/webassembly/bit_array.rs:335`:
-  Endianness is a bare bool, a type for writing is used for reading, and the
-  segment is classified in three places. Store Endianness, give code points an
-  encoding type of their own so the panic goes away, and classify once;
-  sharing that with the JavaScript backend would change upstream code.
-- **F111**, medium, `compiler-core/src/webassembly/instructions.rs:46`: Seven
-  fields are kept in two structs. Store a Copy `Representations` with only
-  those seven in `Generator`, and keep the per-function `stack_depth` and
-  `call_lines` apart from it in `Instructions`.
-- **F134**, medium, `compiler-core/src/webassembly/scope.rs:30`: An Id can
-  have a kind that disagrees with its index. Remove IdKind and match on
-  `id.index`, and make Scope::Entry hold a name and a LocalId so find_local
-  needs no panicking accessor.
-- **F167**, medium, `compiler-core/src/webassembly/stdlib.rs:14`: The inline
-  partition is written in two matches, and a third rule, on which builtins
-  convert arguments, exists only in a comment. Define it once, for example
-  BuiltinFunctionExternal::inline() -> Option<InlineBuiltin>, and make
-  builtin_inline and builtin_argument take that type and return no bool.
-- **F177**, medium,
-  `compiler-core/src/webassembly/runtime/bit_array.gleam:37`: Three facts are
-  packed in an Int with no abstraction, and one state is undocumented. Add
-  private helpers in bit_array.gleam to encode and decode `written`, document
-  the never-extend state in the doc of Bits, and make js.gleam use a
-  constructor from there (together with F186).
-- **F186**, medium, `compiler-core/src/webassembly/runtime/js.gleam:132`:
-  js.gleam depends on the private encoding of `written`. Add a public
-  constructor to bit_array.gleam, such as `bit_array_from_host_bytes(bytes,
-  start, end)`, which names and documents the never-extended state, and remove
-  cell_new, Cell and the Bits constructor call from js.gleam.
-- **F189**, medium, `compiler-core/src/webassembly/runtime/js.gleam:322`: The
-  kinds of a host value are magic numbers kept in step in three places. Add a
-  private `Kind` type and one function that turns the I32 into it, with a
-  comment that points to `kind` in wasm_host.mjs, and match on its variants in
-  both functions.
-- **F228**, medium, `compiler-core/src/webassembly/unions.rs:15`: The layout allows
-  untagged without a null variant, and five generators repeat the dispatch on
-  the variant. Replace the two fields with an enum such as Tagged { null } /
-  NullOrOther { null, other }, and add one dispatch helper used by eq, hash,
-  repr, view and host.
-- **F235**, medium, `compiler-core/src/webassembly/scope.rs:97`: The list of
-  the Gleam globals is also a cache of generated functions by string key, with
-  duplicates and linear searches. Memoize generated functions through
-  BuiltinFunction variants, stop the pushes in inspect and hash, and keep
-  globals as a map of the Gleam names.
-- **F252**, medium, `compiler-core/src/webassembly/custom_types.rs:16`: The AST of a type
-  is cloned per constructor and per query, and Variant allows a tag on a
-  struct or a union without one. Share Rc<CustomType>, and have Variant keep
-  the type and the index of the constructor, with the tag derived from them.
-- **F253**, medium, `compiler-core/src/webassembly/scope.rs:44`: The kind is
-  redundant, the lookup of a global is linear, and Rust functions have two
-  lookups. Drop IdKind and match on the index, keep globals in a map by name,
-  and reach the Rust functions only through rust_function.
-- **F254**, medium, `compiler-core/src/webassembly/scope.rs:153`: Two
-  traversals kept in sync by hand, joined by the address of AST nodes.
-  Allocate the locals during the generation, with wasm_local, in a context of
-  the current function, and remove Locals' pre-pass.
-- **F255**, medium, `compiler-core/src/webassembly/functions.rs:169`: The state of the
-  current function lives in Generator and is restored by hand, and the
-  emission is written twice. Group that state in a FunctionContext replaced in
-  one place, share the emission between the two functions, and join function
-  and function_generic.
-- **F006**, low, `compiler-core/src/webassembly/custom_types.rs:202`: A closed set of
-  external types is kept as strings. Add an enum WasmExternal with by_name,
-  val_type, to_str and runtime_only, and use it in BuiltinType::External and
-  CustomType::External. The expect and the None == None case go away.
-- **F007**, low, `compiler-core/src/webassembly/unions.rs:15`: The pair of fields
-  allows an impossible state. Replace it by an enum, such as Tagged { null:
-  Option<usize> } and NullOr { null: usize }, with methods tagged(),
-  null_tag() and first_specific_field().
-- **F011**, low, `compiler-core/src/webassembly.rs:465`: An Option that is
-  always Some causes ten expects. Make memory a MemoryId in Representations,
-  taken from linker.memory(), and drop the field of Generator.
-- **F012**, low, `compiler-core/src/webassembly.rs:746`: A Generator exists
-  half built, and a module without lines would be reported as the main module
-  with a wrong line. Pass the runtime and the hooks to new, drop the
-  line_numbers parameter, and replace the silent fallbacks by an expect with a
-  message.
-- **F027**, low, `compiler-core/src/webassembly/unions.rs:164`: An impossible case
-  is hidden as an empty list, and knowledge of the layout is recomputed. Pass
-  the type arguments as a parameter and keep shared_positions in
-  UnionFieldLayout, so the supertype iterates over them.
-- **F036**, low, `compiler-core/src/webassembly/local_functions.rs:66`: The state (Some,
-  None) of closure and its local is representable but impossible. Compute the
-  prefix params and locals with one match on closure, and share the generation
-  and the ending of the body with _function.
-- **F039**, low, `compiler-core/src/webassembly/functions.rs:186`: A new field of the
-  context of a function is easy to forget in the save or the restore. Group
-  the fields in a FunctionContext struct that is replaced and restored as one
-  value.
-- **F040**, low, `compiler-core/src/webassembly/specialization.rs:71`: That
-  Literal implies fun is a TypedExpr::Fn is not in the types. Make the variant
-  carry the AnonymousFunction, which exists since 2dd3790e6, and pass it to
-  function_literal_call.
-- **F041**, low, `compiler-core/src/webassembly/expressions.rs:72`: statement accepts an
-  Assignment only to panic. Inline its three arms in the match of statements.
-- **F045**, low, `compiler-core/src/webassembly/functions.rs:151`: The id of a
-  specialization is a bare u32 among other u32 values. Make it a newtype with
-  Display.
-- **F052**, low, `compiler-core/src/webassembly/unions.rs:15`: An untagged union
-  without a null variant is representable and would generate invalid code.
-  Replace the two fields by an enum, Tagged { null_tag: Option<usize> } or
-  Untagged { null_tag: usize }.
-- **F053**, low, `compiler-core/src/webassembly/expressions.rs:783`: If the two functions
-  diverge, a check branches out of the enclosing block instead of failing in
-  the compiler. Pass an enum with a target or Impossible, and panic with a
-  message when a check is emitted with Impossible.
-- **F054**, low, `compiler-core/src/webassembly/scope.rs:451`: A Result
-  encodes a case that does not exist. Return (LocalId, LocalId), remove the
-  two dead arms and the check in insert_echo, and add helpers for writing to
-  the buffer and for the newline.
-- **F058**, low, `compiler-core/src/webassembly/scope.rs:44`: A mismatched
-  pair is representable. Remove IdKind, match on IdIndex, and add an accessor
-  that returns Option<FunctionId> for the two repeated tests.
-- **F063**, low, `compiler-core/src/webassembly/constructors.rs:121`: The
-  signature allows combinations without meaning, such as a null variant with a
-  tag. Use an enum with Null(TypeId) and Struct { type_index, tag, fields },
-  built in a single match, keeping the call of constructed for the null
-  variant.
-- **F069**, low, `compiler-core/src/webassembly/builtins.rs:403`: A closed set
-  of external types is passed as strings. Add an enum WasmExternal, parsed
-  from the name the program declares and used by BuiltinType::External and
-  wasm_external, and make every arm of type_() produce BuiltinType.
-- **F083**, low, `compiler-core/src/webassembly/glue.rs:126`: One Abi type
-  serves params, list items and returns, so impossible cases are handled with
-  expect and panic. Split it into a param ABI (scalars, string, list of
-  storable items) and a return ABI, and resolve each param once to a Lower
-  value and the return to a Lift value.
-- **F084**, low, `compiler-core/src/webassembly/host.rs:55`: The Tuple and
-  Opaque variants mean different things in each direction. Split them into
-  TupleToJs/TupleFromJs and OpaqueToJs/OpaqueFromJs, as Dynamic already is,
-  and create js_array_new only to JavaScript.
-- **F099**, low, `compiler-core/src/webassembly/string_operations.rs:749`: The bool and
-  the local that is valid only with it can disagree. Use separator:
-  Option<LocalId>, which string_join_signature and separator_before take and
-  hand to the closure, and an enum or two functions at the call sites.
-- **F105**, low, `compiler-core/src/webassembly/string.rs:295`: The rule that
-  it is only called with UTF8 is a convention. Take the Utf8String as an
-  argument, with code_string_join destructuring it as code_string_concat does,
-  and drop the match and the unreachable!.
-- **F109**, low, `compiler-core/src/webassembly/instructions.rs:86`: The type
-  allows a missing memory that never happens, and the body of each memory
-  method is copied 10 times. Use `memory: MemoryId` and add private
-  `load(kind, arg)` and `store(kind, arg)` helpers.
-- **F117**, low, `compiler-core/src/webassembly/link.rs:683`: A missed global
-  or table would be relocated to index 0 in silence. Keep `Option<u32>` in
-  `Indexes` and `expect` it in `Relocation`, and fix the order in the doc of
-  `stubs`. A newtype for the indexes of builtins-wasm is optional.
-- **F118**, low, `compiler-core/src/webassembly/link.rs:11`: AGENTS.md says
-  that a file starts with the SPDX header, so move it to the top. Name the
-  tuples with small structs (signature, table limits, segment), and extract
-  the element, data and name arms of `parse`.
-- **F120**, low, `compiler-core/src/webassembly/local_functions.rs:407`:
-  `LetFunction` allows an assignment that is not a function bound to a name,
-  and the consumer drops that case in silence. Store the destructured fields
-  (name, definition, location, type, arguments, body) in `LetFunction` when it
-  is built.
-- **F128**, low, `compiler-core/src/webassembly/specialization.rs:261`: The
-  result of the check is discarded and recomputed with two `expect`. Bind
-  `(params, return_)` at the start of `identity` and pass them to the `Fn` arm
-  and to `has_signature`.
-- **F129**, low, `compiler-core/src/webassembly/specialization.rs:96`: The
-  tuples hide what each position means. Add a struct with `base_name` and
-  `type_name`, used as the key of `counts` and inside `SpecializationKey`, and
-  a struct for the entries of `generating`.
-- **F135**, low, `compiler-core/src/webassembly/scope.rs:97`: Lookup by name
-  is linear and a repeated name is silently hidden by the first one. Use a
-  HashMap<EcoString, IdIndex>, stop pushing the names of _hash and inspect
-  twice, and let the generator look at self.globals when find_local fails,
-  without the Scope::Global variant.
-- **F139**, low, `compiler-core/src/webassembly/scope.rs:451`: The return type
-  of for_echo suggests a case that never happens, handled in two callers.
-  Return the two LocalIds, and remove the `if` of insert_echo and the two
-  matches.
-- **F143**, low, `compiler-core/src/webassembly/hash.rs:69`: The same fold and
-  mix code is written twice in hash_instructions. Turn Int and Float into
-  their number variant at the start of the function, or in function_hash and
-  function_eq together, and drop the `fold` closure.
-- **F147**, low, `compiler-core/src/webassembly/dynamic.rs:28`: Cast has
-  fields that are the same for each value and a list of calls that can be
-  empty. Use `Call(FunctionId)` and a StringTree variant with its two
-  functions, drop dynamics_index and from_array, and make the locals of the
-  loop in the Array arm.
-- **F151**, low, `compiler-core/src/webassembly/dynamic.rs:436`: The type
-  allows a number without a box, which never happens and needs a panic. Return
-  an enum with the box or the RefType from dynamic_box, and match only on it
-  in dynamic.rs and host.rs.
-- **F163**, low, `compiler-core/src/webassembly/panic.rs:523`: The fixed-size
-  parameter list is a Vec, which needs an unreachable!, and Result stands for
-  param or literal. Use an array of 8 types with map, so the pattern is
-  irrefutable, and a small enum or a print helper for the pieces.
-- **F169**, low, `compiler-core/src/webassembly/stdlib.rs:127`: A new inline
-  builtin that needs a conversion of its arguments compiles with no prompt to
-  decide. Match exhaustively on the builtin, best on the InlineBuiltin type of
-  F167, and then on the index.
-- **F192**, low, `compiler-core/src/webassembly/runtime/string.gleam:97`: The
-  sentinel is contained but not documented, and is tested in two styles. Add a
-  doc comment to `find` that says it gives -1 when there is no match, and use
-  the same test in string_contains.
-- **F193**, low, `compiler-core/src/webassembly/runtime/js.gleam:302`: A new
-  variant of Dynamic would go to `other` without an exhaustiveness error.
-  Replace `_` by `DOther(..)`.
-- **F202**, low, `builtins-wasm/src/lib.rs:76`: Any width other than 32
-  silently means 64, and the calls pass a bare bool or u32. Add IntWidth and
-  FloatWidth enums in num.rs, and make _config trap on a width other than 32
-  or 64.
-- **F209**, low, `builtins-wasm/src/pow.rs:572`: The magic numbers of
-  checkint. Return an enum Parity { NotInt, Odd, Even }; keep pow as in the
-  reference.
-- **F214**, low, `compiler-core/src/build.rs:191`: programs: true without
-  dependencies is still representable and would panic in module_imported.
-  Replace the bool and the slice with one value, such as an enum TypeModules |
-  Programs { dependencies }, passed to the package compiler.
-- **F220**, low, `compiler-core/src/warning.rs:432`: Only the unreachable arm
-  is left, needed for exhaustiveness over a type of the upstream. Narrowing
-  the field would change upstream code for little gain, so leave it.
-- **F224**, low, `compiler-core/src/javascript.rs:1455`: A bool set after
-  construction changes the mode of the generator, with dummy values beside it.
-  Put the mode in ModuleConfig as an enum, such as Module or TypesOnly, so it
-  is fixed at construction. Keep the change small, as the file is of the
-  upstream.
-- **F244**, low, `compiler-core/src/webassembly/runtime.rs:345`: The names and
-  signatures of the runtime functions are written again in Rust with no check.
-  For the ones that are not generic, take the type from the TypedFunction, and
-  name them with an enum that a test compares with runtime::modules().
-- **F245**, low, `compiler-core/src/webassembly.rs:465`: The type says that
-  the memory can be missing, which never happens. Make it MemoryId and remove
-  the ten expects; write the conversions of the config as From impls.
-- **F256**, low, `compiler-core/src/webassembly/instructions.rs:78`: The same
-  data is kept twice, and an Option is never None during generation. Give
-  Generator one Representations with memory: MemoryId, and use WasmInt and
-  WasmFloat in place of IntType and FloatType.
-- **F259**, low, `compiler-core/src/webassembly/functions.rs:369`: A mismatch between
-  the placeholder and the body would only show when the wasm module is
-  validated. Compare the params and the results of the two types in
-  replace_function_body with a debug_assert_eq!.
-
 ## Repeated decisions and long functions
 
+- **F118**, low, `compiler-core/src/webassembly/link.rs`: `Builtins::parse` is
+  long. Extract its element, data and name arms.
+- **F228**, medium, `compiler-core/src/webassembly/unions.rs`: Five generators
+  repeat the dispatch on the variant of a union, and some look for the only
+  variant that is not null, which `UnionTag::NullOrOther` now gives. Add one
+  helper used by eq, hash, repr, view and host.
 - **F003**, low, `compiler-core/src/webassembly.rs`: Two
   `iter::once(module).chain(all_modules.values())` remain, though
   `all_modules` already has the main module. Drop the `iter::once`.
@@ -324,11 +88,6 @@ deletes it from this file when it closes it.
   function, the `Monomorphizer` and the specialization and returns the
   monomorphized function and its local functions, and call `with_bound`
   unconditionally here.
-- **F133**, medium, `compiler-core/src/webassembly/scope.rs:147`: The decision
-  of which node needs a local is written once in the pre-pass and once in the
-  generator, and any difference is a panic or an unused local. Allocate each
-  local at its point of use in the generator and remove LocalsVisit, LocalKey
-  and the insert_*/for_* pairs.
 - **F142**, medium, `compiler-core/src/webassembly/hash.rs:138`: That equal
   values have equal hashes depends on two copies of the classification of a
   type kept in step by hand. Extract one classifier that returns an enum of
@@ -353,11 +112,9 @@ deletes it from this file when it closes it.
   to the cons of a list and the loop over it are copied in several files. Turn
   StringListCons into a ListCons for any item type, with list_for_each,
   list_first and list_rest in Instructions, and use them everywhere.
-- **F248**, medium, `compiler-core/src/webassembly/case.rs:54`: The body of a
-  clause is emitted once per alternative, so nested alternatives multiply the
-  code, and the decision tree of the analyser is not used. Emit each body
-  once, after a block that the alternatives branch to with their variables in
-  shared locals; later, generate from CompiledCase as JavaScript does.
+- **F248**, medium, `compiler-core/src/webassembly/case.rs:54`: The decision
+  tree of the analyser is not used. The body of a clause is already emitted
+  once; generate from CompiledCase as JavaScript does.
 - **F251**, medium, `compiler-core/src/webassembly/hash.rs:138`: Each
   operation classifies the Gleam type again, and the impossible cases are
   panics. Compute one classification enum and match on it in every operation;
@@ -774,11 +531,6 @@ deletes it from this file when it closes it.
   like a query but records the local. Rename `leaves` to something like
   `harmless_callees`, make `clearable` a pure query and record `widened` in
   `clear`.
-- **F140**, low, `compiler-core/src/webassembly/scope.rs:216`: Misspelled and
-  underscore-prefixed names, and the same operand lookup written twice in each
-  of two functions. Extract a function for one operand, rename to
-  for_assignment/insert/get, and start `names` empty, unless F133 removes this
-  code.
 - **F159**, low, `compiler-core/src/webassembly/hash.rs:22`: The comment gives
   a false reason and the name shadows the trait of std. Say that functions are
   equal only when they are the same closure, which has no stable value to
