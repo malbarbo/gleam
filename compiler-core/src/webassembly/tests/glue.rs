@@ -177,7 +177,13 @@ pub fn lowercase(a: String) -> String
 /// in linear memory, also inside a `Result`.
 #[test]
 fn rust_builtins_with_unsupported_types() {
-    for type_ in ["Result(Float, Color)", "Result(Color, Nil)", "List(Color)"] {
+    for type_ in [
+        "Result(Float, Color)",
+        "Result(Color, Nil)",
+        "Result(List(Int), Nil)",
+        "List(Int)",
+        "#(Int, Int)",
+    ] {
         let error = super::compile_wasm_error(&format!(
             r#"
 pub type Color {{

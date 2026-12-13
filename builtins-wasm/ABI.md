@@ -72,12 +72,10 @@ All sizes are multiples of 8 and every value is 8-aligned. Little endian.
 | `UtfCodepoint` | 8 | `u32` at +0 |
 | `Nil` | 0 | — |
 | `String` | 8 | `ptr: u32` at +0, `len: u32` at +4 (bytes, valid UTF-8) |
-| `List(T)` | 8 | `ptr: u32` at +0, `count: u32` at +4; `count` elements of `size(T)` each |
-| `#(A, B, ...)` | `Σ size` | fields in order |
 | `Result(T, E)` | `8 + max(size T, size E)` | `u32` tag at +0 (0 = Ok, 1 = Error), payload at +8 |
 
 A pointer returned by Rust may point anywhere in the arena. The pointer of an
-empty `String` or `List` may be any value.
+empty `String` may be any value.
 
 ### Parameters and results
 
@@ -94,9 +92,9 @@ Parameters are flattened into wasm values:
 Any other parameter type is a compile error.
 
 Results of type `Int`, `Float`, `Bool`, `UtfCodepoint` are returned directly as
-`i64`, `f64`, `i32`, `i32`; `Nil` returns nothing. Any other result type adds a
+`i64`, `f64`, `i32`, `i32`; `Nil` returns nothing. `String` and `Result` add a
 last parameter `ret: i32`, pointing to an 8-aligned area of `size(T)` bytes that
-Rust fills with the layout above.
+Rust fills with the layout above. Any other result type is a compile error.
 
 ### Panics
 
