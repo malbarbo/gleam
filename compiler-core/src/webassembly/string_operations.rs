@@ -718,7 +718,6 @@ impl<'a> Generator<'a> {
         let string_vt = self.repr.string.val_type();
         let list_type = type_::list(type_::string());
         let cons = self.list_cons(&list_type);
-        self.constructed(&list_type, CONS_INDEX);
         // params
         let strings = self.wasm_local(cons.list_vt); // List(String)
         let separator = self.wasm_local(string_vt); // String

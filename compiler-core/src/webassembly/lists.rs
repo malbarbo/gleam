@@ -51,7 +51,7 @@ impl Instructions<'_, '_> {
 }
 
 impl Generator<'_> {
-    /// It does not record that the program constructs lists of the type, see
+    /// It reads lists, so it does not record that the program makes them, see
     /// `constructed`.
     pub(super) fn list_cons(&mut self, list_type: &Arc<Type>) -> ListCons {
         let (custom_type, args) = self.definition_expect(list_type);

@@ -116,6 +116,10 @@ impl<'a> Generator<'a> {
                 } else {
                     let _ = instructions.ref_null(HeapType::Concrete(supertype_index));
                 }
+                if elements.is_empty() {
+                    // `[]` is not a `Cons`, see `constructed`.
+                    return;
+                }
                 let cons_fn = self.cons_constructor(type_);
                 for element in elements.iter().rev() {
                     // Stack: [rest]

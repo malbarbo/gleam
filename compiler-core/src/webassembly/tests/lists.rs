@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use super::run_ok;
+use super::{compile_wasm, run_ok, run_wasm, wasm_function_names};
 
 #[test]
 fn list_const_equality() {
@@ -227,4 +227,47 @@ pub fn main() {
 }
 "#,
     );
+}
+
+/// A function on a variant that no value has is only its placeholder, also when
+/// the program reads the variant.
+#[test]
+fn list_never_constructed() {
+    let src = r#"
+pub type Item {
+    Number(Int)
+    Text(String)
+}
+
+const none: List(Item) = []
+
+fn number(items: List(Item)) -> Result(Int, Nil) {
+    case items {
+        [Number(n), ..] -> Ok(n)
+        [Text(_), ..rest] -> number(rest)
+        [] -> Error(Nil)
+    }
+}
+
+pub fn main() {
+    let items: List(Item) = []
+    assert number(items) == Error(Nil)
+    assert items == none
+    echo items
+}
+"#;
+    let names = wasm_function_names(&compile_wasm(src, vec![]));
+    for placeholder in [
+        "_equal(List(my/mod.Item).Cons)",
+        "_repr(my/mod.Item.Number)",
+        "_repr(my/mod.Item.Text)",
+    ] {
+        assert!(
+            names.iter().any(|name| name == placeholder),
+            "{placeholder}: {names:#?}"
+        );
+    }
+    let result = run_wasm(src, vec![]);
+    assert!(result.status.success(), "{}", result.stderr);
+    assert!(result.stderr.ends_with("\n[]\n"), "{}", result.stderr);
 }

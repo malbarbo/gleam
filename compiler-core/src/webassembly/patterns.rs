@@ -273,7 +273,6 @@ impl<'a> Generator<'a> {
         tail: Option<&TypedPattern>,
     ) {
         let cons = self.list_cons(type_);
-        self.constructed(type_, CONS_INDEX);
         let right = self.pattern_local(pattern);
         let _ = instructions.local_set(right);
         // The rest after the last element is needed only to check or bind it.
@@ -360,7 +359,6 @@ impl<'a> Generator<'a> {
                         .br_if(match_.fail_target);
                 } else {
                     let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
-                    self.constructed(type_, tag);
                     let _ = instructions.local_tee(right);
                     if layout.null().is_some() {
                         let _ = instructions.ref_is_null().br_if(match_.fail_target);

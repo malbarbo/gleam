@@ -353,7 +353,6 @@ impl<'a> Generator<'a> {
                     if let Some(index) = type_.custom_type_inferred_variant() {
                         let index = index as usize;
                         let record = self.variant_record(type_, &custom_type, index, &args);
-                        self.constructed(type_, index);
                         record.type_index
                     } else {
                         self.mono_union_supertype_index(type_, &custom_type)

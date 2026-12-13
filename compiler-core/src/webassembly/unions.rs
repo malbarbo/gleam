@@ -354,7 +354,6 @@ impl<'a> Generator<'a> {
                 if let Some(variant) = type_.custom_type_inferred_variant() {
                     let variant = variant as usize;
                     let record = self.variant_record(type_, &custom_type, variant, &args);
-                    self.constructed(type_, variant);
                     let field = record.field(index as usize).index;
                     instructions.variant_field_get(record.type_index, field)
                 } else {
