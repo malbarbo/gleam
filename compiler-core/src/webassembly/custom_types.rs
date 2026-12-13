@@ -450,32 +450,6 @@ impl<'a> Generator<'a> {
         )
     }
 
-    /// The index of the struct field of each value of `types`, the fields of a
-    /// tuple or a record. A value of a unit type is not stored.
-    pub(super) fn field_indices(&self, types: &[Arc<Type>]) -> Vec<Option<u32>> {
-        let mut next = 0;
-        types
-            .iter()
-            .map(|type_| {
-                if self.is_unit(type_) {
-                    None
-                } else {
-                    next += 1;
-                    Some(next - 1)
-                }
-            })
-            .collect()
-    }
-
-    /// The index of the struct field of the value at `index` of `types`, see
-    /// `field_indices`.
-    pub(super) fn field_index(&self, types: &[Arc<Type>], index: u64) -> Option<u32> {
-        self.field_indices(types)
-            .get(index as usize)
-            .copied()
-            .expect("field index")
-    }
-
     /// The module and the location of the definition of the outermost custom
     /// type in `type_`, looking first at `type_` and then at its arguments.
     pub(super) fn custom_type_definition(&self, type_: &Arc<Type>) -> Option<(EcoString, SrcSpan)> {
@@ -500,8 +474,9 @@ impl<'a> Generator<'a> {
     /// constructs values of it, see `constructed`.
     pub(super) fn list_cons_type(&mut self, list_type: &Arc<Type>) -> TypeId {
         let (custom_type, args) = self.definition_expect(list_type);
-        self.mono_union_subtype_index(list_type, &custom_type, CONS_INDEX, &args)
-            .1
+        let record = self.variant_record(list_type, &custom_type, CONS_INDEX, &args);
+        self.constructed(list_type, CONS_INDEX);
+        record.type_index
     }
 
     /// The definition of `type_`, whose constructors have fields, and the

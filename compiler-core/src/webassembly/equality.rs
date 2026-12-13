@@ -104,14 +104,13 @@ impl<'a> Generator<'a> {
         index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, FunctionId) {
-        let (_, type_index, types) = self.union_subtype_index(type_, custom_type, index, args);
-        let layout = self.union_layout(type_);
-        let mapping = layout.fields(index).to_vec();
+        let record = self.variant_record(type_, custom_type, index, args);
+        let type_index = record.type_index;
         let key = TypeKey::variant(type_, &constructor_at(custom_type, index).name);
         let builtin = BuiltinFunction::Equal(val_type_ref(type_index), key);
         let union_type = type_.clone();
         let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_or_union_eq(type_index, &mapping, types, Some(&union_type))
+            s.code_composite_or_union_eq(record, Some(&union_type))
         });
         (type_index, eq_index)
     }
@@ -120,19 +119,16 @@ impl<'a> Generator<'a> {
         if type_.is_string() {
             self.code_string_eq()
         } else if let Some(types) = type_.tuple_types() {
-            let type_index = self.tuple_type_index(types.clone());
-            let fields = self.field_indices(&types);
-            self.code_composite_or_union_eq(type_index, &fields, types, None)
+            let record = self.tuple_record(types);
+            self.code_composite_or_union_eq(record, None)
         } else if is_never_type(type_) {
             let val_type = self.val_type(type_);
             self.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
                 CustomType::Struct { custom_type } => {
-                    let (type_index, types) =
-                        self.mono_struct_type_index(type_, &custom_type, &args);
-                    let fields = self.field_indices(&types);
-                    self.code_composite_or_union_eq(type_index, &fields, types, Some(type_))
+                    let record = self.struct_record(type_, &custom_type, &args);
+                    self.code_composite_or_union_eq(record, Some(type_))
                 }
                 CustomType::Union { custom_type } => {
                     let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
@@ -151,23 +147,21 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The equality of the fields `types` of a struct, a tuple or a variant
-    /// of the union `parent`. The last field compared is a field of type
+    /// The equality of the fields of a struct, a tuple or a variant of the
+    /// union `parent`. The last field compared is a field of type
     /// `parent` when there is one (the rest of a list), otherwise the last
     /// field, and it is compared with a tail call, so comparing a long list
     /// doesn't grow the stack.
     fn code_composite_or_union_eq(
         &mut self,
-        type_index: TypeId,
-        field_indices: &[Option<u32>],
-        types: Vec<Arc<Type>>,
+        record: Record,
         parent: Option<&Arc<Type>>,
     ) -> FunctionId {
         // The fields of unit types are not stored, and are always equal.
-        let fields = types
+        let Record { type_index, fields } = record;
+        let fields = fields
             .iter()
-            .zip(field_indices)
-            .filter_map(|(type_, field)| Some((type_, (*field)?)))
+            .filter_map(|field| Some((&field.type_, field.index?)))
             .collect_vec();
         let composite_vt = val_type_ref(type_index);
         // params

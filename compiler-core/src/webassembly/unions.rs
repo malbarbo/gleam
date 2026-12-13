@@ -149,13 +149,6 @@ impl UnionFieldLayout {
             .copied()
             .expect("shared field index")
     }
-
-    pub(super) fn field(&self, variant: usize, pos: u64) -> Option<u32> {
-        self.fields(variant)
-            .get(pos as usize)
-            .copied()
-            .expect("field index")
-    }
 }
 
 impl<'a> Generator<'a> {
@@ -225,67 +218,37 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The supertype and subtype of the constructor at `index` of the
-    /// union `type_`, and the types of its fields. Records that the program
-    /// constructs values of the constructor, see `constructed`.
-    pub(super) fn mono_union_subtype_index(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        index: usize,
-        args: &[Arc<Type>],
-    ) -> (TypeId, TypeId, Vec<Arc<Type>>) {
-        let result = self.union_subtype_index(type_, custom_type, index, args);
-        self.constructed(type_, index);
-        result
-    }
-
-    /// Like `mono_union_subtype_index`, without recording that the program
-    /// constructs values of the constructor, for the functions of a
-    /// constructor, which only read its values (see
-    /// `get_function_constructor`).
+    /// The struct of the constructor `constructor`, at `index` of the union
+    /// `type_`, with the fields `types` where `layout` says.
     pub(super) fn union_subtype_index(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
+        constructor: &TypedRecordConstructor,
+        types: &[Arc<Type>],
+        layout: &UnionFieldLayout,
         index: usize,
-        args: &[Arc<Type>],
-    ) -> (TypeId, TypeId, Vec<Arc<Type>>) {
-        let layout = self.union_layout(type_);
-        let supertype_index = self.mono_union_supertype_index(type_, custom_type);
-        let constructor = constructor_at(custom_type, index);
-        let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
-
-        let field_indices = layout.fields(index);
+    ) -> TypeId {
+        let union = self.mono_union_supertype_index(type_, custom_type);
         let val_types = self.val_types(types.iter().cloned());
-        let mut fields: Vec<(u32, EcoString, ValType)> = constructor
+        let fields = constructor
             .arguments
             .iter()
-            .zip(val_types.iter())
             .enumerate()
-            .filter_map(|(pos, (arg, val_type))| {
-                let idx = field_indices.get(pos).copied().expect("field index")?;
-                Some((idx, field_name(pos, arg), *val_type))
-            })
+            .map(|(position, argument)| field_name(position, argument))
+            .zip(val_types)
+            .zip(layout.fields(index))
+            .filter_map(|(field, index)| Some(((*index)?, field)))
+            .sorted_by_key(|(index, _)| *index)
+            .map(|(_, field)| field)
             .collect();
-        fields.sort_by_key(|(idx, _, _)| *idx);
-        let fields = layout.with_tag(
-            fields
-                .into_iter()
-                .map(|(_, label, val_type)| (label, val_type))
-                .collect(),
-        );
-
-        let mut name = self.type_pretty_name(type_);
-        name += ".";
-        name += constructor.name.clone();
-
-        let type_index = self.declare_type(WasmType::Variant {
+        let fields = layout.with_tag(fields);
+        let name = ecow::eco_format!("{}.{}", self.type_pretty_name(type_), constructor.name);
+        self.declare_type(WasmType::Variant {
             name,
             fields,
-            union: supertype_index,
-        });
-        (supertype_index, type_index, types)
+            union,
+        })
     }
 
     /// Replaces the value of the union type `type_` on the stack by its field
@@ -299,14 +262,14 @@ impl<'a> Generator<'a> {
         args: &[Arc<Type>],
         index: u64,
     ) {
-        let layout = self.union_layout(type_);
         if let Some(variant) = type_.custom_type_inferred_variant() {
             let variant = variant as usize;
-            let (_, type_index, _) =
-                self.mono_union_subtype_index(type_, custom_type, variant, args);
-            let field_index = layout.field(variant, index);
-            let _ = instructions.variant_field_get(type_index, field_index);
+            let record = self.variant_record(type_, custom_type, variant, args);
+            self.constructed(type_, variant);
+            let field = record.field(index as usize).index;
+            let _ = instructions.variant_field_get(record.type_index, field);
         } else {
+            let layout = self.union_layout(type_);
             let supertype_index = self.mono_union_supertype_index(type_, custom_type);
             let field_index = layout.shared_field(index);
             let _ = instructions.field_get(supertype_index, field_index);

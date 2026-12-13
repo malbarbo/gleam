@@ -679,14 +679,13 @@ impl Generator<'_> {
         let (CustomType::Struct { custom_type }, args) = self.custom_type_expect(&bits_type) else {
             panic!("Bits to be a struct");
         };
-        let (type_index, types) = self.mono_struct_type_index(&bits_type, &custom_type, &args);
+        let record = self.struct_record(&bits_type, &custom_type, &args);
         let index = constructor_at(&custom_type, 0)
             .arguments
             .iter()
             .position(|argument| matches!(&argument.label, Some((_, l)) if l == label))
             .expect("Bits to have the field");
-        let field = self.field_index(&types, index as u64);
-        let _ = instructions.field_get(type_index, field);
+        let _ = instructions.field_get(record.type_index, record.field(index).index);
     }
 
     fn literal_segment(&mut self, bits: Bits) -> Segment {

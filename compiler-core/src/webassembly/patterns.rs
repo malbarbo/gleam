@@ -7,20 +7,17 @@
 use super::*;
 
 /// A matched tuple or record, held in the local `value`, whose fields are
-/// matched against sub-patterns. `field_indices` maps each element to its
-/// field in the struct, see `Generator::field_indices`.
+/// matched against sub-patterns.
 #[derive(Clone, Copy)]
 pub(super) enum Fields<'a> {
     Struct {
         value: LocalId,
-        type_index: TypeId,
-        field_indices: &'a [Option<u32>],
+        record: &'a Record,
     },
     /// A union variant, referenced as its supertype.
     Variant {
         value: LocalId,
-        type_index: TypeId,
-        field_indices: &'a [Option<u32>],
+        record: &'a Record,
     },
 }
 
@@ -221,16 +218,14 @@ impl<'a> Generator<'a> {
             }
             Pattern::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
-                let field_indices = self.field_indices(&types);
-                let type_index = self.tuple_type_index(types);
+                let record = self.tuple_record(types);
                 let value = self.pattern_local(pattern);
                 let _ = instructions.local_set(value).patterns(
                     self,
                     &mut scope,
                     Fields::Struct {
                         value,
-                        type_index,
-                        field_indices: &field_indices,
+                        record: &record,
                     },
                     elements.iter(),
                     fail_target,
@@ -259,18 +254,15 @@ impl<'a> Generator<'a> {
                             .br_if(fail_target);
                     }
                     CustomType::Struct { custom_type } => {
-                        let (type_index, types) =
-                            self.mono_struct_type_index(type_, &custom_type, &args);
-                        assert_eq!(types.len(), arguments.len());
-                        let field_indices = self.field_indices(&types);
+                        let record = self.struct_record(type_, &custom_type, &args);
+                        assert_eq!(record.fields.len(), arguments.len());
                         let value = self.pattern_local(pattern);
                         let _ = instructions.local_set(value).patterns(
                             self,
                             &mut scope,
                             Fields::Struct {
                                 value,
-                                type_index,
-                                field_indices: &field_indices,
+                                record: &record,
                             },
                             arguments.iter().map(|arg| &arg.value),
                             fail_target,
@@ -279,8 +271,9 @@ impl<'a> Generator<'a> {
                     CustomType::Union { custom_type } => {
                         let tag = constructor_position(&custom_type, name);
                         let layout = self.union_layout(type_);
+                        let record = self.variant_record(type_, &custom_type, tag, &args);
                         let right = self.pattern_local(pattern);
-                        let type_index = if layout.null() == Some(tag) {
+                        if layout.null() == Some(tag) {
                             // The variant is null, its fields, of unit types,
                             // are not stored.
                             let _ = instructions
@@ -288,10 +281,10 @@ impl<'a> Generator<'a> {
                                 .ref_is_null()
                                 .bool_not()
                                 .br_if(fail_target);
-                            self.mono_union_supertype_index(type_, &custom_type)
                         } else {
-                            let (supertype_index, type_index, _) =
-                                self.mono_union_subtype_index(type_, &custom_type, tag, &args);
+                            let supertype_index =
+                                self.mono_union_supertype_index(type_, &custom_type);
+                            self.constructed(type_, tag);
                             let _ = instructions.local_tee(right);
                             if layout.null().is_some() {
                                 let _ = instructions.ref_is_null().br_if(fail_target);
@@ -306,12 +299,10 @@ impl<'a> Generator<'a> {
                                     .i32_ne()
                                     .br_if(fail_target);
                             }
-                            type_index
-                        };
+                        }
                         let fields = Fields::Variant {
                             value: right,
-                            type_index,
-                            field_indices: layout.fields(tag),
+                            record: &record,
                         };
                         let _ = instructions.patterns(
                             self,
@@ -401,23 +392,14 @@ impl<'a> Generator<'a> {
             .enumerate()
             .filter(|(_, element)| !element.is_discard())
         {
-            let (Fields::Struct { field_indices, .. } | Fields::Variant { field_indices, .. }) =
-                fields;
-            let field = field_indices.get(index).copied().expect("field index");
-            let _ = match (fields, field) {
+            let (Fields::Struct { record, .. } | Fields::Variant { record, .. }) = fields;
+            let type_index = record.type_index;
+            let _ = match (fields, record.field(index).index) {
                 (_, None) => instructions.i32_const(0),
-                (
-                    Fields::Struct {
-                        value, type_index, ..
-                    },
-                    Some(field),
-                ) => instructions.local_get(value).struct_get(type_index, field),
-                (
-                    Fields::Variant {
-                        value, type_index, ..
-                    },
-                    Some(field),
-                ) => instructions
+                (Fields::Struct { value, .. }, Some(field)) => {
+                    instructions.local_get(value).struct_get(type_index, field)
+                }
+                (Fields::Variant { value, .. }, Some(field)) => instructions
                     .local_get(value)
                     .ref_cast_non_null(HeapType::Concrete(type_index))
                     .struct_get(type_index, field),

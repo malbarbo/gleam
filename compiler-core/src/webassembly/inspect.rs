@@ -471,8 +471,9 @@ impl<'a> Generator<'a> {
     fn code_charlist_repr(&mut self) -> FunctionId {
         let list_type = type_::list(type_::int());
         let (custom_type, args) = self.definition_expect(&list_type);
-        let (_, struct_index, _) =
-            self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
+        let struct_index = self
+            .variant_record(&list_type, &custom_type, CONS_INDEX, &args)
+            .type_index;
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
         let list_vt = self.val_type(&list_type);
@@ -586,8 +587,9 @@ impl<'a> Generator<'a> {
     fn code_list_repr(&mut self, item_type: &Arc<Type>) -> FunctionId {
         let list_type = type_::list(item_type.clone());
         let (custom_type, args) = self.definition_expect(&list_type);
-        let (_, struct_index, _) =
-            self.union_subtype_index(&list_type, &custom_type, CONS_INDEX, &args);
+        let struct_index = self
+            .variant_record(&list_type, &custom_type, CONS_INDEX, &args)
+            .type_index;
         let (rest_field, first_field) = self.list_cons_fields(&list_type);
         let item_repr = self.function_repr(item_type);
         let list_vt = self.val_type(&list_type);
@@ -654,13 +656,12 @@ impl<'a> Generator<'a> {
     }
 
     fn code_tuple_repr(&mut self, types: &[Arc<Type>]) -> FunctionId {
-        let type_index = self.tuple_type_index(types.iter().cloned());
+        let record = self.tuple_record(types.to_vec());
         if types.is_empty() {
-            let value_vt = val_type_ref(type_index);
+            let value_vt = val_type_ref(record.type_index);
             return self.code_constant_repr(value_vt, "#()");
         }
-        let fields = self.field_indices(types);
-        self.code_composite_repr(&"#".into(), &[], &fields, type_index, types)
+        self.code_composite_repr(&"#".into(), &[], record)
     }
 
     /// A repr that writes `text` for any value.
@@ -681,18 +682,15 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// The repr of a record or a tuple, `name(value, ...)`, whose values have
-    /// the types `types` and are in the fields `fields` of the struct. A value
-    /// with a label in `labels` is written `label: value`, as on JavaScript.
+    /// The repr of a record or a tuple, `name(value, ...)`. A value with a label
+    /// in `labels` is written `label: value`, as on JavaScript.
     fn code_composite_repr(
         &mut self,
         name: &EcoString,
         labels: &[Option<EcoString>],
-        fields: &[Option<u32>],
-        type_index: TypeId,
-        types: &[Arc<Type>],
+        record: Record,
     ) -> FunctionId {
-        let value_vt = val_type_ref(type_index);
+        let value_vt = val_type_ref(record.type_index);
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32); // I32
@@ -711,8 +709,8 @@ impl<'a> Generator<'a> {
             .call(string_to_memory)
             .advance(dest);
 
-        for (position, (type_, &field_index)) in types.iter().zip(fields).enumerate() {
-            let repr = self.function_repr(type_);
+        for (position, field) in record.fields.iter().enumerate() {
+            let repr = self.function_repr(&field.type_);
             if position == 0 {
                 let _ = instructions.write_byte(dest, b'(');
             } else {
@@ -728,12 +726,12 @@ impl<'a> Generator<'a> {
             }
             let _ = instructions
                 .local_get(value)
-                .field_get(type_index, field_index)
+                .field_get(record.type_index, field.index)
                 .local_get(dest)
                 .call(repr)
                 .advance(dest);
         }
-        if !types.is_empty() {
+        if !record.fields.is_empty() {
             let _ = instructions.write_byte(dest, b')');
         }
 
@@ -847,14 +845,8 @@ impl<'a> Generator<'a> {
             }
             CustomType::Struct { custom_type } => {
                 let constructor = constructor_at(custom_type, 0);
-                let (type_index, types) = self.mono_struct_type_index(type_, custom_type, args);
-                self.code_composite_repr(
-                    &constructor.name,
-                    &labels(constructor),
-                    &self.field_indices(&types),
-                    type_index,
-                    &types,
-                )
+                let record = self.struct_record(type_, custom_type, args);
+                self.code_composite_repr(&constructor.name, &labels(constructor), record)
             }
             CustomType::Union { custom_type } => {
                 let supertype_index = self.mono_union_supertype_index(type_, custom_type);
@@ -867,21 +859,24 @@ impl<'a> Generator<'a> {
                 let null_name_and_index = null_tag.map(|null_tag| {
                     let constructor = constructor_at(custom_type, null_tag);
                     let mut text = constructor.name.clone();
-                    let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
-                    if !types.is_empty() {
+                    let record = self.variant_record(type_, custom_type, null_tag, args);
+                    if !record.fields.is_empty() {
                         let mut values =
-                            types.iter().zip(labels(constructor)).map(|(type_, label)| {
-                                let Some((CustomType::Enum { values }, _)) =
-                                    self.custom_type(type_)
-                                else {
-                                    panic!("unit type expected")
-                                };
-                                let value = values.first().expect("unit value");
-                                match label {
-                                    Some(label) => ecow::eco_format!("{label}: {value}"),
-                                    None => value.clone(),
-                                }
-                            });
+                            record
+                                .types()
+                                .zip(labels(constructor))
+                                .map(|(type_, label)| {
+                                    let Some((CustomType::Enum { values }, _)) =
+                                        self.custom_type(type_)
+                                    else {
+                                        panic!("unit type expected")
+                                    };
+                                    let value = values.first().expect("unit value");
+                                    match label {
+                                        Some(label) => ecow::eco_format!("{label}: {value}"),
+                                        None => value.clone(),
+                                    }
+                                });
                         text += "(";
                         text += values.join(", ").as_str();
                         text += ")";
@@ -964,18 +959,17 @@ impl<'a> Generator<'a> {
         index: usize,
         args: &[Arc<Type>],
     ) -> (TypeId, FunctionId) {
-        let (_, type_index, types) = self.union_subtype_index(type_, custom_type, index, args);
+        let record = self.variant_record(type_, custom_type, index, args);
+        let type_index = record.type_index;
         let constructor = constructor_at(custom_type, index);
         let constructor_name = constructor.name.clone();
         let builtin = BuiltinFunction::CustomTypeRepr(
             val_type_ref(type_index),
             TypeKey::variant(type_, &constructor_name),
         );
-        let layout = self.union_layout(type_);
-        let mapping = layout.fields(index).to_vec();
         let labels = labels(constructor);
         let repr_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_repr(&constructor_name, &labels, &mapping, type_index, &types)
+            s.code_composite_repr(&constructor_name, &labels, record)
         });
         (type_index, repr_index)
     }

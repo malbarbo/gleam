@@ -194,17 +194,16 @@ impl<'a> Generator<'a> {
         if type_.is_string() {
             self.code_string_hash()
         } else if let Some(types) = type_.tuple_types() {
-            let type_index = self.tuple_type_index(types.clone());
-            self.code_composite_hash(type_index, types)
+            let record = self.tuple_record(types);
+            self.code_composite_hash(record)
         } else if is_never_type(type_) {
             let val_type = self.val_type(type_);
             self.code_never(&[val_type], &[ValType::I32])
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
                 CustomType::Struct { custom_type } => {
-                    let (type_index, types) =
-                        self.mono_struct_type_index(type_, &custom_type, &args);
-                    self.code_composite_hash(type_index, types)
+                    let record = self.struct_record(type_, &custom_type, &args);
+                    self.code_composite_hash(record)
                 }
                 CustomType::Union { .. } => self.code_union_hash(type_),
                 CustomType::Array => {
@@ -267,32 +266,27 @@ impl<'a> Generator<'a> {
     }
 
     /// Combines the hashes of the fields in order.
-    fn code_composite_hash(
-        &mut self,
-        type_index: TypeId,
-        types: impl IntoIterator<Item = Arc<Type>>,
-    ) -> FunctionId {
-        let composite_vt = val_type_ref(type_index);
+    fn code_composite_hash(&mut self, record: Record) -> FunctionId {
+        let composite_vt = val_type_ref(record.type_index);
         let mix = self.function_hash_mix();
         // params
         let value = self.wasm_local(composite_vt);
         // locals
         let h = self.wasm_local(ValType::I32);
-        let types = types.into_iter().collect_vec();
-        let field_indices = self.field_indices(&types);
-        let hashes = types
+        let hashes = record
+            .fields
             .iter()
-            .map(|type_| self.function_hash(type_))
+            .map(|field| (field.index, self.function_hash(&field.type_)))
             .collect_vec();
         let mut function = Function::new(self, "_hash_composite", &[value], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.i32_const(SEED).local_set(h);
-        for (field_index, hash) in field_indices.into_iter().zip(hashes) {
+        for (field, hash) in hashes {
             // h = (h ^ hash(field)) * MULTIPLIER
             let _ = instructions
                 .local_get(h)
                 .local_get(value)
-                .field_get(type_index, field_index);
+                .field_get(record.type_index, field);
             self.hash_instructions(&mut instructions, hash);
             let _ = instructions
                 .i32_xor()
@@ -350,14 +344,13 @@ impl<'a> Generator<'a> {
             if null_tag == Some(i) {
                 variant_hashes.push(None);
             } else {
-                let (_, type_index, types) =
-                    self.union_subtype_index(type_, &custom_type, i, &args);
-                let mapping = layout.fields(i).to_vec();
+                let record = self.variant_record(type_, &custom_type, i, &args);
+                let type_index = record.type_index;
                 let key = TypeKey::variant(type_, &constructor.name);
                 let builtin = BuiltinFunction::HashInto(val_type_ref(type_index), key);
                 let union_type = type_.clone();
                 let hash_index = self.get_function_constructor(builtin, type_, i, move |s| {
-                    s.code_variant_hash_into(type_index, &mapping, i as i32, types, &union_type)
+                    s.code_variant_hash_into(record, i as i32, &union_type)
                 });
                 variant_hashes.push(Some((type_index, hash_index)));
             }
@@ -366,9 +359,9 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         if let Some(null_tag) = null_tag {
             // The fields of the null variant, of unit types, have the value 0.
-            let constructor = constructor_at(&custom_type, null_tag);
-            let hashes = Monomorphizer::variant_constructor(&custom_type, constructor, &args)
-                .iter()
+            let hashes = self
+                .variant_record(type_, &custom_type, null_tag, &args)
+                .types()
                 .map(|type_| self.function_hash(type_))
                 .collect_vec();
             let _ = instructions.local_get(value).ref_is_null().if_(|body| {
@@ -433,22 +426,21 @@ impl<'a> Generator<'a> {
     /// stack.
     fn code_variant_hash_into(
         &mut self,
-        type_index: TypeId,
-        field_mapping: &[Option<u32>],
+        record: Record,
         tag: i32,
-        types: Vec<Arc<Type>>,
         parent: &Arc<Type>,
     ) -> FunctionId {
+        let Record { type_index, fields } = record;
         let variant_vt = val_type_ref(type_index);
         // params
         let value = self.wasm_local(variant_vt);
         let h = self.wasm_local(ValType::I32);
-        let last = types.iter().rposition(|type_| type_.same_as(parent));
-        let fields = types
+        let last = fields.iter().rposition(|field| field.type_.same_as(parent));
+        let hashes = fields
             .iter()
             .enumerate()
-            .filter(|(index, _)| Some(*index) != last)
-            .map(|(index, type_)| (index, self.function_hash(type_)))
+            .filter(|(position, _)| Some(*position) != last)
+            .map(|(_, field)| (field.index, self.function_hash(&field.type_)))
             .collect_vec();
         let mut function = Function::new(self, "_hash_into_variant", &[value, h], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
@@ -460,18 +452,12 @@ impl<'a> Generator<'a> {
             .i32_const(MULTIPLIER)
             .i32_mul()
             .local_set(h);
-        let field_index = |gleam_index: usize| {
-            field_mapping
-                .get(gleam_index)
-                .copied()
-                .expect("field index")
-        };
-        for (gleam_index, hash) in fields {
+        for (field, hash) in hashes {
             // h = (h ^ hash(field)) * MULTIPLIER
             let _ = instructions
                 .local_get(h)
                 .local_get(value)
-                .field_get(type_index, field_index(gleam_index));
+                .field_get(type_index, field);
             self.hash_instructions(&mut instructions, hash);
             let _ = instructions
                 .i32_xor()
@@ -479,11 +465,11 @@ impl<'a> Generator<'a> {
                 .i32_mul()
                 .local_set(h);
         }
-        if let Some(last) = last {
+        if let Some(last) = last.and_then(|last| fields.get(last)) {
             let hash_into = self.function_union_hash_into(parent);
             let _ = instructions
                 .local_get(value)
-                .field_get(type_index, field_index(last))
+                .field_get(type_index, last.index)
                 .local_get(h)
                 .return_call(hash_into);
         } else {

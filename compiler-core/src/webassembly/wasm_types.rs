@@ -343,7 +343,7 @@ impl<'a> Generator<'a> {
         } else if type_.is_string() {
             panic!("a string has no type index")
         } else if let Some(types) = type_.tuple_types() {
-            self.tuple_type_index(types)
+            self.tuple_record(types).type_index
         } else if let Some((params, return_)) = type_.fn_types() {
             self.closure_type(params, return_).type_index
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
@@ -356,18 +356,14 @@ impl<'a> Generator<'a> {
                     self.array_type_index(element)
                 }
                 CustomType::Struct { custom_type } => {
-                    let (type_index, _) = self.mono_struct_type_index(type_, &custom_type, &args);
-                    type_index
+                    self.struct_record(type_, &custom_type, &args).type_index
                 }
                 CustomType::Union { custom_type } => {
                     if let Some(index) = type_.custom_type_inferred_variant() {
-                        let (_, type_index, _) = self.mono_union_subtype_index(
-                            type_,
-                            &custom_type,
-                            index as usize,
-                            &args,
-                        );
-                        type_index
+                        let index = index as usize;
+                        let record = self.variant_record(type_, &custom_type, index, &args);
+                        self.constructed(type_, index);
+                        record.type_index
                     } else {
                         self.mono_union_supertype_index(type_, &custom_type)
                     }
@@ -376,25 +372,6 @@ impl<'a> Generator<'a> {
         } else {
             panic!("unexpected type should not reach code generation: {type_:?}");
         }
-    }
-
-    pub(super) fn tuple_type_index(
-        &mut self,
-        types: impl IntoIterator<Item = Arc<Type>>,
-    ) -> TypeId {
-        let types = types.into_iter().collect_vec();
-        let val_types = self.val_types(types.iter().cloned());
-        let name = self
-            .type_pretty_name(&type_::tuple(types.clone()))
-            .replace("#", "Tuple");
-        let fields: Vec<(EcoString, ValType)> = val_types
-            .into_iter()
-            .zip(self.field_indices(&types))
-            .enumerate()
-            .filter(|(_, (_, field))| field.is_some())
-            .map(|(index, (v, _))| (index.to_string().into(), v))
-            .collect();
-        self.declare_type(WasmType::Struct { name, fields })
     }
 
     /// The type `type_` of the module, added when it is not there yet.
@@ -444,41 +421,33 @@ impl<'a> Generator<'a> {
         id
     }
 
-    fn fields(
+    /// The struct of `type_`, whose only constructor is `constructor`, with the
+    /// fields `types` at `indices`.
+    pub(super) fn struct_type_index(
         &mut self,
+        type_: &Arc<Type>,
         constructor: &TypedRecordConstructor,
         types: &[Arc<Type>],
-    ) -> Vec<(EcoString, ValType)> {
-        constructor
+        indices: &[Option<u32>],
+    ) -> TypeId {
+        let key = qualified_type_name(type_);
+        if let Some(id) = self.custom_type_begin(&key) {
+            return id;
+        }
+        let fields = constructor
             .arguments
             .iter()
             .enumerate()
             .map(|(position, argument)| field_name(position, argument))
             .zip(self.val_types(types.iter().cloned()))
-            .zip(self.field_indices(types))
-            .filter(|(_, field)| field.is_some())
+            .zip(indices)
+            .filter(|(_, index)| index.is_some())
             .map(|(field, _)| field)
-            .collect()
-    }
-
-    pub(super) fn mono_struct_type_index(
-        &mut self,
-        type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        args: &[Arc<Type>],
-    ) -> (TypeId, Vec<Arc<Type>>) {
-        let constructor = constructor_at(custom_type, 0);
-        let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
-        let key = qualified_type_name(type_);
-        if let Some(id) = self.custom_type_begin(&key) {
-            return (id, types);
-        }
-        let fields = self.fields(constructor, &types);
+            .collect();
         let name = self.type_pretty_name(type_);
-        let id = self.custom_type_end(key, |this, reserved| {
+        self.custom_type_end(key, |this, reserved| {
             this.declare_custom_type(WasmType::Struct { name, fields }, reserved)
-        });
-        (id, types)
+        })
     }
 
     /// Returns the id of the custom type `key` if it is defined or its

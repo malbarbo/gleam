@@ -281,12 +281,10 @@ impl<'a> Generator<'a> {
                         cast: self.function_dynamic_cast(&element),
                     }
                 } else if let Some(elements) = type_.tuple_types() {
-                    let type_index = self.tuple_type_index(elements.clone());
-                    let casts = self
-                        .field_indices(&elements)
-                        .into_iter()
-                        .zip(&elements)
-                        .map(|(field, element)| (field, self.function_dynamic_cast(element)))
+                    let Record { type_index, fields } = self.tuple_record(elements);
+                    let casts = fields
+                        .iter()
+                        .map(|field| (field.index, self.function_dynamic_cast(&field.type_)))
                         .collect();
                     Cast::Tuple { type_index, casts }
                 } else {
@@ -550,17 +548,9 @@ impl<'a> Generator<'a> {
                     });
             }
             CustomType::Struct { custom_type } => {
-                let (type_index, types) =
-                    self.mono_struct_type_index(type_, custom_type, arguments);
-                let fields = self.field_indices(&types);
-                let view = self.function_constructor_view(
-                    type_,
-                    type_index,
-                    0,
-                    constructor_at(custom_type, 0),
-                    fields,
-                    types,
-                );
+                let record = self.struct_record(type_, custom_type, arguments);
+                let constructor = constructor_at(custom_type, 0);
+                let view = self.function_constructor_view(type_, 0, constructor, record);
                 let _ = instructions.local_get(value).call(view);
             }
             CustomType::Union { custom_type } => {
@@ -568,23 +558,17 @@ impl<'a> Generator<'a> {
                 let layout = self.union_layout(type_);
                 let mut views = vec![];
                 for (index, constructor) in custom_type.constructors.iter().enumerate() {
-                    let (_, type_index, types) =
-                        self.union_subtype_index(type_, custom_type, index, arguments);
+                    let record = self.variant_record(type_, custom_type, index, arguments);
                     if layout.null() == Some(index) {
                         let _ = instructions.local_get(value).ref_is_null().if_(|then_| {
+                            let types = record.types().cloned().collect_vec();
                             self.view_constant(then_, type_, &constructor.name, &types);
                             let _ = then_.return_();
                         });
                     } else {
-                        let fields = layout.fields(index).to_vec();
-                        let view = self.function_constructor_view(
-                            type_,
-                            type_index,
-                            index,
-                            constructor,
-                            fields,
-                            types,
-                        );
+                        let type_index = record.type_index;
+                        let view =
+                            self.function_constructor_view(type_, index, constructor, record);
                         views.push((index, type_index, view));
                     }
                 }
@@ -645,39 +629,35 @@ impl<'a> Generator<'a> {
         self.view_record_end(instructions, type_, casts.len());
     }
 
-    /// The `view` of the constructor at `index` of `type_`, whose values have
-    /// the struct `type_index`, with its fields at `fields`.
+    /// The `view` of the constructor at `index` of `type_`, whose fields are
+    /// in `record`.
     fn function_constructor_view(
         &mut self,
         type_: &Arc<Type>,
-        type_index: TypeId,
         index: usize,
         constructor: &TypedRecordConstructor,
-        fields: Vec<Option<u32>>,
-        types: Vec<Arc<Type>>,
+        record: Record,
     ) -> FunctionId {
         let builtin = BuiltinFunction::ConstructorView(
-            val_type_ref(type_index),
+            val_type_ref(record.type_index),
             self.val_type(&reflection_type()),
             TypeKey::variant(type_, &constructor.name),
         );
         let constructor = constructor.clone();
         let view_type = type_.clone();
         self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_constructor_view(&view_type, type_index, &constructor, &fields, &types)
+            s.code_constructor_view(&view_type, &constructor, record)
         })
     }
 
     fn code_constructor_view(
         &mut self,
         type_: &Arc<Type>,
-        type_index: TypeId,
         constructor: &TypedRecordConstructor,
-        fields: &[Option<u32>],
-        types: &[Arc<Type>],
+        record: Record,
     ) -> FunctionId {
         let reflection_vt = self.val_type(&reflection_type());
-        let value_vt = val_type_ref(type_index);
+        let value_vt = val_type_ref(record.type_index);
         // params
         let value = self.wasm_local(value_vt);
         let mut function = Function::new(self, "_view", &[value], &[reflection_vt]);
@@ -688,14 +668,14 @@ impl<'a> Generator<'a> {
             &constructor.name,
             &labels(constructor),
         );
-        for (type_, field) in types.iter().zip(fields) {
-            let cast = self.function_dynamic_cast(type_);
+        for field in &record.fields {
+            let cast = self.function_dynamic_cast(&field.type_);
             let _ = instructions
                 .local_get(value)
-                .field_get(type_index, *field)
+                .field_get(record.type_index, field.index)
                 .call(cast);
         }
-        self.view_record_end(&mut instructions, type_, types.len());
+        self.view_record_end(&mut instructions, type_, record.fields.len());
         function.finish(self)
     }
 

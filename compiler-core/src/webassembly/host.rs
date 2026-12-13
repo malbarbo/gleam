@@ -407,14 +407,12 @@ impl<'a> Generator<'a> {
         } else if let Some((ok, error)) = type_.result_types() {
             self.conversion_with(type_, "js_result", &[], &[ok, error], direction)
         } else if let Some(elements) = type_.tuple_types() {
-            let type_index = self.tuple_type_index(elements.clone());
-            let fields = self.field_indices(&elements);
+            let Record { type_index, fields } = self.tuple_record(elements);
             let elements = fields
-                .into_iter()
-                .zip(&elements)
-                .map(|(field, element)| ConvertedElement {
-                    field,
-                    conversion: self.conversion_call(element, direction),
+                .iter()
+                .map(|field| ConvertedElement {
+                    field: field.index,
+                    conversion: self.conversion_call(&field.type_, direction),
                 })
                 .collect();
             match direction {
@@ -527,15 +525,9 @@ impl<'a> Generator<'a> {
             panic!("Dynamic to be a union");
         };
         let index = constructor_position(&custom_type, "DOther");
-        let (_, other, _) = self.union_subtype_index(&dynamic, &custom_type, index, &args);
-        let field = self
-            .union_layout(&dynamic)
-            .fields(index)
-            .first()
-            .copied()
-            .flatten()
-            .expect("the field value");
-        (other, field)
+        let record = self.variant_record(&dynamic, &custom_type, index, &args);
+        let field = record.field(0).index.expect("the field value");
+        (record.type_index, field)
     }
 
     /// `Conversion::DynamicToJs`.

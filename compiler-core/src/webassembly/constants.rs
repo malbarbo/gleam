@@ -142,12 +142,11 @@ impl<'a> Generator<'a> {
             }
             Constant::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
-                let field_indices = self.field_indices(&types);
-                let type_index = self.tuple_type_index(types);
-                let val_type = val_type_ref_nullable(type_index);
+                let record = self.tuple_record(types);
+                let type_index = record.type_index;
                 let id = self.add_const(
                     const_name,
-                    val_type,
+                    val_type_ref_nullable(type_index),
                     ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                     export,
                 );
@@ -155,12 +154,7 @@ impl<'a> Generator<'a> {
                     global_index: id,
                     type_index,
                     tag: None,
-                    elements: elements
-                        .iter()
-                        .zip(field_indices)
-                        .filter(|(_, field)| field.is_some())
-                        .map(|(element, _)| element.clone())
-                        .collect(),
+                    elements: record.stored(elements).cloned().collect(),
                 });
                 id
             }
@@ -201,13 +195,11 @@ impl<'a> Generator<'a> {
                         )
                     }
                     CustomType::Struct { custom_type } => {
-                        let (type_index, types) =
-                            self.mono_struct_type_index(type_, &custom_type, &args);
-                        let field_indices = self.field_indices(&types);
-                        let val_type = val_type_ref_nullable(type_index);
+                        let record = self.struct_record(type_, &custom_type, &args);
+                        let type_index = record.type_index;
                         let id = self.add_const(
                             const_name,
-                            val_type,
+                            val_type_ref_nullable(type_index),
                             ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                             export,
                         );
@@ -215,12 +207,9 @@ impl<'a> Generator<'a> {
                             global_index: id,
                             type_index,
                             tag: None,
-                            elements: arguments
-                                .iter()
-                                .flatten()
-                                .zip(field_indices)
-                                .filter(|(_, field)| field.is_some())
-                                .map(|(e, _)| e.value.clone())
+                            elements: record
+                                .stored(arguments.iter().flatten())
+                                .map(|argument| argument.value.clone())
                                 .collect(),
                         });
                         id
@@ -241,30 +230,23 @@ impl<'a> Generator<'a> {
                                 export,
                             );
                         }
-                        let (_, type_index, _) =
-                            self.mono_union_subtype_index(type_, &custom_type, index, &args);
-                        let val_type = val_type_ref_nullable(type_index);
+                        let record = self.variant_record(type_, &custom_type, index, &args);
+                        self.constructed(type_, index);
+                        let type_index = record.type_index;
                         let id = self.add_const(
                             const_name,
-                            val_type,
+                            val_type_ref_nullable(type_index),
                             ConstValue::SetAtStart(const_expr_ref_null(type_index)),
                             export,
                         );
-                        // The elements go in the order of the struct fields,
-                        // where the shared fields come first.
-                        let elements = arguments
-                            .iter()
-                            .flatten()
-                            .zip(layout.fields(index))
-                            .filter_map(|(e, field)| Some((e, (*field)?)))
-                            .sorted_by_key(|(_, field)| *field)
-                            .map(|(e, _)| e.value.clone())
-                            .collect();
                         self.consts.push(WasmConst::Struct {
                             global_index: id,
                             type_index,
                             tag: layout.is_tagged().then_some(index as i32),
-                            elements,
+                            elements: record
+                                .stored(arguments.iter().flatten())
+                                .map(|argument| argument.value.clone())
+                                .collect(),
                         });
                         id
                     }
@@ -387,16 +369,10 @@ impl<'a> Generator<'a> {
             }
             Constant::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
-                let field_indices = self.field_indices(&types);
-                let type_index = self.tuple_type_index(types);
-                let elements = elements
-                    .iter()
-                    .zip(field_indices)
-                    .filter(|(_, field)| field.is_some())
-                    .map(|(element, _)| element);
+                let record = self.tuple_record(types);
                 let _ = instructions
-                    .constants(self, scope, elements)
-                    .struct_new(type_index);
+                    .constants(self, scope, record.stored(elements))
+                    .struct_new(record.type_index);
             }
             Constant::Record {
                 name,

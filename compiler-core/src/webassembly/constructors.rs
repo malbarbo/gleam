@@ -15,14 +15,8 @@ type PendingFunction<'a> = (
 
 /// The value that the function of a constructor creates.
 enum ConstructedValue {
-    /// Null of the supertype of the union.
-    Null(TypeId),
-    Struct {
-        type_index: TypeId,
-        tag: Option<i32>,
-        /// The field of each param, `None` for one that is not stored.
-        fields: Vec<Option<u32>>,
-    },
+    Null,
+    Struct { tag: Option<i32> },
 }
 
 /// Which constructors the program uses.
@@ -104,7 +98,7 @@ impl<'a> Generator<'a> {
         args: &[Arc<Type>],
         index: usize,
     ) -> FunctionId {
-        let (value, types) = match custom_type {
+        let (value, record) = match custom_type {
             CustomType::External(_)
             | CustomType::Runtime { .. }
             | CustomType::Array
@@ -112,61 +106,39 @@ impl<'a> Generator<'a> {
                 panic!("external/enum types should not reach code generation")
             }
             CustomType::Struct { custom_type } => {
-                let (type_index, types) = self.mono_struct_type_index(return_, custom_type, args);
-                let value = ConstructedValue::Struct {
-                    type_index,
-                    tag: None,
-                    fields: self.field_indices(&types),
-                };
-                (value, types)
+                let record = self.struct_record(return_, custom_type, args);
+                (ConstructedValue::Struct { tag: None }, record)
             }
             CustomType::Union { custom_type } => {
-                let (supertype_index, type_index, types) =
-                    self.mono_union_subtype_index(return_, custom_type, index, args);
+                let record = self.variant_record(return_, custom_type, index, args);
                 let layout = self.union_layout(return_);
                 let value = if layout.null() == Some(index) {
-                    ConstructedValue::Null(supertype_index)
+                    ConstructedValue::Null
                 } else {
                     ConstructedValue::Struct {
-                        type_index,
                         tag: layout.is_tagged().then_some(index as i32),
-                        fields: layout.fields(index).to_vec(),
                     }
                 };
-                (value, types)
+                (value, record)
             }
         };
         let result_type = self.val_type(return_);
         // Params in Gleam (declaration) order — this is the function signature.
-        let params = self.val_types(types);
+        let params = self.val_types(record.types().cloned());
         let params = self.wasm_locals(&params);
 
         let mut function = Function::new(self, "_create_variant", &params, &[result_type]);
         let mut instructions = function.extend_instructions(self);
         let _ = match value {
-            ConstructedValue::Null(supertype_index) => {
-                instructions.ref_null(HeapType::Concrete(supertype_index))
-            }
-            ConstructedValue::Struct {
-                type_index,
-                tag,
-                fields,
-            } => {
+            ConstructedValue::Null => instructions.ref_null(HeapType::Concrete(record.type_index)),
+            ConstructedValue::Struct { tag } => {
                 if let Some(tag) = tag {
                     let _ = instructions.i32_const(tag);
                 }
-                // The params in the order of the struct fields (shared first,
-                // then specific), without the ones of unit types, which are
-                // not stored.
-                let params = fields
-                    .iter()
-                    .zip(&params)
-                    .filter_map(|(field, param)| Some(((*field)?, *param)))
-                    .sorted_by_key(|(field, _)| *field);
-                for (_, param) in params {
+                for param in record.stored(params) {
                     let _ = instructions.local_get(param);
                 }
-                instructions.struct_new(type_index)
+                instructions.struct_new(record.type_index)
             }
         };
         function.finish(self)

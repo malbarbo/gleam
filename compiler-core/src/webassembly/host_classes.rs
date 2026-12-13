@@ -177,57 +177,25 @@ impl<'a> Generator<'a> {
     ) -> (Option<TypeId>, FunctionId) {
         let (custom_type, args) = self.custom_type(type_).expect("a custom type");
         let (module, name, _) = type_.named_type_information().expect("a named type");
-        // The struct of the variant, the fields of its values and their
-        // types.
-        let (variant_type, value_vt, fields, types, constructor) = match &custom_type {
+        let (variant_type, value_vt, record, constructor) = match &custom_type {
             CustomType::Enum { values } => {
                 let constructor = values.get(index).expect("an enum value").clone();
-                (None, ValType::I32, vec![], vec![], constructor)
+                (None, ValType::I32, None, constructor)
             }
             CustomType::Struct { custom_type } => {
-                let (type_index, types) = self.mono_struct_type_index(type_, custom_type, &args);
-                let fields = self.field_indices(&types);
-                (
-                    None,
-                    val_type_ref(type_index),
-                    fields
-                        .into_iter()
-                        .map(|field| (type_index, field))
-                        .collect(),
-                    types,
-                    constructor_at(custom_type, 0).name.clone(),
-                )
+                let record = self.struct_record(type_, custom_type, &args);
+                let value_vt = val_type_ref(record.type_index);
+                let constructor = constructor_at(custom_type, 0).name.clone();
+                (None, value_vt, Some(record), constructor)
             }
             CustomType::Union { custom_type } => {
-                let constructor = constructor_at(custom_type, index);
-                let layout = self.union_layout(type_);
-                let types = Monomorphizer::variant_constructor(custom_type, constructor, &args);
-                if layout.null() == Some(index) {
-                    // Its fields are of unit types.
-                    let supertype = self.mono_union_supertype_index(type_, custom_type);
-                    let fields = types.iter().map(|_| (supertype, None)).collect();
-                    (
-                        None,
-                        self.val_type(type_),
-                        fields,
-                        types,
-                        constructor.name.clone(),
-                    )
+                let record = self.variant_record(type_, custom_type, index, &args);
+                let constructor = constructor_at(custom_type, index).name.clone();
+                if self.union_layout(type_).null() == Some(index) {
+                    (None, self.val_type(type_), Some(record), constructor)
                 } else {
-                    let (_, type_index, _) =
-                        self.union_subtype_index(type_, custom_type, index, &args);
-                    let fields = layout
-                        .fields(index)
-                        .iter()
-                        .map(|field| (type_index, *field))
-                        .collect();
-                    (
-                        Some(type_index),
-                        val_type_ref(type_index),
-                        fields,
-                        types,
-                        constructor.name.clone(),
-                    )
+                    let value_vt = val_type_ref(record.type_index);
+                    (Some(record.type_index), value_vt, Some(record), constructor)
                 }
             }
             CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
@@ -236,7 +204,11 @@ impl<'a> Generator<'a> {
         };
         // The fields of external types represented by the runtime are converted
         // as their representation, like the params of the function.
-        let types: Vec<_> = types.iter().map(|type_| self.represent(type_)).collect();
+        let types: Vec<_> = record
+            .iter()
+            .flat_map(Record::types)
+            .map(|type_| self.represent(type_))
+            .collect();
         let js_vts: Vec<_> = types
             .iter()
             .map(|type_| self.js_val_type(type_, direction))
@@ -261,11 +233,13 @@ impl<'a> Generator<'a> {
                     let value = s.wasm_local(value_vt);
                     let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
                     let mut instructions = function.extend_instructions(s);
-                    for ((type_index, field), conversion) in fields.into_iter().zip(conversions) {
-                        let _ = instructions
-                            .local_get(value)
-                            .field_get(type_index, field)
-                            .call_optional(conversion);
+                    if let Some(Record { type_index, fields }) = record {
+                        for (field, conversion) in fields.iter().zip(conversions) {
+                            let _ = instructions
+                                .local_get(value)
+                                .field_get(type_index, field.index)
+                                .call_optional(conversion);
+                        }
                     }
                     let _ = instructions.call(new);
                     function.finish(s)

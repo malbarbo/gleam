@@ -127,58 +127,41 @@ impl<'a> Generator<'a> {
             }
             TypedExpr::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
-                let field_indices = self.field_indices(&types);
-                let type_index = self.tuple_type_index(types);
-                for (element, field) in elements.iter().zip(field_indices) {
+                let record = self.tuple_record(types);
+                for (element, field) in elements.iter().zip(&record.fields) {
                     let _ = instructions.expression(self, scope.clone(), element);
-                    if field.is_none() {
+                    if field.index.is_none() {
                         let _ = instructions.drop();
                     }
                 }
-                let _ = instructions.struct_new(type_index);
+                let _ = instructions.struct_new(record.type_index);
             }
             TypedExpr::TupleIndex { index, tuple, .. } => {
                 let types = tuple.type_().tuple_types().expect("tuple type");
-                let field = self.field_index(&types, *index);
-                let type_index = self.tuple_type_index(types);
+                let record = self.tuple_record(types);
                 let _ = instructions
                     .expression(self, scope.clone(), tuple)
-                    .field_get(type_index, field);
+                    .field_get(record.type_index, record.field(*index as usize).index);
             }
             TypedExpr::PositionalAccess { index, record, .. } => {
                 // Same as RecordAccess but by position
                 let (custom_type, args) = self.custom_type_expect(&record.type_());
                 match custom_type {
                     CustomType::Struct { custom_type } => {
-                        let (type_index, types) =
-                            self.mono_struct_type_index(&record.type_(), &custom_type, &args);
-                        let field = self.field_index(&types, *index);
+                        let fields = self.struct_record(&record.type_(), &custom_type, &args);
                         let _ = instructions
                             .expression(self, scope, record)
-                            .field_get(type_index, field);
+                            .field_get(fields.type_index, fields.field(*index as usize).index);
                     }
                     CustomType::Union { custom_type } => {
-                        let layout = self.union_layout(&record.type_());
-                        if let Some(variant) = record.type_().custom_type_inferred_variant() {
-                            let variant = variant as usize;
-                            let (_, type_index, _) = self.mono_union_subtype_index(
-                                &record.type_(),
-                                &custom_type,
-                                variant,
-                                &args,
-                            );
-                            let field_index = layout.field(variant, *index);
-                            let _ = instructions
-                                .expression(self, scope, record)
-                                .variant_field_get(type_index, field_index);
-                        } else {
-                            let supertype_index =
-                                self.mono_union_supertype_index(&record.type_(), &custom_type);
-                            let field_index = layout.shared_field(*index);
-                            let _ = instructions
-                                .expression(self, scope, record)
-                                .field_get(supertype_index, field_index);
-                        }
+                        let _ = instructions.expression(self, scope, record);
+                        self.union_field_get(
+                            instructions,
+                            &record.type_(),
+                            &custom_type,
+                            &args,
+                            *index,
+                        );
                     }
                     CustomType::External(_)
                     | CustomType::Runtime { .. }
@@ -341,12 +324,10 @@ impl<'a> Generator<'a> {
                 let (custom_type, args) = self.custom_type_expect(&record.type_());
                 match custom_type {
                     CustomType::Struct { custom_type } => {
-                        let (type_index, types) =
-                            self.mono_struct_type_index(&record.type_(), &custom_type, &args);
-                        let field = self.field_index(&types, *index);
+                        let fields = self.struct_record(&record.type_(), &custom_type, &args);
                         let _ = instructions
                             .expression(self, scope, record)
-                            .field_get(type_index, field);
+                            .field_get(fields.type_index, fields.field(*index as usize).index);
                     }
                     CustomType::Union { custom_type } => {
                         let _ = instructions.expression(self, scope, record);

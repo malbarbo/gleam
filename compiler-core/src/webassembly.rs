@@ -47,6 +47,7 @@ mod overflow;
 mod panic;
 mod patterns;
 mod program;
+mod records;
 mod runtime;
 mod scope;
 mod specialization;
@@ -98,6 +99,7 @@ use panic::{
 };
 use patterns::*;
 use program::*;
+use records::*;
 use runtime::{
     BIT_ARRAY_MODULE, DYNAMIC_MODULE, FAILURE_MODULE, JS_MODULE, RUNTIME_PACKAGE, RuntimeType,
     STRING_TREE_MODULE, any_ref_type, array_type, bits_type, dynamic_dict_type, dynamic_type,
