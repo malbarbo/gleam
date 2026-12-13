@@ -2847,17 +2847,3 @@ fn divisor_is_safe(operator: &BinOp, divisor: &TypedExpr) -> bool {
         _ => false,
     }
 }
-
-/// A few characters of a string literal, safe to put in a wasm name. The
-/// name section is read by hand and by `wasm-tools print`, so this only has
-/// to be legible, not injective -- the index in `string@{i}<{tag}>` is what
-/// tells two literals apart.
-fn string_tag(s: &str) -> String {
-    s.chars()
-        .take(16)
-        .map(|c| match c.is_ascii_alphanumeric() {
-            true => c,
-            false => '_',
-        })
-        .collect()
-}
