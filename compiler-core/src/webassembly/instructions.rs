@@ -462,6 +462,13 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
+    /// The target of the failure of a pattern that never fails. No branch can
+    /// reach it, so one to it, from a check that `pattern_can_fail` does not
+    /// know, stops the compiler when it writes the module.
+    pub(super) fn no_fail_target(&mut self) -> InstrSeqId {
+        self.seq.as_mut().dangling_instr_seq(None).id()
+    }
+
     pub(super) fn patterns<'c>(
         &mut self,
         generator: &mut Generator<'_>,

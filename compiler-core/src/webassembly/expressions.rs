@@ -734,20 +734,20 @@ impl<'a> Generator<'a> {
         if let Pattern::Variable { location, .. } = &assignment.pattern {
             self.bind(*location, &assignment.value);
         }
-        let body_id = instructions.id();
+        let fail_target = instructions.no_fail_target();
         let _ = instructions.expression(self, scope.clone(), &assignment.value);
         // The value of the assignment is the value of its expression
         if !result {
-            let _ = instructions.pattern(self, &mut scope, &assignment.pattern, body_id);
+            let _ = instructions.pattern(self, &mut scope, &assignment.pattern, fail_target);
         } else if let Pattern::Variable { name, .. } = &assignment.pattern {
             let _ = instructions
-                .pattern(self, &mut scope, &assignment.pattern, body_id)
+                .pattern(self, &mut scope, &assignment.pattern, fail_target)
                 .local_get(scope.local(name));
         } else {
             let right = self.named_local(&assignment.type_(), "assignment", assignment.location);
             let _ = instructions
                 .local_tee(right)
-                .pattern(self, &mut scope, &assignment.pattern, body_id)
+                .pattern(self, &mut scope, &assignment.pattern, fail_target)
                 .local_get(right);
         }
         scope
