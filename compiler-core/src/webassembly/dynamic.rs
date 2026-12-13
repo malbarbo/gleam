@@ -51,7 +51,7 @@ enum Cast {
     },
     /// Boxes the value with a table of functions for its type.
     Other {
-        boxed: DynamicBox,
+        boxed: AnyRefBox,
         name: GlobalId,
         equal: GlobalId,
         hash: GlobalId,
@@ -64,32 +64,32 @@ enum Cast {
 
 /// How the values of a type are in an `anyref`.
 #[derive(Clone, Copy)]
-pub(super) enum DynamicBox {
+pub(super) enum AnyRefBox {
     /// In the field of this struct: the numbers and the values of the host.
     Struct(TypeId),
     /// As they are: the values of this type.
     Reference(RefType),
 }
 
-impl DynamicBox {
+impl AnyRefBox {
     /// The type of the `anyref` of a value.
     pub(super) fn ref_type(self) -> RefType {
         match self {
-            DynamicBox::Struct(id) => RefType {
+            AnyRefBox::Struct(id) => RefType {
                 nullable: false,
                 heap_type: HeapType::Concrete(id),
             },
-            DynamicBox::Reference(ref_type) => ref_type,
+            AnyRefBox::Reference(ref_type) => ref_type,
         }
     }
 
     /// `[T] -> [anyref]`
     pub(super) fn box_value(self, instructions: &mut Instructions<'_, '_>) {
         match self {
-            DynamicBox::Struct(id) => {
+            AnyRefBox::Struct(id) => {
                 let _ = instructions.struct_new(id);
             }
-            DynamicBox::Reference(_) => {}
+            AnyRefBox::Reference(_) => {}
         }
     }
 
@@ -100,7 +100,7 @@ impl DynamicBox {
             heap_type,
         } = self.ref_type();
         let _ = instructions.ref_cast(nullable, heap_type);
-        if let DynamicBox::Struct(id) = self {
+        if let AnyRefBox::Struct(id) = self {
             let _ = instructions.struct_get(id, 0);
         }
     }
@@ -346,7 +346,7 @@ impl<'a> Generator<'a> {
 
     /// Boxes a value of another type, with its table of functions.
     fn dynamic_cast_other(&mut self, type_: &Arc<Type>, dynamic: &Arc<Type>) -> Cast {
-        let boxed = self.dynamic_box(type_);
+        let boxed = self.any_ref_box(type_);
         let any_ref = self.runtime_named_type(DYNAMIC_MODULE, "AnyRef", vec![]);
         let name = self.string_index(&qualified_type_name(type_));
         let builtin = BuiltinFunction::DynamicEqual(TypeKey::new(type_));
@@ -431,17 +431,18 @@ impl<'a> Generator<'a> {
         self.closure_of(cast, &type_::fn_(vec![type_.clone()], dynamic.clone()))
     }
 
-    pub(super) fn dynamic_box(&mut self, type_: &Arc<Type>) -> DynamicBox {
+    /// How the values of `type_` are in an `anyref`.
+    pub(super) fn any_ref_box(&mut self, type_: &Arc<Type>) -> AnyRefBox {
         match self.val_type(type_) {
             ValType::Ref(ref_type) if ValType::Ref(ref_type) != EXTERNREF => {
-                DynamicBox::Reference(ref_type)
+                AnyRefBox::Reference(ref_type)
             }
             val_type @ (ValType::Ref(_)
             | ValType::I32
             | ValType::I64
             | ValType::F32
             | ValType::F64
-            | ValType::V128) => DynamicBox::Struct(self.struct_type_index(
+            | ValType::V128) => AnyRefBox::Struct(self.struct_type_index(
                 format!("Box({val_type})").into(),
                 vec![("value".into(), val_type)],
             )),
@@ -456,10 +457,11 @@ impl<'a> Generator<'a> {
         let b = self.wasm_local(ANYREF);
         let mut function = Function::new(self, "_dynamic_equal", &[a, b], &[BOOL_VALTYPE]);
         let mut instructions = function.extend_instructions(self);
+        let boxed = self.any_ref_box(type_);
         let _ = instructions.local_get(a);
-        self.dynamic_box(type_).unbox_value(&mut instructions);
+        boxed.unbox_value(&mut instructions);
         let _ = instructions.local_get(b);
-        self.dynamic_box(type_).unbox_value(&mut instructions);
+        boxed.unbox_value(&mut instructions);
         let _ = instructions.eq(eq).end();
         function.finish(self)
     }
@@ -473,7 +475,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_hash", &[value], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.dynamic_box(type_).unbox_value(&mut instructions);
+        self.any_ref_box(type_).unbox_value(&mut instructions);
         self.hash_instructions(&mut instructions, hash);
         let _ = instructions.i32_to_int().end();
         function.finish(self)
@@ -488,7 +490,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_inspect", &[value], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.dynamic_box(type_).unbox_value(&mut instructions);
+        self.any_ref_box(type_).unbox_value(&mut instructions);
         let _ = instructions.call(inspect).end();
         function.finish(self)
     }
@@ -506,7 +508,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_dynamic_view", &[boxed], &[reflection_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(boxed);
-        self.dynamic_box(type_).unbox_value(&mut instructions);
+        self.any_ref_box(type_).unbox_value(&mut instructions);
         let _ = instructions.local_set(value);
         let custom_type = self.custom_type(type_).filter(|(custom_type, _)| {
             matches!(
