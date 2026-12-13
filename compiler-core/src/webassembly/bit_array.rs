@@ -303,15 +303,15 @@ fn constant_literal(
 struct Segment {
     value: SegmentValue,
     size: SegmentSize,
-    write: Write,
+    kind: SegmentKind,
 }
 
 impl Segment {
-    fn constant(value: LocalId, size: u64, write: Write) -> Self {
+    fn constant(value: LocalId, size: u64, kind: SegmentKind) -> Self {
         Segment {
             value: SegmentValue::Local(value),
             size: SegmentSize::Constant(size),
-            write,
+            kind,
         }
     }
 }
@@ -333,89 +333,102 @@ pub(super) enum SegmentSize {
     Local(LocalId),
 }
 
-/// The function of the runtime that writes a segment, with whether it is
-/// little endian when it takes it.
+/// How the bits of a segment represent its value, with the order of the bytes
+/// when there is a choice.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Write {
-    Int(bool),
-    Float(bool),
+pub(super) enum SegmentKind {
+    Int(Endianness),
+    Float(Endianness),
     Bits,
-    Utf8,
-    Utf16(bool),
-    Utf32(bool),
-    CodepointUtf8,
-    CodepointUtf16(bool),
-    CodepointUtf32(bool),
+    String(Encoding),
+    Codepoint(Encoding),
 }
 
-impl Write {
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Encoding {
+    Utf8,
+    Utf16(Endianness),
+    Utf32(Endianness),
+}
+
+impl SegmentKind {
     pub(super) fn of<V>(segment: &BitArraySegment<V, Arc<Type>>) -> Self {
-        let little = segment.endianness() == Endianness::Little;
+        let endianness = segment.endianness();
         let type_ = &segment.type_;
         if type_.is_int() {
-            Write::Int(little)
+            SegmentKind::Int(endianness)
         } else if type_.is_float() {
-            Write::Float(little)
+            SegmentKind::Float(endianness)
         } else if type_.is_bit_array() {
-            Write::Bits
+            SegmentKind::Bits
         } else if type_.is_string() {
-            if segment.has_utf16_option() {
-                Write::Utf16(little)
+            SegmentKind::String(if segment.has_utf16_option() {
+                Encoding::Utf16(endianness)
             } else if segment.has_utf32_option() {
-                Write::Utf32(little)
+                Encoding::Utf32(endianness)
             } else {
-                Write::Utf8
-            }
+                Encoding::Utf8
+            })
         } else if type_.is_utf_codepoint() {
-            if segment.has_utf16_codepoint_option() {
-                Write::CodepointUtf16(little)
+            SegmentKind::Codepoint(if segment.has_utf16_codepoint_option() {
+                Encoding::Utf16(endianness)
             } else if segment.has_utf32_codepoint_option() {
-                Write::CodepointUtf32(little)
+                Encoding::Utf32(endianness)
             } else {
-                Write::CodepointUtf8
-            }
+                Encoding::Utf8
+            })
         } else {
             panic!("invalid bit array segment type {type_:?}")
         }
     }
 
-    /// The name of the function and whether it takes the size.
-    fn function(self) -> (&'static str, bool) {
+    /// The name of the function of the runtime that writes the segment and
+    /// whether it takes the size.
+    fn write_function(self) -> (&'static str, bool) {
         match self {
-            Write::Int(_) => ("bit_array_write_int", true),
-            Write::Float(_) => ("bit_array_write_float", true),
-            Write::Bits => ("bit_array_write_bits", true),
-            Write::Utf8 => ("bit_array_write_utf8", false),
-            Write::Utf16(_) => ("bit_array_write_utf16", false),
-            Write::Utf32(_) => ("bit_array_write_utf32", false),
-            Write::CodepointUtf8 => ("bit_array_write_codepoint_utf8", false),
-            Write::CodepointUtf16(_) => ("bit_array_write_codepoint_utf16", false),
-            Write::CodepointUtf32(_) => ("bit_array_write_codepoint_utf32", false),
-        }
-    }
-
-    /// The type of the value that it writes.
-    fn value_type(self) -> Arc<Type> {
-        match self {
-            Write::Int(_) => type_::int(),
-            Write::Float(_) => type_::float(),
-            Write::Bits => type_::bit_array(),
-            Write::Utf8 | Write::Utf16(_) | Write::Utf32(_) => type_::string(),
-            Write::CodepointUtf8 | Write::CodepointUtf16(_) | Write::CodepointUtf32(_) => {
-                type_::utf_codepoint()
+            SegmentKind::Int(_) => ("bit_array_write_int", true),
+            SegmentKind::Float(_) => ("bit_array_write_float", true),
+            SegmentKind::Bits => ("bit_array_write_bits", true),
+            SegmentKind::String(Encoding::Utf8) => ("bit_array_write_utf8", false),
+            SegmentKind::String(Encoding::Utf16(_)) => ("bit_array_write_utf16", false),
+            SegmentKind::String(Encoding::Utf32(_)) => ("bit_array_write_utf32", false),
+            SegmentKind::Codepoint(Encoding::Utf8) => ("bit_array_write_codepoint_utf8", false),
+            SegmentKind::Codepoint(Encoding::Utf16(_)) => {
+                ("bit_array_write_codepoint_utf16", false)
+            }
+            SegmentKind::Codepoint(Encoding::Utf32(_)) => {
+                ("bit_array_write_codepoint_utf32", false)
             }
         }
     }
 
-    pub(super) fn little(self) -> Option<bool> {
+    /// The type of the value of the segment.
+    pub(super) fn value_type(self) -> Arc<Type> {
         match self {
-            Write::Int(little)
-            | Write::Float(little)
-            | Write::Utf16(little)
-            | Write::Utf32(little)
-            | Write::CodepointUtf16(little)
-            | Write::CodepointUtf32(little) => Some(little),
-            Write::Bits | Write::Utf8 | Write::CodepointUtf8 => None,
+            SegmentKind::Int(_) => type_::int(),
+            SegmentKind::Float(_) => type_::float(),
+            SegmentKind::Bits => type_::bit_array(),
+            SegmentKind::String(_) => type_::string(),
+            SegmentKind::Codepoint(_) => type_::utf_codepoint(),
+        }
+    }
+
+    pub(super) fn endianness(self) -> Option<Endianness> {
+        match self {
+            SegmentKind::Int(endianness) | SegmentKind::Float(endianness) => Some(endianness),
+            SegmentKind::Bits => None,
+            SegmentKind::String(encoding) | SegmentKind::Codepoint(encoding) => {
+                encoding.endianness()
+            }
+        }
+    }
+}
+
+impl Encoding {
+    pub(super) fn endianness(self) -> Option<Endianness> {
+        match self {
+            Encoding::Utf8 => None,
+            Encoding::Utf16(endianness) | Encoding::Utf32(endianness) => Some(endianness),
         }
     }
 }
@@ -589,8 +602,8 @@ impl Generator<'_> {
             }
         }
         for part in parts {
-            let (name, takes_size) = part.write.function();
-            let value_type = part.write.value_type();
+            let (name, takes_size) = part.kind.write_function();
+            let value_type = part.kind.value_type();
             let mut arguments = vec![bytes_type.clone(), type_::int(), value_type];
             let _ = match part.value {
                 SegmentValue::Local(local) => instructions.local_get(local),
@@ -600,9 +613,9 @@ impl Generator<'_> {
                 arguments.push(type_::int());
                 push_size(instructions, &part.size);
             }
-            if let Some(little) = part.write.little() {
+            if let Some(endianness) = part.kind.endianness() {
                 arguments.push(type_::bool());
-                let _ = instructions.bool_const(little);
+                push_is_little(instructions, endianness);
             }
             let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
             let _ = instructions.call(id);
@@ -689,7 +702,7 @@ impl Generator<'_> {
         Segment {
             value: SegmentValue::Global(self.bit_array_global(bits)),
             size,
-            write: Write::Bits,
+            kind: SegmentKind::Bits,
         }
     }
 
@@ -723,31 +736,33 @@ impl Generator<'_> {
                 }
             },
         };
-        let write = Write::of(segment);
+        let kind = SegmentKind::of(segment);
         // The size is computed in place when it is simple, and otherwise by a
         // function of the runtime, from the value and the size option, if
         // any.
-        let runtime = match (write, &size) {
-            (Write::Int(_), None) => return Some(Segment::constant(value, 8, write)),
-            (Write::Float(_), None) => return Some(Segment::constant(value, 64, write)),
-            (Write::CodepointUtf32(_), _) => return Some(Segment::constant(value, 32, write)),
-            (Write::Int(_), Some(SizeOption::Literal(size))) => {
+        let runtime = match (kind, &size) {
+            (SegmentKind::Int(_), None) => return Some(Segment::constant(value, 8, kind)),
+            (SegmentKind::Float(_), None) => return Some(Segment::constant(value, 64, kind)),
+            (SegmentKind::Codepoint(Encoding::Utf32(_)), _) => {
+                return Some(Segment::constant(value, 32, kind));
+            }
+            (SegmentKind::Int(_), Some(SizeOption::Literal(size))) => {
                 return size
                     .to_u64()
                     .filter(|size| *size > 0)
-                    .map(|size| Segment::constant(value, size, write));
+                    .map(|size| Segment::constant(value, size, kind));
             }
             // The size of a float, maybe a constant, is checked by the
             // runtime when it is not 16, 32 or 64.
-            (Write::Float(_), Some(SizeOption::Literal(size)))
+            (SegmentKind::Float(_), Some(SizeOption::Literal(size)))
                 if matches!(size.to_u64(), Some(16 | 32 | 64)) =>
             {
                 return size
                     .to_u64()
-                    .map(|size| Segment::constant(value, size, write));
+                    .map(|size| Segment::constant(value, size, kind));
             }
             // A negative size is 0.
-            (Write::Int(_), Some(SizeOption::Local(size))) => {
+            (SegmentKind::Int(_), Some(SizeOption::Local(size))) => {
                 let _ = instructions
                     .local_get(*size)
                     .int_const(&0.into())
@@ -757,11 +772,11 @@ impl Generator<'_> {
                     .select(None);
                 None
             }
-            (Write::Bits, None) => {
+            (SegmentKind::Bits, None) => {
                 self.push_bit_size(instructions, value);
                 None
             }
-            (Write::Utf8, _) => {
+            (SegmentKind::String(Encoding::Utf8), _) => {
                 let _ = instructions
                     .local_get(value)
                     .string_utf8_len()
@@ -770,19 +785,19 @@ impl Generator<'_> {
                     .int_mul();
                 None
             }
-            (Write::CodepointUtf8 | Write::CodepointUtf16(_), _) => {
-                push_codepoint_size(instructions, value, false, write);
+            (SegmentKind::Codepoint(encoding), _) => {
+                push_codepoint_size(instructions, value, false, encoding);
                 None
             }
-            (Write::Float(_), Some(_)) => Some(("bit_array_float_size", false)),
-            (Write::Bits, Some(_)) => Some(("bit_array_bits_size", true)),
-            (Write::Utf16(_), _) => Some(("bit_array_utf16_size", true)),
-            (Write::Utf32(_), _) => Some(("bit_array_utf32_size", true)),
+            (SegmentKind::Float(_), Some(_)) => Some(("bit_array_float_size", false)),
+            (SegmentKind::Bits, Some(_)) => Some(("bit_array_bits_size", true)),
+            (SegmentKind::String(Encoding::Utf16(_)), _) => Some(("bit_array_utf16_size", true)),
+            (SegmentKind::String(Encoding::Utf32(_)), _) => Some(("bit_array_utf32_size", true)),
         };
         if let Some((name, with_value)) = runtime {
             let mut arguments = vec![];
             if with_value {
-                arguments.push(write.value_type());
+                arguments.push(kind.value_type());
                 let _ = instructions.local_get(value);
             }
             match size {
@@ -804,7 +819,7 @@ impl Generator<'_> {
         Some(Segment {
             value: SegmentValue::Local(value),
             size: SegmentSize::Local(local),
-            write,
+            kind,
         })
     }
 
@@ -849,18 +864,17 @@ impl Generator<'_> {
 }
 
 /// Pushes the size in bits of the code point of `codepoint`, an `Int` or a
-/// `UtfCodepoint`, in the UTF-8 or UTF-16 of `write`: one unit, and one more
-/// from each limit.
+/// `UtfCodepoint`, in `encoding`: one unit, and one more from each limit.
 pub(super) fn push_codepoint_size(
     instructions: &mut Instructions<'_, '_>,
     codepoint: LocalId,
     is_int: bool,
-    write: Write,
+    encoding: Encoding,
 ) {
-    let (limits, unit): (&[i32], i32) = if let Write::CodepointUtf8 = write {
-        (&[0x80, 0x800, 0x10000], 8)
-    } else {
-        (&[0x10000], 16)
+    let (limits, unit): (&[i32], i32) = match encoding {
+        Encoding::Utf8 => (&[0x80, 0x800, 0x10000], 8),
+        Encoding::Utf16(_) => (&[0x10000], 16),
+        Encoding::Utf32(_) => (&[], 32),
     };
     let _ = instructions.i32_const(1);
     for limit in limits {
@@ -871,6 +885,12 @@ pub(super) fn push_codepoint_size(
         let _ = instructions.i32_const(*limit).i32_ge_s().i32_add();
     }
     let _ = instructions.i32_const(unit).i32_mul().i32_to_int();
+}
+
+/// Pushes the argument of the functions of the runtime that tells whether the
+/// segment is little endian.
+pub(super) fn push_is_little(instructions: &mut Instructions<'_, '_>, endianness: Endianness) {
+    let _ = instructions.bool_const(!endianness.is_big());
 }
 
 pub(super) fn push_size(instructions: &mut Instructions<'_, '_>, size: &SegmentSize) {

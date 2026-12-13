@@ -140,9 +140,9 @@ impl Generator<'_> {
         segment: &TypedPatternBitArraySegment,
         last: bool,
     ) -> Scope {
-        let type_ = &segment.type_;
-        if type_.is_utf_codepoint() {
-            return self.pattern_codepoint(scope, instructions, matching, segment, last);
+        let kind = SegmentKind::of(segment);
+        if let SegmentKind::Codepoint(encoding) = kind {
+            return self.pattern_codepoint(scope, instructions, matching, segment, encoding, last);
         }
         let value = segment.value.as_ref();
         if let Pattern::Assign { name, pattern, .. } = value
@@ -168,7 +168,6 @@ impl Generator<'_> {
             let _ = instructions.br(matching.fail_target);
             return scope;
         }
-        let little = segment.endianness() == Endianness::Little;
         let size = match segment.size() {
             Some(Pattern::BitArraySize(size)) => Some(self.pattern_segment_size(
                 &scope,
@@ -178,9 +177,11 @@ impl Generator<'_> {
                 segment.unit(),
             )),
             Some(size) => panic!("invalid bit array segment size {size:?}"),
-            None if type_.is_int() => Some(SegmentSize::Constant(8)),
-            None if type_.is_float() => Some(SegmentSize::Constant(64)),
-            None => None,
+            None => match kind {
+                SegmentKind::Int(_) => Some(SegmentSize::Constant(8)),
+                SegmentKind::Float(_) => Some(SegmentSize::Constant(64)),
+                SegmentKind::Bits | SegmentKind::String(_) | SegmentKind::Codepoint(_) => None,
+            },
         };
         let size = match size {
             Some(size) => {
@@ -206,37 +207,35 @@ impl Generator<'_> {
                 SegmentSize::Local(local)
             }
         };
-        let arguments = vec![type_::bit_array(), type_::int(), type_::int()];
         // A float is read even when discarded, as it must be finite.
-        if !value.is_discard() || type_.is_float() {
-            // The read function, with its flags after the arguments.
-            let (name, flags, result) = if type_.is_int() {
-                (
-                    "bit_array_read_int",
-                    vec![little, segment.signed()],
-                    type_::int(),
-                )
-            } else if type_.is_float() {
-                ("bit_array_read_float", vec![little], type_::float())
-            } else if type_.is_bit_array() {
-                ("bit_array_read_bits", vec![], type_::bit_array())
-            } else {
-                panic!("invalid bit array segment type {type_:?}")
+        if !value.is_discard() || matches!(kind, SegmentKind::Float(_)) {
+            let name = match kind {
+                SegmentKind::Int(_) => "bit_array_read_int",
+                SegmentKind::Float(_) => "bit_array_read_float",
+                SegmentKind::Bits => "bit_array_read_bits",
+                SegmentKind::String(_) | SegmentKind::Codepoint(_) => {
+                    panic!("invalid bit array segment {kind:?}")
+                }
             };
-            if type_.is_int()
+            if let SegmentKind::Int(endianness) = kind
                 && self.read_can_overflow(instructions.int_bits(), value, &size, segment.signed())
             {
-                self.check_int_fits(instructions, matching, &size, little, segment);
+                self.check_int_fits(instructions, matching, &size, endianness, segment);
             }
             self.push_read_arguments(instructions, matching, &size);
-            let mut arguments = arguments;
-            for flag in flags {
+            let mut arguments = vec![type_::bit_array(), type_::int(), type_::int()];
+            if let Some(endianness) = kind.endianness() {
                 arguments.push(type_::bool());
-                let _ = instructions.bool_const(flag);
+                push_is_little(instructions, endianness);
             }
-            let read = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, result);
+            if let SegmentKind::Int(_) = kind {
+                arguments.push(type_::bool());
+                let _ = instructions.bool_const(segment.signed());
+            }
+            let read =
+                self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
             let _ = instructions.call(read);
-            if type_.is_float() {
+            if let SegmentKind::Float(_) = kind {
                 // It is finite when subtracting it from itself gives 0.
                 let float = self.wasm_local(self.repr.float.val_type());
                 let _ = instructions
@@ -281,25 +280,19 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         matching: &mut Matching,
         segment: &TypedPatternBitArraySegment,
+        encoding: Encoding,
         last: bool,
     ) -> Scope {
-        let write = Write::of(segment);
-        let read = match write {
-            Write::CodepointUtf8 => "bit_array_read_codepoint_utf8",
-            Write::CodepointUtf16(_) => "bit_array_read_codepoint_utf16",
-            Write::CodepointUtf32(_) => "bit_array_read_codepoint_utf32",
-            Write::Int(_)
-            | Write::Float(_)
-            | Write::Bits
-            | Write::Utf8
-            | Write::Utf16(_)
-            | Write::Utf32(_) => panic!("invalid code point segment {write:?}"),
+        let read = match encoding {
+            Encoding::Utf8 => "bit_array_read_codepoint_utf8",
+            Encoding::Utf16(_) => "bit_array_read_codepoint_utf16",
+            Encoding::Utf32(_) => "bit_array_read_codepoint_utf32",
         };
         let mut arguments = vec![type_::bit_array(), type_::int()];
         push_bits_at(instructions, matching);
-        if let Some(little) = write.little() {
+        if let Some(endianness) = encoding.endianness() {
             arguments.push(type_::bool());
-            let _ = instructions.bool_const(little);
+            push_is_little(instructions, endianness);
         }
         let read = self.runtime_function_id(BIT_ARRAY_MODULE, read, arguments, type_::int());
         let codepoint = self.wasm_local(self.repr.int.val_type());
@@ -309,11 +302,11 @@ impl Generator<'_> {
             .int_const(&0.into())
             .int_lt()
             .br_if(matching.fail_target);
-        let size = if let Write::CodepointUtf32(_) = write {
+        let size = if let Encoding::Utf32(_) = encoding {
             SegmentSize::Constant(32)
         } else {
             let local = self.wasm_local(self.repr.int.val_type());
-            push_codepoint_size(instructions, codepoint, true, write);
+            push_codepoint_size(instructions, codepoint, true, encoding);
             let _ = instructions.local_set(local);
             SegmentSize::Local(local)
         };
@@ -484,7 +477,7 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         matching: &Matching,
         size: &SegmentSize,
-        little: bool,
+        endianness: Endianness,
         segment: &TypedPatternBitArraySegment,
     ) {
         let fits = self.runtime_function_id(
@@ -502,8 +495,8 @@ impl Generator<'_> {
         );
         self.push_read_arguments(instructions, matching, size);
         let width = instructions.int_bits() - 1;
+        push_is_little(instructions, endianness);
         let _ = instructions
-            .bool_const(little)
             .bool_const(segment.signed())
             .int_const(&width.into())
             .call(fits)
