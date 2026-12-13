@@ -6,7 +6,6 @@
 
 use super::*;
 
-#[derive(Clone)]
 pub(super) enum WasmConst {
     /// The value of another global: the one of a string or of a bit array,
     /// which the start function creates, or the one of another constant.
@@ -43,7 +42,14 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The global of the constant `name` of the main module.
+    /// Whether a constant of the module `module` with the value `literal` has
+    /// a global. The value of any other one is made in each use.
+    fn has_global(&self, module: &EcoString, literal: &TypedConstant) -> bool {
+        *module == self.program.module.name && !is_generic_type(&literal.type_())
+    }
+
+    /// The global of the constant `name` of the main module, which is not
+    /// generic, see `has_global`.
     fn constant_global(&mut self, name: &EcoString) -> GlobalId {
         let constant = self
             .program
@@ -69,7 +75,7 @@ impl<'a> Generator<'a> {
             && let ValueConstructorVariant::ModuleConstant {
                 literal, module, ..
             } = &constructor.variant
-            && (*module != self.program.module.name || is_generic_type(&literal.type_()))
+            && !self.has_global(module, literal)
         {
             // A constant that names a constant of another module, or a generic
             // one, has the value of its literal, specialized to its type.
@@ -421,8 +427,7 @@ impl<'a> Generator<'a> {
             } => {
                 let name = record_constant_name(name, record_constructor);
                 if let Some(function) = self.constant_function(const_, type_) {
-                    let closure = self.closure_of(function, type_);
-                    let _ = instructions.global_get(closure);
+                    self.push_closure_of(instructions, function, type_);
                 } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
                     let value = Self::enum_value_index(&values, name);
                     let _ = instructions.i32_const(value as i32);
@@ -456,8 +461,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 if let Some(function) = self.constant_function(const_, type_) {
-                    let closure = self.closure_of(function, type_);
-                    let _ = instructions.global_get(closure);
+                    self.push_closure_of(instructions, function, type_);
                     return;
                 }
                 match constructor
@@ -470,9 +474,7 @@ impl<'a> Generator<'a> {
                     }
                     Some(ValueConstructorVariant::ModuleConstant {
                         literal, module, ..
-                    }) if *module != self.program.module.name
-                        || is_generic_type(&literal.type_()) =>
-                    {
+                    }) if !self.has_global(module, literal) => {
                         self.constant_value(instructions, literal, type_);
                     }
                     Some(ValueConstructorVariant::ModuleConstant { .. }) => {
@@ -541,10 +543,7 @@ impl<'a> Generator<'a> {
         constant: &TypedConstant,
         type_: &Arc<Type>,
     ) {
-        if let Some(function) = self.constant_function(constant, type_) {
-            let closure = self.closure_of(function, type_);
-            let _ = instructions.global_get(closure);
-        } else if is_generic_type(&constant.type_()) {
+        if is_generic_type(&constant.type_()) {
             let constant = Monomorphizer::with_bound(&constant.type_(), type_).constant(constant);
             self._constant(&Scope::default(), instructions, &constant);
         } else {
@@ -596,7 +595,7 @@ impl<'a> Generator<'a> {
     pub(super) fn function_constants(&mut self) -> FunctionId {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);
-        for const_ in self.consts.clone() {
+        for const_ in std::mem::take(&mut self.consts) {
             match const_ {
                 WasmConst::Global { dest, src } => {
                     let _ = instructions.global_get(src).global_set(dest);

@@ -351,17 +351,12 @@ impl<'a> Generator<'a> {
                 body,
                 ..
             } => {
-                let name = self.function_literal_name(*location, type_);
-                let captures = self.function_literal_captures(*location, arguments, body);
-                let (params, return_) = type_.fn_types().expect("function type");
-                let closure = self.closure_type(params, return_);
-                let function = FunctionCode {
+                let (id, closure, captures) = self.function_literal(FunctionCode {
                     location: *location,
                     type_,
                     arguments,
                     body,
-                };
-                let id = self.function_local(name, function, Some(closure), &captures);
+                });
                 if captures.is_empty() {
                     let closure = self.closure_global(id, &closure);
                     let _ = instructions.global_get(closure);
@@ -727,8 +722,7 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
     ) {
         let function = self.function_named(module, name, type_);
-        let closure = self.closure_of(function, type_);
-        let _ = instructions.global_get(closure);
+        self.push_closure_of(instructions, function, type_);
     }
 
     /// The value of the constructor `name`, which is a closure when it has
@@ -739,16 +733,15 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         type_: &Arc<Type>,
     ) {
-        let _ = if type_.fn_types().is_some() {
+        if type_.fn_types().is_some() {
             let function = self.constructor_function(name, type_);
-            let closure = self.closure_of(function, type_);
-            instructions.global_get(closure)
+            self.push_closure_of(instructions, function, type_);
         } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
-            instructions.i32_const(Self::enum_value_index(&values, name) as i32)
+            let _ = instructions.i32_const(Self::enum_value_index(&values, name) as i32);
         } else {
             let function = self.constructor_function(name, type_);
-            instructions.call(function)
-        };
+            let _ = instructions.call(function);
+        }
     }
 
     fn assignment(

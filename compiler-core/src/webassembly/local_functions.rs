@@ -16,7 +16,6 @@ pub(super) struct LocalFunction {
     definition: SrcSpan,
     /// Where the function literal is.
     location: SrcSpan,
-    specialization: SpecializationId,
     enclosing: Monomorphizer,
     type_: Arc<Type>,
     pub(super) arguments: Vec<TypedArg>,
@@ -40,7 +39,7 @@ impl LocalFunction {
 impl<'a> Generator<'a> {
     /// The function `name`, a function literal with the code `function`, see
     /// `code_function`.
-    pub(super) fn function_local(
+    fn function_local(
         &mut self,
         name: EcoString,
         function: FunctionCode<'_>,
@@ -53,13 +52,35 @@ impl<'a> Generator<'a> {
         self.code_function(name, ANONYMOUS.into(), function, closure, captures)
     }
 
-    /// The name of the code of the function literal at `location`.
-    pub(super) fn function_literal_name(&self, location: SrcSpan, type_: &Arc<Type>) -> EcoString {
-        function_literal_name(location, type_, self.context.specialization)
+    /// The code of the closures of the function literal `function`, with their
+    /// type and their captures.
+    pub(super) fn function_literal(
+        &mut self,
+        function: FunctionCode<'_>,
+    ) -> (FunctionId, ClosureType, Vec<Capture>) {
+        let name = self.function_literal_name(function.location, function.type_);
+        let captures =
+            self.function_literal_captures(function.location, function.arguments, function.body);
+        let (params, return_) = function.type_.fn_types().expect("function type");
+        let closure = self.closure_type(params, return_);
+        let id = self.function_local(name, function, Some(closure), &captures);
+        (id, closure, captures)
+    }
+
+    /// The name of the code of the function literal at `location` of the
+    /// module function that is being generated.
+    fn function_literal_name(&self, location: SrcSpan, type_: &Arc<Type>) -> EcoString {
+        let specialization = self.context.specialization;
+        let type_name = qualified_type_name(type_).replace(" ", "");
+        ecow::eco_format!(
+            "anonymous@{}-{}#{specialization}:{type_name}",
+            location.start,
+            location.end
+        )
     }
 
     /// The captures of a function literal.
-    pub(super) fn function_literal_captures(
+    fn function_literal_captures(
         &self,
         location: SrcSpan,
         arguments: &[TypedArg],
@@ -154,8 +175,7 @@ impl<'a> Generator<'a> {
         let id = self.local_function_code(info);
         let captures = self.local_function_captures(info);
         if captures.is_empty() {
-            let closure = self.closure_of(id, &type_);
-            let _ = instructions.global_get(closure);
+            self.push_closure_of(instructions, id, &type_);
         } else {
             let (params, return_) = type_.fn_types().expect("function type");
             let closure = self.closure_type(params, return_);
@@ -211,12 +231,12 @@ impl<'a> Generator<'a> {
     /// captures.
     pub(super) fn local_function_code(&mut self, info: &LocalFunction) -> FunctionId {
         let type_ = info.type_();
-        let name = function_literal_name(info.location, &type_, info.specialization);
+        let name = self.function_literal_name(info.location, &type_);
         if let Some(id) = self.find_function(&name) {
             return id;
         }
         let variables = Variables::of(&info.arguments, &info.body);
-        let nested = collect_local_functions(&variables, info.specialization, &info.enclosing);
+        let nested = collect_local_functions(&variables, &info.enclosing);
         let (args, body) = info.enclosing.function_local(info);
         let captures = self.local_function_captures(info);
         let nested_locations: Vec<_> = nested.keys().copied().collect();
@@ -274,28 +294,12 @@ pub(super) fn closure_name(info: &LocalFunction) -> EcoString {
     hidden_name(info, "#closure")
 }
 
-/// The name of the code of the function literal at `location` in the
-/// function generated with `specialization`.
-fn function_literal_name(
-    location: SrcSpan,
-    type_: &Arc<Type>,
-    specialization: SpecializationId,
-) -> EcoString {
-    let type_name = qualified_type_name(type_).replace(" ", "");
-    format!(
-        "anonymous@{}-{}#{specialization}:{type_name}",
-        location.start, location.end
-    )
-    .into()
-}
-
 /// The functions bound to a variable by `let` in `variables`, keyed by the
 /// location of the variable definition. Generic type vars are preserved for
 /// later monomorphization. The functions defined in their bodies are not
 /// included, they are collected when they are specialized.
 pub(super) fn collect_local_functions(
     variables: &Variables<'_>,
-    specialization: SpecializationId,
     enclosing: &Monomorphizer,
 ) -> HashMap<SrcSpan, Rc<LocalFunction>> {
     let values: HashSet<SrcSpan> = variables
@@ -331,7 +335,6 @@ pub(super) fn collect_local_functions(
                 name: name.clone(),
                 definition: *definition,
                 location: *location,
-                specialization,
                 enclosing: enclosing.clone(),
                 type_: type_.clone(),
                 arguments: arguments.clone(),

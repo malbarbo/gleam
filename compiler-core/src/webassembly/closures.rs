@@ -183,6 +183,17 @@ impl<'a> Generator<'a> {
         global
     }
 
+    /// Pushes the closure of `closure_of`.
+    pub(super) fn push_closure_of(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        function: FunctionId,
+        type_: &Arc<Type>,
+    ) {
+        let closure = self.closure_of(function, type_);
+        let _ = instructions.global_get(closure);
+    }
+
     /// The code of the closures that call `function`, whose type is `type_`
     /// and whose first params are `captures`. It reads the captures from the
     /// environment of the closure and passes the other params along.
@@ -235,8 +246,8 @@ impl<'a> Generator<'a> {
         let _ = instructions.return_call(function).end();
         let code = adapter.finish(self);
         let _ = self.closures.adapters.insert(key, code);
-        if let Some(known) = self.specializations.returns.get(&function).copied() {
-            let _ = self.specializations.returns.insert(code, known);
+        if let Some(known) = self.specializations.returned(function) {
+            self.specializations.insert_returned(code, known);
         }
         code
     }

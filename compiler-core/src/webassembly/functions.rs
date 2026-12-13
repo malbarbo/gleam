@@ -323,7 +323,7 @@ impl<'a> Generator<'a> {
             module: module.clone(),
             name: function_name(function).clone(),
             specialization,
-            local_functions: collect_local_functions(&variables, specialization, &mono),
+            local_functions: collect_local_functions(&variables, &mono),
             known_arguments,
         };
         let function = mono.function(function);

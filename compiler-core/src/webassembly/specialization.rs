@@ -121,13 +121,22 @@ pub(super) struct Specializations {
     parameters: HashMap<EcoString, Rc<[bool]>>,
     /// The identity of the value that each generated function returns. A
     /// function being generated has none yet.
-    pub(super) returns: HashMap<FunctionId, Known>,
+    returns: HashMap<FunctionId, Known>,
 }
 
 impl Specializations {
     pub(super) fn allocate(&mut self) -> SpecializationId {
         self.allocated += 1;
         SpecializationId(self.allocated)
+    }
+
+    /// The identity of the value that the function `id` returns, if known.
+    pub(super) fn returned(&self, id: FunctionId) -> Option<Known> {
+        self.returns.get(&id).copied()
+    }
+
+    pub(super) fn insert_returned(&mut self, id: FunctionId, known: Known) {
+        let _ = self.returns.insert(id, known);
     }
 }
 
@@ -295,17 +304,12 @@ impl<'a> Generator<'a> {
                 // The same code that the literal creates its closure with. It
                 // is generated now, but the literal is generated next with the
                 // same state: its identity is only asked where it is a value.
-                let name = self.function_literal_name(*location, &type_);
-                let captures = self.function_literal_captures(*location, arguments, body);
-                let (params, return_) = type_.fn_types().expect("function type");
-                let closure = self.closure_type(params, return_);
-                let function = FunctionCode {
+                let (id, ..) = self.function_literal(FunctionCode {
                     location: *location,
                     type_: &type_,
                     arguments,
                     body,
-                };
-                let id = self.function_local(name, function, Some(closure), &captures);
+                });
                 let _ = self.specializations.created.insert(id);
                 Some(Known::Code(id))
             }
@@ -315,7 +319,7 @@ impl<'a> Generator<'a> {
                     CallTarget::Direct(id) | CallTarget::Local(_, id) => id,
                     CallTarget::Literal | CallTarget::Dynamic => return None,
                 };
-                let known = self.specializations.returns.get(&id).copied()?;
+                let known = self.specializations.returned(id)?;
                 self.has_signature(known, &type_).then_some(known)
             }
             TypedExpr::Block { statements, .. } => self.statements_identity(statements),
@@ -485,7 +489,7 @@ impl<'a> Generator<'a> {
             return;
         }
         if let Some(known) = self.statements_identity(body) {
-            let _ = self.specializations.returns.insert(id, known);
+            self.specializations.insert_returned(id, known);
         }
     }
 
