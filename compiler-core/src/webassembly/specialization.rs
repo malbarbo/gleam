@@ -33,7 +33,11 @@
 //! because unification can make two parameters share a type.
 
 use super::*;
-use crate::ast::{ArgNames, CallArg};
+use crate::ast::{
+    ArgNames, CallArg, TypedPipelineAssignment,
+    visit::{visit_typed_assignment, visit_typed_expr_call, visit_typed_pipeline_assignment},
+};
+use captures::local_variable_definition;
 
 /// The most specializations of a function for a type. The next ones use the
 /// function specialized only by the type.
@@ -217,7 +221,7 @@ impl<'a> Generator<'a> {
             return parameters.clone();
         }
         let function = callee.function;
-        let mut used = captures::called_or_passed(&function.body);
+        let mut used = called_or_passed(&function.body);
         if function.return_type.fn_types().is_some() {
             returned_variables(&function.body, &mut used);
         }
@@ -257,7 +261,7 @@ impl<'a> Generator<'a> {
         let _ = type_.fn_types()?;
         match expr {
             TypedExpr::Var { .. } | TypedExpr::ModuleSelect { .. } => {
-                if let Some(location) = captures::local_variable_definition(expr) {
+                if let Some(location) = local_variable_definition(expr) {
                     if let Some(known) = self.specializations.known_arguments.get(&location) {
                         return Some(*known);
                     }
@@ -552,7 +556,7 @@ fn returned_variable(expr: &TypedExpr, definitions: &mut HashSet<SrcSpan>) {
             expression: Some(expression),
             ..
         } => returned_variable(expression, definitions),
-        TypedExpr::Var { .. } => definitions.extend(captures::local_variable_definition(expr)),
+        TypedExpr::Var { .. } => definitions.extend(local_variable_definition(expr)),
         TypedExpr::Int { .. }
         | TypedExpr::Float { .. }
         | TypedExpr::String { .. }
@@ -583,4 +587,73 @@ fn parameter_location(argument: &TypedArg) -> Option<SrcSpan> {
         ArgNames::NamedLabelled { name_location, .. } => Some(*name_location),
         ArgNames::Discard { .. } | ArgNames::LabelledDiscard { .. } => None,
     }
+}
+
+/// The definitions of the local variables that `body` calls, passes to a
+/// call or binds to another variable. Arguments of a constructor or an
+/// external are only stored or given away, so they do not count.
+pub(super) fn called_or_passed(body: &[TypedStatement]) -> HashSet<SrcSpan> {
+    let mut visitor = CallUses::default();
+    for statement in body {
+        visitor.visit_typed_statement(statement);
+    }
+    visitor.definitions
+}
+
+#[derive(Default)]
+struct CallUses {
+    definitions: HashSet<SrcSpan>,
+}
+
+impl<'ast> Visit<'ast> for CallUses {
+    fn visit_typed_expr_call(
+        &mut self,
+        location: &'ast SrcSpan,
+        type_: &'ast Arc<Type>,
+        fun: &'ast TypedExpr,
+        arguments: &'ast [TypedCallArg],
+        open_parenthesis: &'ast Option<u32>,
+    ) {
+        let passed = (!stores_arguments(fun))
+            .then_some(arguments)
+            .into_iter()
+            .flatten();
+        let values = iter::once(fun).chain(passed.map(|argument| &argument.value));
+        self.definitions
+            .extend(values.filter_map(local_variable_definition));
+        visit_typed_expr_call(self, location, type_, fun, arguments, open_parenthesis);
+    }
+
+    fn visit_typed_assignment(&mut self, assignment: &'ast TypedAssignment) {
+        if let Pattern::Variable { .. } = assignment.pattern {
+            self.definitions
+                .extend(local_variable_definition(&assignment.value));
+        }
+        visit_typed_assignment(self, assignment);
+    }
+
+    fn visit_typed_pipeline_assignment(&mut self, assignment: &'ast TypedPipelineAssignment) {
+        self.definitions
+            .extend(local_variable_definition(&assignment.value));
+        visit_typed_pipeline_assignment(self, assignment);
+    }
+}
+
+/// Whether the function `fun` only stores its arguments or gives them away,
+/// without calling them in Gleam code: a constructor or an external.
+fn stores_arguments(fun: &TypedExpr) -> bool {
+    fun.is_record_constructor_function()
+        || matches!(
+            fun,
+            TypedExpr::Var {
+                constructor: ValueConstructor {
+                    variant: ValueConstructorVariant::ModuleFn {
+                        external_webassembly: Some(_),
+                        ..
+                    },
+                    ..
+                },
+                ..
+            }
+        )
 }
