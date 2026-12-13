@@ -51,8 +51,7 @@ What is open, one line each, with where its detail lives.
 - **The CI never runs on this branch** (F204 of `plans/review-findings.md`):
   it runs on a pull request or a push to `main`, so a failure of `smoke.mjs`
   of `builtins-wasm` went unseen for a month.
-- **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`,
-  `dead_code` in `webassembly/instructions.rs`, and
+- **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`, and
   `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and
   `webassembly/liveness.rs`.
 

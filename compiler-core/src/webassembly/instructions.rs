@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-#![allow(dead_code)]
-
 use super::*;
 
 pub(super) struct Function {
@@ -151,16 +149,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
             SeqRef::Owned(s) => s.id(),
             SeqRef::Borrowed(s) => s.id(),
         }
-    }
-
-    pub(super) fn br_table<I: IntoIterator<Item = InstrSeqId>>(
-        &mut self,
-        labels: I,
-        default: InstrSeqId,
-    ) -> &mut Self {
-        let blocks: Box<[InstrSeqId]> = labels.into_iter().collect();
-        let _ = self.seq.as_mut().br_table(blocks, default);
-        self
     }
 
     /// Calls `function`, as a tail call when `tail`.
@@ -319,12 +307,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn f64_store(&mut self, arg: MemArg) -> &mut Self {
-        let memory = self.repr.memory.expect("memory available");
-        let _ = self.seq.as_mut().store(memory, StoreKind::F64, arg);
-        self
-    }
-
     pub(super) fn i32_load8_u(&mut self, arg: MemArg) -> &mut Self {
         let memory = self.repr.memory.expect("memory available");
         let _ = self.seq.as_mut().load(
@@ -444,11 +426,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[bytes, i] -> [byte]`.
     pub(super) fn bytes_get(&mut self) -> &mut Self {
         self.array_get_u(self.repr.bytes.index)
-    }
-
-    /// `[dst: bytes, dst_off, src: bytes, src_off, len] -> []`.
-    pub(super) fn bytes_copy(&mut self) -> &mut Self {
-        self.array_copy(self.repr.bytes.index, self.repr.bytes.index)
     }
 
     /// `[] -> [shift]`: the `i64` shift of the byte `i` in its word, from
@@ -792,7 +769,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     binop!(i32_shr_s, I32ShrS);
     binop!(i32_shr_u, I32ShrU);
     binop!(i32_xor, I32Xor);
-    binop!(i32_div_s, I32DivS);
     binop!(i64_ne, I64Ne);
     binop!(i64_add, I64Add);
     binop!(i64_sub, I64Sub);
@@ -804,7 +780,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     binop!(i64_shl, I64Shl);
     binop!(i64_and, I64And);
     binop!(i64_or, I64Or);
-    binop!(i64_div_s, I64DivS);
     binop!(f32_div, F32Div);
     binop!(f64_div, F64Div);
 
