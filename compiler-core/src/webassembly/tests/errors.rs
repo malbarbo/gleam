@@ -38,7 +38,7 @@ pub fn main() {
 }
 
 /// The former builtins that the standard library does not use are not
-/// builtins: the parses of numbers, with another grammar than `int_parse` and
+/// builtins: the parses of numbers, with another grammar than `int.parse` and
 /// `float_parse`, `_string_num_bytes`, the same as `_string_byte_size`,
 /// `_string_get_byte` and `_int_to_utf_codepoint`.
 #[test]

@@ -12,8 +12,6 @@ fn and(a: Int, b: Int) -> Int
 fn or(a: Int, b: Int) -> Int
 @external(webassembly, "builtins", "_int_bitwise_exclusive_or")
 fn xor(a: Int, b: Int) -> Int
-@external(webassembly, "builtins", "_int_bitwise_not")
-fn not(a: Int) -> Int
 @external(webassembly, "builtins", "_int_bitwise_shift_left")
 fn shl(a: Int, b: Int) -> Int
 @external(webassembly, "builtins", "_int_bitwise_shift_right")
@@ -30,7 +28,6 @@ pub fn main() {{
     let assert 8 = and(12, 10)
     let assert 14 = or(12, 10)
     let assert 6 = xor(12, 10)
-    let assert -13 = not(12)
     let assert 48 = shl(12, 2)
     let assert 3 = shr(12, 2)
     let assert -4 = shr(-13, 2)
@@ -101,7 +98,7 @@ fn builtins_are_inlined() {
             r#"{INT}
 pub fn main() {{
     let a = 12
-    let b = and(a, 10) + or(a, 10) + xor(a, 10) + not(a)
+    let b = and(a, 10) + or(a, 10) + xor(a, 10)
     let c = shl(a, 2) + shr(a, -3) + shl(a, 40) + shr(a, 40)
     to_float(b + c)
 }}

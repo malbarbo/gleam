@@ -1743,8 +1743,8 @@ fn codeunit_slice(a: String, start: Int, len: Int) -> String
 @external(webassembly, "builtins", "_unsafe_int_to_utf_codepoint")
 fn to_codepoint(i: Int) -> UtfCodepoint
 
-@external(webassembly, "builtins", "int_parse")
-fn parse_int(s: String) -> Result(Int, Nil)
+@external(webassembly, "builtins", "float_parse")
+fn parse_float(s: String) -> Result(Float, Nil)
 
 fn apply2(f, a, b) { f(a, b) }
 fn apply3(f, a, b, c) { f(a, b, c) }
@@ -1759,7 +1759,7 @@ pub fn main() {
     assert apply(num_bytes, "abc") == 3
     assert apply3(codeunit_slice, "abc", 1, 1) == "b"
     assert apply(to_codepoint, 97) == to_codepoint(97)
-    assert apply(parse_int, "42") == Ok(42)
+    assert apply(parse_float, "4.2") == Ok(4.2)
     assert tail("a") == "a!"
     assert tail_bytes("ab") == 2
     assert c == concat

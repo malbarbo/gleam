@@ -2,52 +2,13 @@
 // SPDX-FileCopyrightText: 2025 The Gleam contributors
 
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::str::FromStr;
 
 //////////////
 // int
 
-fn fits(n: i64, int_bits: u32) -> bool {
-    int_bits != 32 || i32::try_from(n).is_ok()
-}
-
-pub fn int_parse(s: &str, int_bits: u32) -> Option<i64> {
-    i64::from_str(s).ok().filter(|&n| fits(n, int_bits))
-}
-
-pub fn int_base_parse(s: &str, base: i64, int_bits: u32) -> Option<i64> {
-    if !(2..=36).contains(&base) {
-        return None;
-    }
-    i64::from_str_radix(s, base as u32)
-        .ok()
-        .filter(|&n| fits(n, int_bits))
-}
-
 pub fn int_to_string(n: i64) -> String {
     String::from(itoa::Buffer::new().format(n))
-}
-
-pub fn int_to_base_string(n: i64, base: i64) -> String {
-    assert!((2..=36).contains(&base), "invalid base");
-    let base = base as u64;
-    let mut m = n.unsigned_abs();
-    let mut digits = Vec::new();
-    loop {
-        let d = (m % base) as u8;
-        digits.push(if d < 10 { b'0' + d } else { b'A' + d - 10 });
-        m /= base;
-        if m == 0 {
-            break;
-        }
-    }
-    if n < 0 {
-        digits.push(b'-');
-    }
-    digits.reverse();
-    // Only ASCII digits and '-' were pushed.
-    unsafe { String::from_utf8_unchecked(digits) }
 }
 
 //////////////
@@ -288,90 +249,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn int_parse_cases() {
-        let cases: &[(&str, Option<i64>)] = &[
-            ("0", Some(0)),
-            ("123", Some(123)),
-            ("+123", Some(123)),
-            ("-123", Some(-123)),
-            ("007", Some(7)),
-            ("-0", Some(0)),
-            ("9223372036854775807", Some(i64::MAX)),
-            ("-9223372036854775808", Some(i64::MIN)),
-            ("9223372036854775808", None),
-            ("-9223372036854775809", None),
-            ("", None),
-            ("+", None),
-            ("-", None),
-            ("1_000", None),
-            (" 1", None),
-            ("1 ", None),
-            ("1.0", None),
-            ("0x10", None),
-            ("--1", None),
-            ("+-1", None),
-            ("١", None),
-        ];
-        for &(s, expected) in cases {
-            assert_eq!(int_parse(s, 64), expected, "{s:?}");
-        }
-    }
-
-    #[test]
-    fn int_parse_32() {
-        assert_eq!(int_parse("2147483647", 32), Some(2147483647));
-        assert_eq!(int_parse("-2147483648", 32), Some(-2147483648));
-        assert_eq!(int_parse("2147483648", 32), None);
-        assert_eq!(int_parse("-2147483649", 32), None);
-        assert_eq!(int_base_parse("7FFFFFFF", 16, 32), Some(i32::MAX as i64));
-        assert_eq!(int_base_parse("80000000", 16, 32), None);
-        assert_eq!(int_base_parse("80000000", 16, 64), Some(0x80000000));
-    }
-
-    #[test]
-    fn int_base_parse_cases() {
-        let cases: &[(&str, i64, Option<i64>)] = &[
-            ("101", 2, Some(5)),
-            ("-101", 2, Some(-5)),
-            ("+101", 2, Some(5)),
-            ("102", 2, None),
-            ("ff", 16, Some(255)),
-            ("FF", 16, Some(255)),
-            ("Ff", 16, Some(255)),
-            ("zz", 36, Some(1295)),
-            ("ZZ", 36, Some(1295)),
-            ("10", 10, Some(10)),
-            ("", 16, None),
-            ("-", 16, None),
-            ("0x1", 16, None),
-            ("1_0", 10, None),
-            ("7fffffffffffffff", 16, Some(i64::MAX)),
-            ("-8000000000000000", 16, Some(i64::MIN)),
-            ("8000000000000000", 16, None),
-            ("1", 1, None),
-            ("1", 37, None),
-        ];
-        for &(s, base, expected) in cases {
-            assert_eq!(int_base_parse(s, base, 64), expected, "{s:?} {base}");
-        }
-    }
-
-    #[test]
     fn int_to_string_cases() {
         assert_eq!(int_to_string(0), "0");
         assert_eq!(int_to_string(-42), "-42");
         assert_eq!(int_to_string(i64::MIN), "-9223372036854775808");
-        assert_eq!(int_to_base_string(255, 16), "FF");
-        assert_eq!(int_to_base_string(-255, 16), "-FF");
-        assert_eq!(int_to_base_string(0, 2), "0");
-        assert_eq!(int_to_base_string(5, 2), "101");
-        assert_eq!(int_to_base_string(1295, 36), "ZZ");
-        assert_eq!(int_to_base_string(i64::MAX, 16), "7FFFFFFFFFFFFFFF");
-        assert_eq!(int_to_base_string(i64::MIN, 16), "-8000000000000000");
-        assert_eq!(
-            int_to_base_string(i64::MIN, 2),
-            "-1000000000000000000000000000000000000000000000000000000000000000"
-        );
     }
 
     #[test]

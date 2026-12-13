@@ -196,8 +196,6 @@ pub(super) enum BuiltinFunctionExternal {
     IntBitwiseOr,
     #[strum(serialize = "_int_bitwise_exclusive_or")]
     IntBitwiseExclusiveOr,
-    #[strum(serialize = "_int_bitwise_not")]
-    IntBitwiseNot,
     #[strum(serialize = "_int_bitwise_shift_left")]
     IntBitwiseShiftLeft,
     #[strum(serialize = "_int_bitwise_shift_right")]
@@ -338,7 +336,6 @@ impl BuiltinFunctionExternal {
             | B::IntBitwiseExclusiveOr
             | B::IntBitwiseShiftLeft
             | B::IntBitwiseShiftRight => (vec![int(), int()], int()),
-            B::IntBitwiseNot => (vec![int()], int()),
             B::IntToFloat => (vec![int()], float()),
             B::FloatFloor | B::FloatCeiling | B::FloatSquareRoot => (vec![float()], float()),
             B::FloatTruncate | B::FloatRound => (vec![float()], int()),
@@ -485,16 +482,11 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "$start", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         // the configuration of the rust builtins
-        let int_bits = match self.int {
-            IntType::I32 => 32,
-            IntType::I64 => 64,
-        };
         let float_bits = match self.float {
             FloatType::F32 => 32,
             FloatType::F64 => 64,
         };
         let _ = instructions
-            .i32_const(int_bits)
             .i32_const(float_bits)
             .call(self.rust_function(CONFIG));
         self.code_string_literals(&mut instructions);

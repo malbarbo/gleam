@@ -17,7 +17,6 @@ impl Instructions<'_, '_> {
             B::IntBitwiseAnd => self.int_and(),
             B::IntBitwiseOr => self.int_or(),
             B::IntBitwiseExclusiveOr => self.int_xor(),
-            B::IntBitwiseNot => self.int_const(&(-1).into()).int_xor(),
             B::IntToFloat => self.int_to_float(),
             B::FloatFloor => self.float_floor(),
             B::FloatCeiling => self.float_ceil(),

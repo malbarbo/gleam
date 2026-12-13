@@ -175,18 +175,12 @@ const RUST: &[&str] = &[
     "float_sqrt",
     "float_to_string",
     "grapheme_break",
-    "int_base_parse",
-    "int_parse",
-    "int_to_base_string",
     "int_to_string",
     "io_print",
     "string_inspect",
     "string_length",
     "string_lowercase",
     "string_uppercase",
-    "uri_parse_query",
-    "uri_percent_decode",
-    "uri_percent_encode",
 ];
 
 const RUST_NUMBERS: &[&str] = &[

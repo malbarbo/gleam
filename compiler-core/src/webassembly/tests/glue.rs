@@ -9,10 +9,8 @@ use super::{run_ok, run_ok_i64};
 const RUST: &str = r#"
 @external(webassembly, "builtins", "_string_codeunit_slice")
 fn codeunit_slice(a: String, start: Int, size: Int) -> String
-@external(webassembly, "builtins", "int_parse")
-fn int_parse(a: String) -> Result(Int, Nil)
-@external(webassembly, "builtins", "int_to_base_string")
-fn to_base_string(a: Int, b: Int) -> String
+@external(webassembly, "builtins", "int_to_string")
+fn int_to_string(a: Int) -> String
 @external(webassembly, "builtins", "float_parse")
 fn float_parse(a: String) -> Result(Float, Nil)
 @external(webassembly, "builtins", "float_to_string")
@@ -25,8 +23,6 @@ fn length(a: String) -> Int
 fn lowercase(a: String) -> String
 @external(webassembly, "builtins", "string_inspect")
 fn string_inspect(a: String) -> String
-@external(webassembly, "builtins", "uri_parse_query")
-fn parse_query(a: String) -> Result(List(#(String, String)), Nil)
 "#;
 
 #[test]
@@ -34,12 +30,7 @@ fn rust_numbers() {
     run_ok(&format!(
         r#"{RUST}
 pub fn main() {{
-    let assert Ok(42) = int_parse("+42")
-    let assert Ok(-7) = int_parse("-007")
-    let assert Error(Nil) = int_parse("1_000")
-    let assert Error(Nil) = int_parse("2147483648")
-    let assert Ok(-2147483648) = int_parse("-2147483648")
-    let assert "-1C" = to_base_string(-28, 16)
+    let assert "-2147483648" = int_to_string(-2147483648)
     let assert Ok(1.5) = float_parse("1.5")
     let assert Error(Nil) = float_parse("1")
     let assert Error(Nil) = float_parse("1.0e400")
@@ -58,8 +49,8 @@ fn rust_numbers_i64() {
     run_ok_i64(&format!(
         r#"{RUST}
 pub fn main() {{
-    let assert Ok(2147483648) = int_parse("2147483648")
-    let assert Error(Nil) = int_parse("9223372036854775808")
+    let assert "2147483648" = int_to_string(2147483648)
+    let assert "-9223372036854775808" = int_to_string(-9223372036854775808)
 }}
 "#
     ));
@@ -73,8 +64,6 @@ pub fn main() {{
     let assert 2 = length("e\u{{0301}}x")
     let assert "οδος" = lowercase("ΟΔΟΣ")
     let assert "\"a\\nb\"" = string_inspect("a\nb")
-    let assert Ok([#("a", "1"), #("b", "x y")]) = parse_query("a=1&b=x+y")
-    let assert Error(Nil) = parse_query("a=%ZZ")
 }}
 "#
     ));
@@ -100,18 +89,16 @@ pub fn main() {{
 fn utf8_of_views() {
     run_ok(&format!(
         r#"{RUST}
-@external(webassembly, "builtins", "int_parse")
-fn parse_int(a: String) -> Result(Int, Nil)
 @external(webassembly, "builtins", "_inspect")
 fn inspect(a: a) -> String
 @external(webassembly, "builtins", "_hash")
 fn hash(a: a) -> Int
 
 pub fn main() {{
-    let s = "ABCDEFGHIJ0000000000000000000000000000000000000000000000000000000000000000000000042KLMNOPQRSTUVWXYZ"
-    let number = codeunit_slice(s, 10, 73)
-    let assert Ok(42) = parse_int(number)
-    let assert True = hash(number) == hash("0000000000000000000000000000000000000000000000000000000000000000000000042")
+    let s = "ABCDEFGHIJ0000000000000000000000000000000000000000000000000000000000000000000000042.5KLMNOPQRSTUVWXYZ"
+    let number = codeunit_slice(s, 10, 75)
+    let assert Ok(42.5) = float_parse(number)
+    let assert True = hash(number) == hash("0000000000000000000000000000000000000000000000000000000000000000000000042.5")
     let s = "ABCDEFGHIJ\u{{0085}}\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
     let view = codeunit_slice(s, 10, 80)
     let assert "\"\\u{{0085}}\\\"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxy\"" = inspect(view)
@@ -190,18 +177,18 @@ pub fn lowercase(a: String) -> String
 /// in linear memory, also inside a `Result`.
 #[test]
 fn rust_builtins_with_unsupported_types() {
-    for type_ in ["Result(Int, Color)", "Result(Color, Nil)", "List(Color)"] {
+    for type_ in ["Result(Float, Color)", "Result(Color, Nil)", "List(Color)"] {
         let error = super::compile_wasm_error(&format!(
             r#"
 pub type Color {{
     Red
 }}
 
-@external(webassembly, "builtins", "int_parse")
-fn int_parse(a: String) -> {type_}
+@external(webassembly, "builtins", "float_parse")
+fn float_parse(a: String) -> {type_}
 
 pub fn main() {{
-    int_parse("1")
+    float_parse("1")
 }}
 "#
         ));

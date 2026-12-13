@@ -2,15 +2,14 @@
 // SPDX-FileCopyrightText: 2025 The Gleam contributors
 
 //! Runtime of the WebAssembly backend. See `ABI.md` for the contract with the
-//! code generator. The functions doing the actual work live in `num`, `text`
-//! and `codec` and are plain Rust, tested natively; the exports below only
-//! move values in and out of linear memory.
+//! code generator. The functions doing the actual work live in `num` and
+//! `text` and are plain Rust, tested natively; the exports below only move
+//! values in and out of linear memory.
 
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
 
 extern crate alloc;
 
-pub mod codec;
 pub mod num;
 mod pow;
 pub mod text;
@@ -25,7 +24,6 @@ mod io;
 #[cfg(target_arch = "wasm32")]
 mod exports {
     use crate::abi::{Out, bytes_arg, str_arg};
-    use crate::codec;
     use crate::io::{self, STDERR};
     use crate::num::{self, FLOAT_BUF_LEN, Xoshiro256};
     use crate::text;
@@ -61,23 +59,15 @@ mod exports {
     // configuration and memory
 
     // Zero initialized (no data segment); 64 bits until `_config` says otherwise.
-    static mut INT32: bool = false;
     static mut FLOAT32: bool = false;
-
-    fn int_bits() -> u32 {
-        if unsafe { INT32 } { 32 } else { 64 }
-    }
 
     fn f32mode() -> bool {
         unsafe { FLOAT32 }
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn _config(int_bits: i32, float_bits: i32) {
-        unsafe {
-            INT32 = int_bits == 32;
-            FLOAT32 = float_bits == 32;
-        }
+    pub extern "C" fn _config(float_bits: i32) {
+        unsafe { FLOAT32 = float_bits == 32 };
     }
 
     #[unsafe(no_mangle)]
@@ -251,25 +241,8 @@ mod exports {
     // int
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn int_parse(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(num::int_parse(s, int_bits()), Out::i64)
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn int_base_parse(ptr: i32, len: i32, base: i64, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(num::int_base_parse(s, base, int_bits()), Out::i64)
-    }
-
-    #[unsafe(no_mangle)]
     pub extern "C" fn int_to_string(n: i64, ret: i32) {
         Out::new(ret).string(num::int_to_string(n))
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn int_to_base_string(n: i64, base: i64, ret: i32) {
-        Out::new(ret).string(num::int_to_base_string(n, base))
     }
 
     // float
@@ -348,26 +321,6 @@ mod exports {
     str_fn!(string_lowercase, text::lowercase);
     str_fn!(string_uppercase, text::uppercase);
     str_fn!(string_inspect, text::inspect);
-    str_fn!(uri_percent_encode, codec::percent_encode);
-
-    // uri
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn uri_percent_decode(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(codec::percent_decode(s), Out::string)
-    }
-
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn uri_parse_query(ptr: i32, len: i32, ret: i32) {
-        let s = unsafe { str_arg(ptr, len) };
-        Out::new(ret).result(codec::parse_query(s), |out, pairs| {
-            out.list(pairs.into_iter(), 16, |out, (k, v)| {
-                out.string(k);
-                out.at(8).string(v);
-            })
-        })
-    }
 
     // io
 

@@ -6,7 +6,6 @@
 //! multiple of 8; pointers and lengths are `u32`.
 
 use alloc::string::String;
-use core::alloc::Layout;
 use core::slice;
 
 /// # Safety
@@ -24,7 +23,7 @@ pub unsafe fn bytes_arg<'a>(ptr: i32, len: i32) -> &'a [u8] {
     unsafe { slice::from_raw_parts(ptr as usize as *const u8, len as u32 as usize) }
 }
 
-/// Writes into a return area or a list element.
+/// Writes into a return area.
 #[derive(Clone, Copy)]
 pub struct Out(pub *mut u8);
 
@@ -39,10 +38,6 @@ impl Out {
 
     pub fn u32(self, v: u32) {
         unsafe { (self.0 as *mut u32).write(v) }
-    }
-
-    pub fn i64(self, v: i64) {
-        unsafe { (self.0 as *mut i64).write(v) }
     }
 
     pub fn f64(self, v: f64) {
@@ -64,24 +59,6 @@ impl Out {
         self.str(s.leak());
     }
 
-    /// A `List` of `items`, each written by `write` into `size` bytes.
-    pub fn list<T>(
-        self,
-        items: impl ExactSizeIterator<Item = T>,
-        size: usize,
-        write: impl Fn(Out, T),
-    ) {
-        let count = items.len();
-        let Some(bytes) = count.checked_mul(size) else {
-            panic!("allocation too large");
-        };
-        let base = alloc_area(bytes);
-        for (i, item) in items.enumerate() {
-            write(base.at(i * size), item);
-        }
-        self.ptr_len(base.0, count);
-    }
-
     /// `Ok(payload)`, the payload written by `write` at +8.
     pub fn ok(self, write: impl FnOnce(Out)) {
         self.u32(0);
@@ -98,19 +75,4 @@ impl Out {
             None => self.error(),
         }
     }
-}
-
-/// An 8-aligned area in the arena.
-fn alloc_area(size: usize) -> Out {
-    if size == 0 {
-        return Out(8 as *mut u8);
-    }
-    let Ok(layout) = Layout::from_size_align(size, 8) else {
-        panic!("allocation too large");
-    };
-    let ptr = unsafe { alloc::alloc::alloc(layout) };
-    if ptr.is_null() {
-        alloc::alloc::handle_alloc_error(layout);
-    }
-    Out(ptr)
 }

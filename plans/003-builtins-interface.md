@@ -168,6 +168,12 @@ separators took from 3.8 to 5 times the time.
 `string.reverse` takes 1.93 times the time of before for ASCII and 2.87 for a
 text full of emoji. The user accepted it on 2026-12-12.
 
+The functions of `Int` and of URI in Gleam take from 1.7 to 3.2 times the time
+of Rust, and up to 4.8 with the options of sgleam, where each operation checks
+the overflow. The user accepted them on 2026-12-12: `int.parse` of 10 digits
+takes 23 ns, or 47 ns with those options. A short number takes 0.66 times the
+time of before.
+
 `dynamic_view` gives a whole list, and not its first item and the rest, so
 that the functions that decode and classify a `Dynamic` are written over it.
 `gleam/wasm/reflect` keeps its public type. `dynamic_index` and

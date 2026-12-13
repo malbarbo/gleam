@@ -35,8 +35,8 @@ fn join(a: List(String), separator: String) -> String
 fn inspect(a: a) -> String
 @external(webassembly, "builtins", "_hash")
 fn hash(a: a) -> Int
-@external(webassembly, "builtins", "int_parse")
-fn parse_int(a: String) -> Result(Int, Nil)
+@external(webassembly, "builtins", "float_parse")
+fn parse_float(a: String) -> Result(Float, Nil)
 @external(webassembly, "builtins", "string_lowercase")
 fn lowercase(a: String) -> String
 "#;
@@ -136,7 +136,7 @@ pub fn main() {{
     let assert "" = join([], ", ")
     let assert "😀" = codeunit_slice(s, 1, 2)
     let assert "é" = codeunit_slice(s, 3, 1)
-    let assert Ok(-42) = parse_int("-42")
+    let assert Ok(-4.2) = parse_float("-4.2")
     let assert "\"a😀é\\n\"" = inspect(s <> "\n")
     let assert True = hash(s) == hash("a😀" <> "é")
     let assert "olá 😀" = lowercase("OLÁ 😀")

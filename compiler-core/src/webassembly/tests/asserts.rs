@@ -48,12 +48,12 @@ fn items(data: Dynamic) -> Result(List(Dynamic), Nil)
 fn decode_int(data: Dynamic) -> Result(Int, Int)
 @external(webassembly, "builtins", "dynamic_decode_string")
 fn decode_string(data: Dynamic) -> Result(String, String)
-@external(webassembly, "builtins", "int_parse")
-fn parse_int(s: String) -> Result(Int, Nil)
+@external(webassembly, "builtins", "int_to_string")
+fn int_to_string(n: Int) -> String
 
 pub fn run(file: String, name: String, at: Int, assertion: fn() -> Nil) -> Nil {
   catch_with(assertion, fn(_) { add(1, "") }, fn(kind, file_, _, function, line, _, _, _) {
-    let elsewhere = file_ != file || function != name || parse_int(line) != Ok(at)
+    let elsewhere = file_ != file || function != name || line != int_to_string(at)
     case kind == "assert" && elsewhere {
       False -> add(100, function <> ":" <> line)
       True -> add(10_000, "")

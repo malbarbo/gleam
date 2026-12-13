@@ -37,9 +37,9 @@ other type without constructors has no representation and is a compile error.
 
 ### Configuration
 
-The start function calls `_config(int_bits: i32, float_bits: i32)` once, before
-anything else, with 32 or 64 for each. Rust uses it to check `Int` overflow in
-parsers and to format/parse `Float` as `f32` when `float_bits == 32`.
+The start function calls `_config(float_bits: i32)` once, before anything
+else, with 32 or 64. Rust uses it to format/parse `Float` as `f32` when it is
+32.
 
 ### Memory
 
@@ -107,17 +107,13 @@ formatting would bring `core::fmt` into the module.
 
 ### Functions
 
-`Int`/`Float` below are the Gleam types; overflow is checked against the
-configured width (`_config`).
+`Int`/`Float` below are the Gleam types.
 
 **int**
 
 | Export | Gleam type | Notes |
 |---|---|---|
-| `int_parse` | `fn(String) -> Result(Int, Nil)` | `i64::from_str` grammar: optional `+`/`-`, ASCII digits, nothing else (no `_`, no spaces, no lone sign); overflow is `Error` |
-| `int_base_parse` | `fn(String, Int) -> Result(Int, Nil)` | base 2..36 (checked by the caller; another base gives `Error`), `from_str_radix` grammar, both letter cases |
 | `int_to_string` | `fn(Int) -> String` | |
-| `int_to_base_string` | `fn(Int, Int) -> String` | base 2..36 (another base panics), upper case digits, `-` prefix |
 
 **float**
 
@@ -139,14 +135,6 @@ configured width (`_config`).
 | `string_lowercase` | `fn(String) -> String` | `str::to_lowercase` (final sigma) |
 | `string_uppercase` | `fn(String) -> String` | `str::to_uppercase` |
 | `string_inspect` | `fn(String) -> String` | Gleam source repr with quotes and escapes, as `string.inspect` on Erlang/JS (both agree): `\\`, `\"`, `\n`, `\r`, `\t`, `\f`, and the other code points below U+0020 or in U+007F..U+009F as `\u{XXXX}` (4 upper case hex digits) |
-
-**uri**
-
-| Export | Gleam type | Notes |
-|---|---|---|
-| `uri_percent_encode` | `fn(String) -> String` | keeps unreserved and `!$'()*+`, upper case hex |
-| `uri_percent_decode` | `fn(String) -> Result(String, Nil)` | `%ZZ` is `Error`; a `%` followed by fewer than two bytes at the end is literal (`%4`, `%`); `+` is kept; UTF-8 validated |
-| `uri_parse_query` | `fn(String) -> Result(List(#(String, String)), Nil)` | like `uri_string:dissect_query` on Erlang: `""` gives `[]`; `&` separates and empty segments are kept (`a&&b` gives `[#("a", ""), #("", ""), #("b", "")]`; the JavaScript target skips segments with an empty key instead); `;` does not separate; the first `=` splits (`x=1=2` gives `"1=2"`); key without `=` gets `""`; `+` is space; each key and value is decoded like `uri_percent_decode` (so a trailing `%4` of a component is literal); decoding errors and invalid UTF-8 are `Error` |
 
 **io**
 
@@ -207,7 +195,6 @@ Generated wasm, no linear memory. `Int` and `Float` follow the configured width.
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `_int_bitwise_and` / `_or` / `_exclusive_or` | `fn(Int, Int) -> Int` | one instruction |
-| `_int_bitwise_not` | `fn(Int) -> Int` | `xor -1` |
 | `_int_bitwise_shift_left` | `fn(Int, Int) -> Int` | shift ≥ width gives 0; negative shift is a right shift |
 | `_int_bitwise_shift_right` | `fn(Int, Int) -> Int` | arithmetic; shift ≥ width gives 0 or -1; negative shift is a left shift |
 | `_int_to_float` | `fn(Int) -> Float` | `convert_s` |

@@ -6871,7 +6871,6 @@ impl<'a> Generator<'a> {
             | BuiltinFunctionExternal::IntBitwiseAnd
             | BuiltinFunctionExternal::IntBitwiseOr
             | BuiltinFunctionExternal::IntBitwiseExclusiveOr
-            | BuiltinFunctionExternal::IntBitwiseNot
             | BuiltinFunctionExternal::IntToFloat
             | BuiltinFunctionExternal::FloatFloor
             | BuiltinFunctionExternal::FloatCeiling

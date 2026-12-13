@@ -45,12 +45,6 @@ const readStr = (at) => {
   const len = v.getUint32(at + 4, true);
   return dec.decode(new Uint8Array(x.memory.buffer, ptr, len));
 };
-const readList = (at, size, read) => {
-  const v = view();
-  const ptr = v.getUint32(at, true);
-  const n = v.getUint32(at + 4, true);
-  return Array.from({ length: n }, (_, i) => read(ptr + i * size));
-};
 const readResult = (at, read) =>
   view().getUint32(at, true) === 0 ? { ok: read(at + 8) } : { error: null };
 
@@ -65,7 +59,7 @@ function call(f, args, retSize, lift) {
   return r;
 }
 
-x._config(64, 64);
+x._config(64);
 const S = (s) => () => str(s);
 
 assert.equal(call(x.string_uppercase, [S("straße")], 8, readStr), "STRASSE");
@@ -74,10 +68,6 @@ assert.equal(x.grapheme_break(0x61n, 0x62n), 1n);
 assert.equal(x.grapheme_break(0x61n, 0x301n), 0n);
 assert.equal(x.grapheme_break(0x1F1E7n, 0x1F1F7n), 2n);
 assert.equal(call(x.string_inspect, [S('a"\n\u001b')], 8, readStr), '"a\\"\\n\\u{001B}"');
-assert.deepEqual(call(x.int_parse, [S("-42")], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { ok: -42n });
-assert.deepEqual(call(x.int_parse, [S("4_2")], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { error: null });
-assert.deepEqual(call(x.int_base_parse, [S("ff"), 16n], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { ok: 255n });
-assert.equal(call(x.int_to_base_string, [-255n, 16n], 8, readStr), "-FF");
 assert.equal(call(x.int_to_string, [1234567890123n], 8, readStr), "1234567890123");
 assert.equal(call(x.float_to_string, [1e21], 8, readStr), "1.0e21");
 assert.equal(call(x.float_to_string, [0.1], 8, readStr), "0.1");
@@ -89,15 +79,6 @@ for (let i = 0; i < 1000; i++) {
   assert.ok(r >= 0 && r < 1);
 }
 
-assert.equal(call(x.uri_percent_encode, [S("a b/é")], 8, readStr), "a%20b%2F%C3%A9");
-assert.deepEqual(call(x.uri_percent_decode, [S("%C3%A9%4")], 16, (r) => readResult(r, readStr)), { ok: "é%4" });
-assert.deepEqual(
-  call(x.uri_parse_query, [S("a=1&&b+c=%41")], 16, (r) =>
-    readResult(r, (p) => readList(p, 16, (q) => [readStr(q), readStr(q + 8)])),
-  ),
-  { ok: [["a", "1"], ["", ""], ["b c", "A"]] },
-);
-
 // raw exports
 const scratch = x._heap_base();
 assert.ok(scratch >= x._arena_mark() && scratch % 16 === 0);
@@ -106,9 +87,10 @@ assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f64_to_str(-
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._i64_to_str(-12n, scratch))), "-12");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f32_to_str(1 / 3, scratch))), "0.33333334");
 assert.equal(dec.decode(new Uint8Array(x.memory.buffer, scratch, x._f32_to_str(0.1, scratch))), "0.1");
-x._config(32, 32);
-assert.deepEqual(call(x.int_parse, [S("2147483648")], 16, (r) => readResult(r, (p) => view().getBigInt64(p, true))), { error: null });
-x._config(64, 64);
+x._config(32);
+assert.equal(call(x.float_to_string, [0.1], 8, readStr), "0.1");
+assert.equal(call(x.float_to_string, [0.10000000149011612], 8, readStr), "0.1");
+x._config(64);
 
 // partial writes
 written = [];
