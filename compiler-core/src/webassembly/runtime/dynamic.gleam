@@ -241,8 +241,9 @@ fn at(items: List(a), index: Int) -> Result(a, Nil) {
 
 /// Opens one level of `data`, calling the function for its kind. The
 /// standard library passes the constructors of its type, which the runtime
-/// cannot name. A dict gives its first entry, in the order of
-/// `dict_first`, and the dict of the others.
+/// cannot name. The items of a tuple, and the first entry of a dict with the
+/// dict of the others, take a time that depends on the size of the value, so
+/// they come as functions that make them.
 pub fn dynamic_view(
   data: Dynamic,
   int: fn(Int) -> v,
@@ -252,10 +253,9 @@ pub fn dynamic_view(
   nil: v,
   bit_array: fn(Bits) -> v,
   utf_codepoint: fn(UtfCodepoint) -> v,
-  tuple: fn(List(Dynamic)) -> v,
+  tuple: fn(fn() -> List(Dynamic)) -> v,
   list: fn(List(Dynamic)) -> v,
-  empty_dict: v,
-  entry: fn(Dynamic, Dynamic, Dynamic) -> v,
+  dict: fn(fn() -> Result(#(Dynamic, Dynamic, Dynamic), Nil)) -> v,
   record: fn(String, String, String, List(String), List(Dynamic), Bool) -> v,
   function: fn(Int) -> v,
   external: fn(String, String) -> v,
@@ -268,13 +268,15 @@ pub fn dynamic_view(
     DNil -> nil
     DBitArray(x) -> bit_array(x)
     DUtfCodepoint(x) -> utf_codepoint(x)
-    DArray(items) -> tuple(array_to_list(items))
+    DArray(items) -> tuple(fn() { array_to_list(items) })
     DList(items) -> list(items)
     DDict(x) ->
-      case dict.dict_pop_first(x) {
-        Ok(#(key, value, rest)) -> entry(key, value, DDict(rest))
-        Error(Nil) -> empty_dict
-      }
+      dict(fn() {
+        case dict.dict_pop_first(x) {
+          Ok(#(key, value, rest)) -> Ok(#(key, value, DDict(rest)))
+          Error(Nil) -> Error(Nil)
+        }
+      })
     DOther(x, vtable) ->
       case vtable.view(x) {
         RRecord(module:, name:, constructor:, labels:, fields:, is_opaque:) ->

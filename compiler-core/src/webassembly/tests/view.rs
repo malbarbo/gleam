@@ -22,10 +22,15 @@ pub fn show(data: Dynamic) -> String {
     "nil",
     fn(_) { "bit_array " <> inspect(data) },
     fn(_) { "utf_codepoint " <> inspect(data) },
-    fn(items) { "#(" <> join(items, []) <> ")" },
+    fn(items) { "#(" <> join(items(), []) <> ")" },
     fn(items) { "[" <> join(items, []) <> "]" },
-    "{}",
-    fn(key, value, rest) { show(key) <> " => " <> show(value) <> "; " <> show(rest) },
+    fn(entry) {
+      case entry() {
+        Ok(#(key, value, rest)) ->
+          show(key) <> " => " <> show(value) <> "; " <> show(rest)
+        Error(Nil) -> "{}"
+      }
+    },
     fn(module, name, constructor, labels, fields, is_opaque) {
       let prefix = case is_opaque {
         True -> "opaque "

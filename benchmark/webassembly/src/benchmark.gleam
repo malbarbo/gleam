@@ -208,6 +208,7 @@ fn dynamics() -> Nil {
   let bits = dynamic.bit_array(<<1, 2>>)
   let items = list.repeat(dynamic.int(1), 1000)
   let list = dynamic.list(items)
+  let array = dynamic.array(items)
   let record =
     dynamic.properties([
       #(dynamic.string("name"), string),
@@ -226,6 +227,9 @@ fn dynamics() -> Nil {
   run(name("decode string"), fn() { decode.run(string, decode.string) })
   run(name("decode bit_array"), fn() { decode.run(bits, decode.bit_array) })
   run(name("decode wrong type"), fn() { decode.run(string, decode.int) })
+  // The time of these two does not depend on the number of items.
+  run(name("classify array"), fn() { dynamic.classify(array) })
+  run(name("decode wrong type array"), fn() { decode.run(array, decode.int) })
   run(name("decode list"), fn() { decode.run(list, decode.list(decode.int)) })
   run(name("decode optional"), fn() {
     decode.run(int, decode.optional(decode.int))

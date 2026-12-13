@@ -372,7 +372,7 @@ types are in the modules.
 | `dynamic_index` | `index` of Erlang, with `Result(_, Nil)` for `Option`; constant time for arrays and dicts |
 | `dynamic_decode_dict` | the dict, also of a plain object of the JavaScript host |
 | `dynamic_inspect` | the text of the value, without the function `inspect` of the configuration |
-| `dynamic_view` | opens one level of the value and calls the function for its kind: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list is given whole; a dict gives its first entry in the order of the hashes and the dict of the others |
+| `dynamic_view` | opens one level of the value and calls the function for its kind: a record gives its module, type, constructor, labels (`""` without one), fields and whether its type is opaque; a list is given whole; a tuple gives a function that makes the list of its items, and a dict one that takes out its first entry in the order of the hashes, as their time depends on the size of the value |
 | `failure_view` | opens a `Failure`: calls the function for its cause, and then the last one with the result, the file, the module, the function, the line and the message |
 | `asserted_view` | opens an operand of an `assert`: its value and whether it is a literal, or that it was not evaluated |
 
