@@ -1,0 +1,38 @@
+---
+source: compiler-core/src/erlang/tests/consts.rs
+expression: "\npub type Wibble {\n  Wibble(n: Int, name: String)\n  Wobble(n: Int)\n}\n\nconst wibble = Wibble(1, \"x\")\n\npub fn main() {\n  case wibble {\n    Wibble(..) -> wibble.name\n    Wobble(..) -> \"wobble\"\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub type Wibble {
+  Wibble(n: Int, name: String)
+  Wobble(n: Int)
+}
+
+const wibble = Wibble(1, "x")
+
+pub fn main() {
+  case wibble {
+    Wibble(..) -> wibble.name
+    Wobble(..) -> "wobble"
+  }
+}
+
+
+----- COMPILED ERLANG
+-module(my@mod).
+-compile([no_auto_import, nowarn_ignored, nowarn_unused_vars, nowarn_unused_function, nowarn_nomatch, inline]).
+-export([main/0]).
+-export_type([wibble/0]).
+
+-type wibble() :: {wibble, integer(), binary()} | {wobble, integer()}.
+
+-spec main() -> binary().
+main() ->
+    case {wibble, 1, ~"x"} of
+        {wibble, _, _} ->
+            erlang:element(3, {wibble, 1, ~"x"});
+
+        {wobble, _} ->
+            ~"wobble"
+    end.

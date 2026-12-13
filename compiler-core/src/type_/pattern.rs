@@ -223,20 +223,12 @@ impl<'a, 'b> PatternTyper<'a, 'b> {
                     .inferred_variant_variables
                     .insert(name.clone(), variant_index);
 
-                let origin = match &variable.variant {
-                    ValueConstructorVariant::LocalVariable { origin, .. } => origin.clone(),
-                    ValueConstructorVariant::ModuleConstant { .. }
-                    | ValueConstructorVariant::ModuleFn { .. }
-                    | ValueConstructorVariant::Record { .. } => VariableOrigin::generated(),
-                };
-
                 // This variable is only inferred in this branch of the case expression
-                self.environment.insert_local_variable(
-                    name.clone(),
-                    variable.definition_location().span,
-                    origin,
+                let variable = ValueConstructor {
                     type_,
-                );
+                    ..variable.clone()
+                };
+                let _ = self.environment.scope.insert(name, variable);
             }
 
             PatternMode::Alternative(_) => {

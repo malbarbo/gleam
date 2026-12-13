@@ -504,3 +504,24 @@ pub fn main() {
 "#
     )
 }
+
+#[test]
+fn constant_with_inferred_variant() {
+    assert_erl!(
+        r#"
+pub type Wibble {
+  Wibble(n: Int, name: String)
+  Wobble(n: Int)
+}
+
+const wibble = Wibble(1, "x")
+
+pub fn main() {
+  case wibble {
+    Wibble(..) -> wibble.name
+    Wobble(..) -> "wobble"
+  }
+}
+"#
+    )
+}

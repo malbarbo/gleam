@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use super::run_ok;
+use super::{run_ok, run_wasm};
 
 #[test]
 fn const_int() {
@@ -212,7 +212,7 @@ pub fn main() {
 
 #[test]
 fn const_imported_generic_function() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/helpers.{f}
 
@@ -271,7 +271,7 @@ pub fn main() {
 
 #[test]
 fn const_typed_alias_of_imported_generic_const() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/helpers
 
@@ -355,7 +355,7 @@ pub fn main() {
 
 #[test]
 fn const_imported_generic_values() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/helpers.{empty}
 
@@ -389,7 +389,7 @@ pub const pair = #(empty, 2)
 
 #[test]
 fn aliased_imported_constructors() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/helpers.{type Wrapper, Empty as Nothing, Wrap as Box}
 
@@ -466,4 +466,68 @@ pub fn main() {
 }
 "#,
     );
+}
+
+/// A constant whose variant is inferred by a `case` is still a constant, not
+/// a local variable that an anonymous function captures.
+#[test]
+fn const_with_inferred_variant_in_anonymous_function() {
+    run_ok(
+        r#"
+type T {
+    A(n: Int, name: String)
+    B(n: Int)
+}
+
+const a = A(1, "x")
+
+pub fn main() {
+    let f = fn() {
+        case a {
+            A(..) -> a.name
+            B(..) -> "b"
+        }
+    }
+    assert f() == "x"
+}
+"#,
+    );
+}
+
+/// As above, in an imported module, with another constant of the same name in
+/// the main module.
+#[test]
+fn imported_const_with_inferred_variant() {
+    let result = run_wasm(
+        r#"
+import other
+
+const a = 7
+
+pub fn main() {
+    assert a == 7
+    assert other.show() == "x"
+}
+"#,
+        vec![(
+            "my_package",
+            "other",
+            r#"
+pub type T {
+    A(n: Int, name: String)
+    B(n: Int)
+}
+
+const a = A(1, "x")
+
+pub fn show() -> String {
+    case a {
+        A(..) -> a.name
+        B(..) -> "b"
+    }
+}
+"#,
+        )],
+    );
+    assert!(result.status.success(), "{}", result.stderr);
 }
