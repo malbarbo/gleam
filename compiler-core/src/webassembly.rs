@@ -1328,25 +1328,23 @@ impl<'a> Generator<'a> {
         ecow::eco_format!("{}/{module}.gleam", origin.folder_name())
     }
 
-    /// Get the source location for a byte offset, using the correct module
-    /// name and line numbers for the currently-compiled module.
+    /// The module of the code that is being compiled and the line of the
+    /// offset `start` of it.
     fn source_location(&self, start: u32) -> (EcoString, u32) {
-        if let Some(ln) = self.all_line_numbers.get(self.current_module_name.as_str()) {
-            (self.current_module_name.clone(), ln.line_number(start))
-        } else if let Some(runtime_module) = self
-            .runtime
-            .iter()
-            .find(|m| m.module.name == self.current_module_name)
-        {
-            (
-                self.current_module_name.clone(),
-                runtime_module.line_numbers.line_number(start),
-            )
+        let (module, lines) = self.current_lines();
+        (module.clone(), lines.line_number(start))
+    }
+
+    /// The module of the code that is being compiled, with its lines.
+    fn current_lines(&self) -> (&EcoString, &LineNumbers) {
+        let name = &self.current_module_name;
+        let runtime = || self.runtime.iter().find(|m| m.module.name == *name);
+        if let Some(lines) = self.all_line_numbers.get(name) {
+            (name, lines)
+        } else if let Some(runtime_module) = runtime() {
+            (name, &runtime_module.line_numbers)
         } else {
-            (
-                self.module.name.clone(),
-                self.line_numbers.line_number(start),
-            )
+            (&self.module.name, self.line_numbers)
         }
     }
 

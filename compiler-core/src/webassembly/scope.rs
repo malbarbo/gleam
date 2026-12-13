@@ -470,9 +470,8 @@ impl Locals {
     ) {
         let val_type = generator.val_type(type_);
         let index = generator.wasm_module.locals.add(val_type);
-        let lc = generator
-            .line_numbers
-            .line_and_utf8_column_number(location.start);
+        let (_, lines) = generator.current_lines();
+        let lc = lines.line_and_utf8_column_number(location.start);
         let name: EcoString = format!("{prefix}@{}:{}", lc.line, lc.column).into();
         let name = {
             let count = self.names.entry(name.clone()).or_insert(0);

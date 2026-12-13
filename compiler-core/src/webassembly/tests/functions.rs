@@ -1920,3 +1920,22 @@ pub fn main() {
         "{names:?}"
     );
 }
+
+/// The local of a function of another module has the line and the column of
+/// that module in its name.
+#[test]
+fn names_of_locals_of_an_imported_module() {
+    let other =
+        "\n\n\npub fn first(pair: #(String, Int)) {\n  let text = pair.0\n  #(text, text)\n}";
+    let src = r#"
+import other
+
+pub fn main() {
+  other.first(#("a", 1))
+}
+"#;
+    let wasm = compile_wasm(src, vec![(super::TEST_PACKAGE, "other", other)]);
+    let names = wasm_local_names(&wasm);
+    let has = |expected: &str| names.values().flatten().any(|name| name == expected);
+    assert!(has("text@5:6"), "{names:?}");
+}
