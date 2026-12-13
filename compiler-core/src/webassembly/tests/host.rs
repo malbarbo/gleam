@@ -143,14 +143,17 @@ pub fn run() -> Nil
 
 /// A function of the host that the program declares but does not call does
 /// not change the program: its errors are still printed through WASI, so
-/// it does not build the details of the errors of a JavaScript host.
+/// it does not build the details of the errors of a JavaScript host. An
+/// error converts the dicts of the standard library, which imports their
+/// class from the host.
 #[test]
 fn external_of_the_host_not_called() {
+    let dict = ("gleam_stdlib", "gleam/dict", "pub const version = 1");
     let compile = |src| {
         super::compile_wasm_in(
             "thepackage",
             src,
-            vec![],
+            vec![dict],
             super::wasm_config(WasmInt::I32, WasmFloat::F64),
         )
     };

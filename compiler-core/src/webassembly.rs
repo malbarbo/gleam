@@ -1172,6 +1172,10 @@ struct Generator<'a> {
     /// host, which is guessed from the ones it declares and checked by
     /// `compile`.
     javascript_host: bool,
+    /// Whether the program calls a function of the host that it declares.
+    /// The functions of `gleam:js` tell nothing, as `_panic` calls them
+    /// whenever the program may run in a JavaScript host.
+    calls_host: bool,
     /// Whether the program imports a function of the environment, which
     /// reads and writes its memory, so the memory is exported.
     imports_environment: bool,
@@ -1297,6 +1301,7 @@ impl<'a> Generator<'a> {
                                     == ExternalModule::JavaScript
                             })
                     }),
+            calls_host: false,
             imports_environment: false,
         }
     }
@@ -1536,11 +1541,10 @@ impl<'a> Generator<'a> {
 
     /// The program, or `None` when it was generated for a JavaScript host,
     /// which `javascript_host` guesses from the functions of the host that
-    /// it declares, but it does not import any.
+    /// it declares, but it does not call any.
     fn compile(mut self) -> Result<Option<Vec<u8>>, Error> {
         let start = self.generate()?;
-        if self.javascript_host && !matches!(self.string, StringType::Js(_)) && !self.imports_host()
-        {
+        if self.javascript_host && !matches!(self.string, StringType::Js(_)) && !self.calls_host {
             return Ok(None);
         }
         self.wasm_module.name = Some(self.module.name.to_string());
@@ -1552,16 +1556,6 @@ impl<'a> Generator<'a> {
         let link = self.linker.eliminate_dead_code(&mut self.wasm_module);
         liveness::clear_dead_locals(&mut self.wasm_module);
         Ok(Some(link::emit(&mut self.wasm_module, link)))
-    }
-
-    /// Whether the program imports a function of its JavaScript host, so it
-    /// runs in one. `_panic` imports `gleam:js` whenever the program may run
-    /// in one, so its functions tell nothing.
-    fn imports_host(&self) -> bool {
-        self.wasm_module.imports.iter().any(|import| {
-            import.module != host::GLEAM_JS
-                && ExternalModule::of(&import.module, RUNTIME_PACKAGE) == ExternalModule::JavaScript
-        })
     }
 
     fn generate(&mut self) -> Result<FunctionId, Error> {
@@ -4708,6 +4702,7 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         type_: &Arc<Type>,
     ) -> Id {
+        self.calls_host |= self.module_package(module) != RUNTIME_PACKAGE;
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
         if let Some(id) = self.find_global(&import_name) {

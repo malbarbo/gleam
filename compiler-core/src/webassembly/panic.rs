@@ -8,9 +8,9 @@
 //! `_panic` makes a `Failure` of the runtime (`runtime/failure.gleam`) when
 //! something reads the values that explain the failure:
 //!
-//! - In a program that runs in a JavaScript host, one that imports anything
-//!   other than WASI, it throws the `Error` of the JavaScript target, which
-//!   the host can catch, like on JavaScript.
+//! - In a program that runs in a JavaScript host, one that calls a function
+//!   of it or that has its strings, it throws the `Error` of the JavaScript
+//!   target, which the host can catch, like on JavaScript.
 //! - With `failure = "exception"`, it throws an exception of the tag of a
 //!   failure, whose value is the `Failure`. `failure_catch` catches it, in any
 //!   host, and `_start` calls `_panic_exit` with one that nothing caught,
