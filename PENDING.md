@@ -26,6 +26,9 @@ What is open, one line each, with where its detail lives.
   runtime, so the library could use `hash` or `string_to_memory`.
 - **The types in `ABI.md`** are kept by hand: the test of the table compares
   only the names, and the type of `array_get` was wrong.
+- **A division by a literal in a guard**, as in `_ if n % 2 == 0`, checks the
+  divisor, and outside a guard it does not: `divisor_is_safe` takes only an
+  expression.
 - **The glue of a function of numbers**, such as `grapheme_break`, calls
   `arena_mark` and `arena_release` with nothing to copy. With the arena used
   only when a `String` crosses, `RustNumbers` and `Rust` would be one kind.
