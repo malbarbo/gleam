@@ -25,11 +25,8 @@ impl Generator<'_> {
     /// Returns `true` if the functions of the module that is being compiled
     /// count in the depth of the calls, `false` otherwise.
     pub(super) fn counts_stack_depth(&self) -> bool {
-        self.stack_overflow == WasmStackOverflow::Fail
-            && !self
-                .runtime
-                .iter()
-                .any(|module| module.module.name == self.current_module_name)
+        self.config.stack_overflow == WasmStackOverflow::Fail
+            && !self.program.is_runtime(&self.current_module_name)
     }
 
     /// The global of the depth of the calls, and the exported global of its
@@ -51,7 +48,7 @@ impl Generator<'_> {
             false,
             // The depth is an `i32`, which a larger limit does not fit.
             ConstExpr::Value(Value::I32(
-                i32::try_from(self.stack_limit).unwrap_or(i32::MAX),
+                i32::try_from(self.config.stack_limit).unwrap_or(i32::MAX),
             )),
         );
         self.wasm_module.globals.get_mut(limit).name = Some(STACK_LIMIT.into());

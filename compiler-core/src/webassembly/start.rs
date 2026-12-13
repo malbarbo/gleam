@@ -86,7 +86,7 @@ impl<'a> Generator<'a> {
         main: FunctionId,
         type_: &Arc<Type>,
     ) -> Option<(FunctionId, GlobalId)> {
-        let start = self.start.clone()?;
+        let start = self.program.hooks.start.as_ref()?;
         let (_, result) = type_.fn_types().expect("the type of main");
         let start_type =
             Monomorphizer::with_variables_bound(&start.type_, &result).type_(&start.type_);

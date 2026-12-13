@@ -335,8 +335,7 @@ fn codegen_in(
         .map(|(_, name, dep_src)| (EcoString::from(*name), LineNumbers::new(dep_src)))
         .collect();
     let (main_module, dep_modules) = compile_in(package, src, deps);
-    let line_numbers = LineNumbers::new(src);
-    let _ = all_line_numbers.insert(main_module.name.clone(), line_numbers.clone());
+    let _ = all_line_numbers.insert(main_module.name.clone(), LineNumbers::new(src));
     let mut all_modules: HashMap<_, _> = dep_modules
         .iter()
         .map(|(name, m)| (name.clone(), m))
@@ -344,7 +343,6 @@ fn codegen_in(
     let _ = all_modules.insert(main_module.name.clone(), &main_module);
     crate::webassembly::module(
         &main_module,
-        &line_numbers,
         &all_modules,
         &all_line_numbers,
         &crate::webassembly::runtime_modules(),
@@ -792,10 +790,12 @@ macro_rules! assert_wasm_error {
 
 pub fn compile_validate_error(src: &str, config: WebAssemblyConfig) -> crate::webassembly::Error {
     let (main_module, _) = compile(src, vec![]);
-    let main_ref: &TypedModule = &main_module;
-    let all_modules = HashMap::from([(main_module.name.clone(), main_ref)]);
-    crate::webassembly::validate_module(&main_module, &all_modules, config)
-        .expect_err("expected validation error")
+    crate::webassembly::literals::validate_numeric_literals(
+        &[&main_module],
+        config.int,
+        config.float,
+    )
+    .expect_err("expected validation error")
 }
 
 macro_rules! assert_wasm_validate_error {

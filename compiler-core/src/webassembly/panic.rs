@@ -176,7 +176,7 @@ impl<'a> Generator<'a> {
     /// Whether something reads the values of a failure, so the program makes
     /// them, see `panic`.
     fn keeps_failures(&self) -> bool {
-        self.javascript_host || self.failure == WasmFailure::Exception
+        self.javascript_host || self.config.failure == WasmFailure::Exception
     }
 
     /// Makes the `Cause` of the failure with `names`, whose values are on the
@@ -221,7 +221,7 @@ impl<'a> Generator<'a> {
         function: EcoString,
         line: u32,
     ) {
-        let mut strings = vec![self.source_file(module)];
+        let mut strings = vec![self.program.source_file(module)];
         if self.keeps_failures() {
             strings.extend([module.clone(), function]);
         }
@@ -273,9 +273,9 @@ impl<'a> Generator<'a> {
         module: &EcoString,
     ) {
         let line = self
-            .all_line_numbers
-            .get(module)
-            .map_or(0, |lines| lines.line_number(function.location.start));
+            .program
+            .lines(module)
+            .line_number(function.location.start);
         let function = function_name(function).clone();
         self.int_overflow_failure_with(instructions, |generator, instructions| {
             generator.push_location(instructions, module, function, line);
@@ -448,7 +448,7 @@ impl<'a> Generator<'a> {
         let panic = self.allocate_placeholder_function(PANIC, &params, &[]);
         // The code that makes the error of the host may fail too.
         self.panic = Some(panic);
-        if self.failure == WasmFailure::Exception {
+        if self.config.failure == WasmFailure::Exception {
             self.panic_exit = Some(self.code_panic_exit());
         }
         let code = self.code_panic(types, &params);
@@ -500,7 +500,7 @@ impl<'a> Generator<'a> {
         if self.keeps_failures() {
             let failure = self.failure_constructor("Failure", "Failure");
             let _ = instructions.call(failure);
-            if self.failure == WasmFailure::Exception {
+            if self.config.failure == WasmFailure::Exception {
                 let tag = self.failure_tag();
                 let _ = instructions.throw(tag);
             } else {
@@ -591,7 +591,7 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         type_: &Arc<Type>,
     ) -> Id {
-        if self.failure != WasmFailure::Exception && self.error.is_none() {
+        if self.config.failure != WasmFailure::Exception && self.error.is_none() {
             self.error = Some(Error::CatchWithoutException {
                 module: module.clone(),
                 location: function.location,
@@ -624,7 +624,7 @@ impl<'a> Generator<'a> {
         let arena_release = self.rust_function(ARENA_RELEASE);
         // The depth of the calls goes back with the arena.
         let stack_depth =
-            (self.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
+            (self.config.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
         // params
         let run = self.wasm_local(run_vt);
         // locals
@@ -737,7 +737,7 @@ impl<'a> Generator<'a> {
         let arena_release = self.rust_function(ARENA_RELEASE);
         let reset_stack_pointer = self.linker.reset_stack_pointer(&mut self.wasm_module);
         let stack_depth =
-            (self.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
+            (self.config.stack_overflow == WasmStackOverflow::Fail).then(|| self.stack_depth().0);
         // params
         let run = self.wasm_local(run_vt);
         // locals

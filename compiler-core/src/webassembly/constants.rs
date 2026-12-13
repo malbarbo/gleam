@@ -29,7 +29,7 @@ pub(super) enum WasmConst {
 
 impl<'a> Generator<'a> {
     pub(super) fn constants(&mut self) {
-        for module_constant in &self.module.definitions.constants {
+        for module_constant in &self.program.module.definitions.constants {
             // A generic constant is specialized by each use, see
             // `constant_value`.
             if is_generic_type(&module_constant.type_) {
@@ -55,7 +55,7 @@ impl<'a> Generator<'a> {
             && let ValueConstructorVariant::ModuleConstant {
                 literal, module, ..
             } = &constructor.variant
-            && (*module != self.module.name || is_generic_type(&literal.type_()))
+            && (*module != self.program.module.name || is_generic_type(&literal.type_()))
         {
             // A constant that names a constant of another module, or a generic
             // one, has the value of its literal, specialized to its type.
@@ -457,7 +457,7 @@ impl<'a> Generator<'a> {
                 }) = constructor
                     .as_deref()
                     .map(|constructor| &constructor.variant)
-                    && (*module != self.module.name || is_generic_type(&literal.type_()))
+                    && (*module != self.program.module.name || is_generic_type(&literal.type_()))
                 {
                     self.constant_value(instructions, literal, type_);
                 } else {

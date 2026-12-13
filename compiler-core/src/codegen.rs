@@ -462,10 +462,8 @@ impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
     ) -> Result<()> {
         let name = format!("{}.wasm", module.name);
         let path = self.output_directory.join(&name);
-        let line_numbers = LineNumbers::new(&module.code);
         let output = webassembly::module(
             &module.ast,
-            &line_numbers,
             all_modules,
             all_line_numbers,
             runtime,

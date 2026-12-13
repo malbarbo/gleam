@@ -762,7 +762,7 @@ impl<'a> Generator<'a> {
     /// The export `name` of the module `dict.mjs` of the stdlib, imported as a
     /// global, unless the program does not have the stdlib.
     fn js_dict_export(&mut self, name: &str) -> Option<GlobalId> {
-        let _ = self.all_modules.get(STDLIB_DICT)?;
+        let _ = self.program.find_module(STDLIB_DICT)?;
         let module = self.host_module_path(&"../dict.mjs".into(), &STDLIB_DICT.into());
         let key = ecow::eco_format!("{module}#{name}");
         if let Some(id) = self.find_global(&key) {
@@ -987,7 +987,7 @@ impl<'a> Generator<'a> {
         if !host_module.starts_with("./") && !host_module.starts_with("../") {
             return host_module.clone();
         }
-        let declaring = self.all_modules.get(module).copied().unwrap_or(self.module);
+        let declaring = self.program.module_named(module);
         let mut path = build_directory(declaring);
         // The `..` that leave the directory of the packages.
         let mut above = 0;
@@ -1002,7 +1002,7 @@ impl<'a> Generator<'a> {
                 _ => path.push(part),
             }
         }
-        let from = build_directory(self.module);
+        let from = build_directory(self.program.module);
         let common = if above == 0 {
             path.iter().zip(&from).take_while(|(a, b)| a == b).count()
         } else {

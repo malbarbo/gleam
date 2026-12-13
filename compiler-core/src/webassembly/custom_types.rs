@@ -76,11 +76,8 @@ impl<'a> Generator<'a> {
     /// module being generated are checked: an invalid external type of
     /// another module is left out, and fails where it is used.
     pub(super) fn types_external(&mut self) -> Result<(), Error> {
-        let modules: Vec<&'a TypedModule> = iter::once(self.module)
-            .chain(self.all_modules.values().copied())
-            .collect();
-        for module in modules {
-            let is_main = module.name == self.module.name;
+        for module in self.program.all_modules() {
+            let is_main = module.name == self.program.module.name;
             for custom_type in &module.definitions.custom_types {
                 let type_ = if let Some((external_module, name, span)) =
                     &custom_type.external_webassembly
@@ -161,7 +158,7 @@ impl<'a> Generator<'a> {
                 Ok(CustomType::Array)
             }
             _ => {
-                let Some((runtime_module, runtime_type)) = self.runtime_type(name) else {
+                let Some((runtime_module, runtime_type)) = self.program.runtime_type(name) else {
                     return Err(Error::UnknownExternalType {
                         location,
                         name: name.clone(),
@@ -214,7 +211,7 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn types(&mut self) {
-        for module in self.modules {
+        for module in &self.program.modules {
             self.add_module_types(module);
         }
     }
@@ -261,7 +258,7 @@ impl<'a> Generator<'a> {
             {
                 // The values are exported for the host, a value is used by
                 // its index (see `expression_var`).
-                if custom_type.publicity.is_public() && module_name == self.module.name {
+                if custom_type.publicity.is_public() && module_name == self.program.module.name {
                     for (value, constructor) in custom_type.constructors.iter().enumerate() {
                         let _ = self.add_const(
                             &constructor.name,
@@ -470,26 +467,6 @@ impl<'a> Generator<'a> {
             .get(index as usize)
             .copied()
             .expect("field index")
-    }
-
-    /// The module and the location of the definition of the type `name` of
-    /// `module`.
-    pub(super) fn type_definition(
-        &self,
-        module: &EcoString,
-        name: &EcoString,
-    ) -> Option<(EcoString, SrcSpan)> {
-        let typed_module = if *module == self.module.name {
-            self.module
-        } else {
-            self.all_modules.get(module)?
-        };
-        let custom_type = typed_module
-            .definitions
-            .custom_types
-            .iter()
-            .find(|t| t.name == *name)?;
-        Some((module.clone(), custom_type.location))
     }
 
     /// The module and the location of the definition of the outermost custom

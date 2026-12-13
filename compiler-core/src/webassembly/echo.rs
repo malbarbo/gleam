@@ -18,7 +18,7 @@ impl<'a> Generator<'a> {
     ) {
         // An `echo` in the module of the function would call it again
         // without end.
-        if let Some(hook) = self.echo.clone()
+        if let Some(hook) = &self.program.hooks.echo
             && hook.module != self.current_module_name
         {
             return self.expression_echo_hook(
@@ -28,7 +28,7 @@ impl<'a> Generator<'a> {
                 echo,
                 expression,
                 message,
-                &hook,
+                hook,
             );
         }
         let print = self.rust_function(PRINT);
@@ -36,7 +36,7 @@ impl<'a> Generator<'a> {
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let (module, line) = self.source_location(echo.location().start);
-        let file = self.source_file(&module);
+        let file = self.program.source_file(&module);
         let suffix = if message.is_some() { ' ' } else { '\n' };
         // Grey, like in the other targets
         let string_index =
@@ -131,7 +131,7 @@ impl<'a> Generator<'a> {
         hook: &HookFunction,
     ) {
         let (module, line) = self.source_location(echo.location().start);
-        let file = self.string_index(&self.source_file(&module));
+        let file = self.string_index(&self.program.source_file(&module));
         let type_ = echo.type_();
         let expr = match locals.for_echo(echo).1 {
             Ok(expr) => expr,

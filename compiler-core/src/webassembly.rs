@@ -46,6 +46,7 @@ mod numbers;
 mod overflow;
 mod panic;
 mod patterns;
+mod program;
 mod runtime;
 mod scope;
 mod specialization;
@@ -85,6 +86,7 @@ use hash::*;
 use hooks::*;
 use instructions::*;
 use js_string::*;
+use literals::validate_numeric_literals;
 use local_functions::*;
 use memory::*;
 use monomorphize::*;
@@ -93,6 +95,7 @@ use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
 };
 use patterns::*;
+use program::*;
 use runtime::RUNTIME_PACKAGE;
 use scope::*;
 use specialization::*;
@@ -322,29 +325,11 @@ impl Error {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn validate_module(
-    module: &TypedModule,
-    all_modules: &HashMap<EcoString, &TypedModule>,
-    config: WebAssemblyConfig,
-) -> Result<(), Error> {
-    let line_numbers = LineNumbers::new("");
-    let all_line_numbers = HashMap::new();
-    let modules = program_modules(module, &[], all_modules);
-    let generator = Generator::new(
-        module,
-        &line_numbers,
-        &modules,
-        all_modules,
-        &all_line_numbers,
-        config,
-    );
-    generator.validate_numeric_literals()
-}
-
+/// The WebAssembly module of the program of `module`, one of `all_modules`,
+/// whose lines are in `all_line_numbers`. `runtime` has the modules of the
+/// runtime, see `runtime_modules`.
 pub fn module(
     module: &TypedModule,
-    line_numbers: &LineNumbers,
     all_modules: &HashMap<EcoString, &TypedModule>,
     all_line_numbers: &HashMap<EcoString, LineNumbers>,
     runtime: &[RuntimeModule],
@@ -354,22 +339,11 @@ pub fn module(
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
     };
-    let echo_function = hook("echo", &config.echo, all_modules, &echo_function_type())?;
-    let inspect_function = hook(
-        "inspect",
-        &config.inspect,
-        all_modules,
-        &inspect_function_type(),
-    )?;
-    let start_function = hook("start", &config.start, all_modules, &start_function_type())?;
-    let hooks = [&echo_function, &inspect_function, &start_function]
-        .into_iter()
-        .flatten()
-        .collect_vec();
+    let hooks = HookFunctions::new(config, all_modules)?;
     // The `assert`s of the package of the program, but not those of the
     // module of the function, which would call it again without end.
     let wrapped: Vec<TypedModule> = match &assert_function {
-        Some(function) => program_modules(module, &hooks, all_modules)
+        Some(function) => program_modules(module, hooks.iter(), all_modules)
             .into_iter()
             .filter(|m| {
                 m.type_info.package == module.type_info.package && m.name != *function.module()
@@ -386,81 +360,23 @@ pub fn module(
     for wrapped_module in &wrapped {
         let _ = all_modules.insert(wrapped_module.name.clone(), wrapped_module);
     }
-    let module = all_modules.get(&module.name).copied().unwrap_or(module);
-    for runtime_module in runtime {
-        let name = &runtime_module.module.name;
-        if all_modules
-            .insert(name.clone(), &runtime_module.module)
-            .is_some()
-        {
-            return Err(Error::ReservedModuleName { name: name.clone() });
-        }
-    }
-    let modules = program_modules(module, &hooks, &all_modules);
-    let generator = || {
-        let mut generator = Generator::new(
-            module,
-            line_numbers,
-            &modules,
-            &all_modules,
-            all_line_numbers,
-            config.clone(),
-        );
-        generator.runtime = runtime;
-        generator.echo = echo_function.clone();
-        generator.inspect = inspect_function.clone();
-        generator.start = start_function.clone();
-        generator
-    };
-    match generator().compile()? {
+    let program = Program::new(&module.name, all_modules, all_line_numbers, runtime, hooks)?;
+    validate_numeric_literals(&program.modules, config.int, config.float)?;
+    let javascript_host =
+        config.string == WasmString::JsString || program.declares_host_functions();
+    match Generator::new(&program, config, javascript_host).compile()? {
         Some(wasm) => Ok(wasm),
         // None of the functions of the host that the program declares is
         // called, so it is generated again without the host.
-        None => {
-            let mut generator = generator();
-            generator.javascript_host = false;
-            Ok(generator.compile()?.expect("a program without the host"))
-        }
+        None => Ok(Generator::new(&program, config, false)
+            .compile()?
+            .expect("a program without the host")),
     }
-}
-
-/// The modules of the program of `module`: `module`, the first one, the
-/// modules of `hooks`, which the program may not import, and the modules that
-/// these import, directly or not.
-fn program_modules<'a>(
-    module: &'a TypedModule,
-    hooks: &[&HookFunction],
-    all_modules: &HashMap<EcoString, &'a TypedModule>,
-) -> Vec<&'a TypedModule> {
-    let find = |name: &EcoString| -> &'a TypedModule {
-        all_modules
-            .get(name)
-            .unwrap_or_else(|| panic!("module not found during code generation: {name}"))
-    };
-    let mut seen = HashSet::new();
-    let mut program = vec![];
-    let mut modules: Vec<_> = hooks.iter().map(|hook| find(&hook.module)).collect();
-    modules.push(module);
-    while let Some(module) = modules.pop() {
-        if !seen.insert(&module.name) {
-            continue;
-        }
-        program.push(module);
-        modules.extend(
-            module
-                .definitions
-                .imports
-                .iter()
-                // The prelude can be imported, but it is not a module of the
-                // build.
-                .filter(|import| import.module != PRELUDE_MODULE_NAME)
-                .map(|import| find(&import.module)),
-        );
-    }
-    program
 }
 
 struct Generator<'a> {
+    program: &'a Program<'a>,
+    config: &'a WebAssemblyConfig,
     pub(super) wasm_module: walrus::Module,
     repr: Representations,
     /// Links the functions of builtins-wasm into the module.
@@ -518,56 +434,34 @@ struct Generator<'a> {
     bit_array_from_bytes: Option<FunctionId>,
     consts: Vec<WasmConst>,
     globals: Rc<RefCell<Vec<Id>>>,
-    module: &'a TypedModule,
-    /// The modules of the program, see `program_modules`.
-    modules: &'a [&'a TypedModule],
-    line_numbers: &'a LineNumbers,
-    all_modules: &'a HashMap<EcoString, &'a TypedModule>,
-    /// The functions of every module, by module and function name.
-    functions: HashMap<(EcoString, EcoString), &'a TypedFunction>,
-    all_line_numbers: &'a HashMap<EcoString, LineNumbers>,
-    /// The modules of the runtime, see `runtime`.
-    runtime: &'a [RuntimeModule],
-    /// The module currently being compiled (may differ from self.module for imports).
+    /// The module currently being compiled (may differ from the one of `program` for
+    /// imports).
     current_module_name: EcoString,
     /// The function currently being compiled, for the errors, see `panic`.
     current_function_name: EcoString,
     /// `_panic`, when it is called, see `panic`.
     panic: Option<FunctionId>,
-    /// What a failure does, see `panic`.
-    failure: WasmFailure,
     /// The tag of the exception of a failure, and the function that prints
     /// it and exits, with `failure = "exception"`, see `panic`.
     failure_tag: Option<walrus::TagId>,
     panic_exit: Option<FunctionId>,
     /// The global of `global_get` and `global_set`, see `global`.
     state_global: Option<GlobalId>,
-    /// What an `Int` operation does when it overflows, and the functions
-    /// that check the operations, see `overflow`.
-    int_overflow: WasmIntOverflow,
+    /// The functions that check the `Int` operations, see `overflow`.
     checked_int: HashMap<IntOperation, FunctionId>,
-    /// What a call does when the stack has no room for it, and the globals
-    /// of the depth of the calls and of its limit, see `stack`.
-    stack_overflow: WasmStackOverflow,
-    stack_limit: u32,
+    /// The globals of the depth of the calls and of its limit, see `stack`.
     stack_depth: Option<(GlobalId, GlobalId)>,
     /// The lines of the calls, and the name and the file of each function
     /// that has them, with `call_lines`, see `lines`.
     call_lines: Option<Rc<lines::CallLines>>,
     call_lines_functions: HashMap<FunctionId, (EcoString, EcoString)>,
-    /// The function that each `echo` calls, see `expression_echo_hook`.
-    echo: Option<HookFunction>,
-    /// The function that `string.inspect` calls, see `function_inspect_hook`.
-    inspect: Option<HookFunction>,
-    /// The function that `_start` calls with `main`, see `code_command_start`.
-    start: Option<HookFunction>,
     /// The function of `start`, used with the type of `main`, and the closure
     /// of `main` that `_start` passes to it.
     main_start: Option<(FunctionId, GlobalId)>,
     /// Whether the program runs in a JavaScript host, see `panic`: always
     /// with JavaScript strings, and otherwise when it calls a function of the
-    /// host, which is guessed from the ones it declares and checked by
-    /// `compile`.
+    /// host, which `module` guesses from the ones it declares and `compile`
+    /// checks.
     javascript_host: bool,
     /// Whether the program calls a function of the host that it declares.
     /// The functions of `gleam:js` tell nothing, as `_panic` calls them
@@ -579,14 +473,7 @@ struct Generator<'a> {
 }
 
 impl<'a> Generator<'a> {
-    fn new(
-        module: &'a TypedModule,
-        line_numbers: &'a LineNumbers,
-        modules: &'a [&'a TypedModule],
-        all_modules: &'a HashMap<EcoString, &'a TypedModule>,
-        all_line_numbers: &'a HashMap<EcoString, LineNumbers>,
-        config: WebAssemblyConfig,
-    ) -> Self {
+    fn new(program: &'a Program<'a>, config: &'a WebAssemblyConfig, javascript_host: bool) -> Self {
         let call_lines = config.call_lines && !config.opt_level.is_enabled();
         let mut module_config = walrus::ModuleConfig::default();
         let _ = module_config.preserve_code_transform(call_lines);
@@ -604,6 +491,8 @@ impl<'a> Generator<'a> {
         let _ = wasm_types.insert(BytesType::wasm_type(), bytes.index);
         let _ = wasm_types.insert(WordsType::wasm_type(), words.index);
         Generator {
+            program,
+            config,
             wasm_module,
             repr: Representations {
                 int: config.int,
@@ -642,112 +531,36 @@ impl<'a> Generator<'a> {
             bit_array_from_bytes: None,
             consts: vec![],
             globals: Rc::default(),
-            module,
-            modules,
-            line_numbers,
-            all_modules,
-            functions: iter::once(module)
-                .chain(all_modules.values().copied())
-                .flat_map(|module| {
-                    module.definitions.functions.iter().map(|function| {
-                        (
-                            (module.name.clone(), function_name(function).clone()),
-                            function,
-                        )
-                    })
-                })
-                .collect(),
-            all_line_numbers,
-            runtime: &[],
-            current_module_name: module.name.clone(),
+            current_module_name: program.module.name.clone(),
             current_function_name: EcoString::new(),
             panic: None,
-            failure: config.failure,
             failure_tag: None,
             panic_exit: None,
             state_global: None,
-            int_overflow: config.int_overflow,
             checked_int: HashMap::new(),
-            stack_overflow: config.stack_overflow,
-            stack_limit: config.stack_limit,
             stack_depth: None,
             call_lines: call_lines.then(Rc::default),
             call_lines_functions: HashMap::new(),
-            echo: None,
-            inspect: None,
-            start: None,
             main_start: None,
-            javascript_host: config.string == WasmString::JsString
-                || modules
-                    .iter()
-                    // The runtime declares the functions of the host it uses
-                    .filter(|module| module.type_info.package != RUNTIME_PACKAGE)
-                    .any(|module| {
-                        module
-                            .definitions
-                            .functions
-                            .iter()
-                            .filter_map(|function| function.external_webassembly.as_ref())
-                            .any(|(external_module, _, _)| {
-                                ExternalModule::of(external_module, &module.type_info.package)
-                                    == ExternalModule::JavaScript
-                            })
-                    }),
+            javascript_host,
             calls_host: false,
             imports_environment: false,
         }
     }
 
-    /// The package of the module `module` of the program or of the runtime.
-    fn module_package(&self, module: &EcoString) -> &'a str {
-        if let Some(module) = self.all_modules.get(module) {
-            return &module.type_info.package;
-        }
-        if self
-            .runtime
-            .iter()
-            .any(|runtime| &runtime.module.name == module)
-        {
-            return RUNTIME_PACKAGE;
-        }
-        &self.module.type_info.package
-    }
-
-    /// The path of the source file of `module`, relative to its package.
-    pub(super) fn source_file(&self, module: &EcoString) -> EcoString {
-        let origin = self
-            .all_modules
-            .get(module)
-            .copied()
-            .unwrap_or(self.module)
-            .type_info
-            .origin;
-        ecow::eco_format!("{}/{module}.gleam", origin.folder_name())
-    }
-
     /// The module of the code that is being compiled and the line of the
     /// offset `start` of it.
     fn source_location(&self, start: u32) -> (EcoString, u32) {
-        let (module, lines) = self.current_lines();
-        (module.clone(), lines.line_number(start))
+        let module = &self.current_module_name;
+        (
+            module.clone(),
+            self.program.lines(module).line_number(start),
+        )
     }
 
-    /// The module of the code that is being compiled, with its lines.
-    fn current_lines(&self) -> (&EcoString, &LineNumbers) {
-        let name = &self.current_module_name;
-        let runtime = || self.runtime.iter().find(|m| m.module.name == *name);
-        if let Some(lines) = self.all_line_numbers.get(name) {
-            (name, lines)
-        } else if let Some(runtime_module) = runtime() {
-            (name, &runtime_module.line_numbers)
-        } else {
-            (&self.module.name, self.line_numbers)
-        }
-    }
-
-    /// The program, or `None` when it was generated for a JavaScript host,
-    /// which `javascript_host` guesses from the functions of the host that
-    /// it declares, but it does not call any.
+    /// The WebAssembly module, or `None` when it was generated for a
+    /// JavaScript host, guessed from the functions of the host that the
+    /// program declares, but the program does not call any.
     fn compile(mut self) -> Result<Option<Vec<u8>>, Error> {
         let start = self.generate()?;
         if self.javascript_host
@@ -756,7 +569,7 @@ impl<'a> Generator<'a> {
         {
             return Ok(None);
         }
-        self.wasm_module.name = Some(self.module.name.to_string());
+        self.wasm_module.name = Some(self.program.module.name.to_string());
         self.wasm_module.start = Some(start);
         if self.imports_environment {
             self.linker.export_memory(&mut self.wasm_module);
@@ -768,9 +581,6 @@ impl<'a> Generator<'a> {
     }
 
     fn generate(&mut self) -> Result<FunctionId, Error> {
-        // Validate all numeric literals fit in the target types before codegen.
-        self.validate_numeric_literals()?;
-
         // External types, like I32, must come first because of the external function type checking.
         // Externals functions come first because of the indexes in the builtin wasm file.
         // The types of the runtime come before them too, as an external of

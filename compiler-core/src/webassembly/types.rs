@@ -44,7 +44,7 @@ impl std::fmt::Display for TypeKey {
 
 impl<'a> Generator<'a> {
     pub(super) fn type_pretty_name(&self, type_: &Arc<Type>) -> EcoString {
-        type_pretty_name(&self.module.names, type_)
+        type_pretty_name(&self.program.module.names, type_)
     }
 }
 

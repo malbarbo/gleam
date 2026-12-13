@@ -213,8 +213,7 @@ impl<'a> Generator<'a> {
         &mut self,
         available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
     ) -> Result<(), Error> {
-        let functions: Vec<_> = self.module.definitions.functions.iter().collect();
-        for function in functions {
+        for function in &self.program.module.definitions.functions {
             if let Some((module, name, location)) = &function.external_webassembly {
                 if module == WASI_MODULE {
                     self.validate_wasi_external(function, name, *location)?;
@@ -224,7 +223,7 @@ impl<'a> Generator<'a> {
                     // A function of the host or of the environment.
                     continue;
                 }
-                if !reaches_builtins(&self.module.type_info.package) {
+                if !reaches_builtins(&self.program.module.type_info.package) {
                     return Err(Error::ExternalOutsideStdlib {
                         location: function.location,
                     });
@@ -291,7 +290,7 @@ impl<'a> Generator<'a> {
         };
         let (is_valid, expected) = match Implementation::of(name).ok_or_else(unknown)? {
             Implementation::Runtime => {
-                let (_, runtime_function) = self.runtime_function(name);
+                let (_, runtime_function) = self.program.runtime_function(name);
                 return self.validate_runtime_external(function, name, runtime_function);
             }
             Implementation::Rust => return self.validate_rust_external(function, name, available),
@@ -299,7 +298,7 @@ impl<'a> Generator<'a> {
                 return self.validate_rust_numbers_external(function, name, available);
             }
             Implementation::Array(array_function) => {
-                if self.module.type_info.package != RUNTIME_PACKAGE {
+                if self.program.module.type_info.package != RUNTIME_PACKAGE {
                     return Err(unknown());
                 }
                 return self.validate_array_external(function, name, array_function);
@@ -489,7 +488,7 @@ impl<'a> Generator<'a> {
             .external_webassembly
             .as_ref()
             .expect("an external function");
-        match ExternalModule::of(external_module, self.module_package(module)) {
+        match ExternalModule::of(external_module, self.program.module_package(module)) {
             ExternalModule::Builtins => {}
             ExternalModule::JavaScript => {
                 return self.function_host(external_module, fname, module, required_type);
@@ -504,7 +503,7 @@ impl<'a> Generator<'a> {
         let implementation = Implementation::of(fname).expect("a validated external function");
         match implementation {
             Implementation::Runtime => {
-                let (runtime_module, _) = self.runtime_function(fname);
+                let (runtime_module, _) = self.program.runtime_function(fname);
                 self.function_runtime(&runtime_module, fname, required_type)
             }
             Implementation::Rust => self.function_rust(fname, &function_type(function)),
@@ -514,8 +513,8 @@ impl<'a> Generator<'a> {
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.
-                if let Some(hook) = self.inspect.clone()
-                    && self.module_package(module) != RUNTIME_PACKAGE
+                if let Some(hook) = &self.program.hooks.inspect
+                    && !self.program.is_runtime(module)
                 {
                     return self.function_inspect_hook(required_type, hook);
                 }
@@ -534,8 +533,8 @@ impl<'a> Generator<'a> {
                 if matches!(
                     builtin,
                     BuiltinFunctionExternal::FloatTruncate | BuiltinFunctionExternal::FloatRound
-                ) && self.int_overflow == WasmIntOverflow::Fail
-                    && self.module_package(module) != RUNTIME_PACKAGE
+                ) && self.config.int_overflow == WasmIntOverflow::Fail
+                    && !self.program.is_runtime(module)
                 {
                     return self.function_checked_float_to_int(builtin, function, module);
                 }
@@ -556,7 +555,7 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         type_: &Arc<Type>,
     ) -> Id {
-        self.calls_host |= self.module_package(module) != RUNTIME_PACKAGE;
+        self.calls_host |= !self.program.is_runtime(module);
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
         if let Some(id) = self.find_global(&import_name) {

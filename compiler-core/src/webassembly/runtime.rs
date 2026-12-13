@@ -175,39 +175,6 @@ pub fn modules() -> Vec<RuntimeModule> {
 }
 
 impl<'a> Generator<'a> {
-    /// The public type `name` of the runtime and its module.
-    pub(super) fn runtime_type(&self, name: &str) -> Option<(EcoString, &'a TypedCustomType)> {
-        self.runtime.iter().find_map(|runtime_module| {
-            let module = &runtime_module.module;
-            module
-                .definitions
-                .custom_types
-                .iter()
-                .find(|t| {
-                    t.name == name
-                        && t.publicity.is_importable()
-                        && t.external_webassembly.is_none()
-                })
-                .map(|t| (module.name.clone(), t))
-        })
-    }
-
-    /// The public function `name` of the runtime and its module.
-    pub(super) fn runtime_function(&self, name: &str) -> (EcoString, &'a TypedFunction) {
-        self.runtime
-            .iter()
-            .find_map(|runtime_module| {
-                let module = &runtime_module.module;
-                module
-                    .definitions
-                    .functions
-                    .iter()
-                    .find(|f| function_name(f) == name && f.publicity.is_importable())
-                    .map(|f| (module.name.clone(), f))
-            })
-            .unwrap_or_else(|| panic!("the runtime to have the function {name}"))
-    }
-
     /// The type of the runtime that represents `type_`, when `type_` is an
     /// external type represented by the runtime.
     pub(super) fn representation(&self, type_: &Arc<Type>) -> Option<Arc<Type>> {
@@ -310,7 +277,7 @@ impl<'a> Generator<'a> {
 
     /// Registers the types of the runtime, which programs don't import.
     pub(super) fn types_runtime(&mut self) {
-        for runtime_module in self.runtime {
+        for runtime_module in self.program.runtime {
             self.add_module_types(&runtime_module.module);
         }
         // The `BitArray` of the prelude is the `Bits` of the runtime.

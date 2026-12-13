@@ -331,7 +331,7 @@ impl<'a> Generator<'a> {
                 name, constructor, ..
             } => match &constructor.variant {
                 ValueConstructorVariant::ModuleFn { module, name, .. }
-                    if module.as_str() != self.module.name.as_str() =>
+                    if module.as_str() != self.program.module.name.as_str() =>
                 {
                     let type_ = expression.type_();
                     let id = self.function_imported(module, name, &type_);

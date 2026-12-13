@@ -8,25 +8,20 @@ use walrus::{FunctionBuilder, FunctionId, HeapType, RefType, ValType};
 
 use crate::config::WebAssemblyConfig;
 use crate::type_::{Type, bool, float, int};
-use crate::webassembly::{ClosureType, Generator, captures::Capture};
+use crate::webassembly::{ClosureType, Generator, HookFunctions, Program, captures::Capture};
 
 /// Runs `test` with a generator for an empty module, and validates the
 /// module it generates.
 fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
     let src = "pub fn main() { 0 }";
     let (module, _) = super::compile(src, vec![]);
-    let line_numbers = LineNumbers::new(src);
     let all_modules = HashMap::from([(module.name.clone(), &module)]);
-    let all_line_numbers = HashMap::from([(module.name.clone(), line_numbers.clone())]);
-    let modules = [&module];
-    let mut generator = Generator::new(
-        &module,
-        &line_numbers,
-        &modules,
-        &all_modules,
-        &all_line_numbers,
-        WebAssemblyConfig::default(),
-    );
+    let line_numbers = HashMap::from([(module.name.clone(), LineNumbers::new(src))]);
+    let config = WebAssemblyConfig::default();
+    let hooks = HookFunctions::new(&config, &all_modules).expect("no hooks");
+    let program = Program::new(&module.name, all_modules, &line_numbers, &[], hooks)
+        .expect("a program without the runtime");
+    let mut generator = Generator::new(&program, &config, false);
     generator.types_prelude();
     test(&mut generator);
     let wasm = generator.wasm_module.emit_wasm();

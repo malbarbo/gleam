@@ -15,8 +15,40 @@ pub(super) const OPTION_MODULE: &str = "gleam/option";
 /// `echo` and `inspect` functions.
 const DYNAMIC_STDLIB_MODULE: &str = "gleam/dynamic";
 
+/// The functions that `[webassembly]` names, except the one of `assert`, see
+/// `asserts`.
+#[derive(Debug)]
+pub(super) struct HookFunctions {
+    /// The function that each `echo` calls, see `expression_echo_hook`.
+    pub(super) echo: Option<HookFunction>,
+    /// The function that `string.inspect` calls, see `function_inspect_hook`.
+    pub(super) inspect: Option<HookFunction>,
+    /// The function that `_start` calls with `main`, see `code_command_start`.
+    pub(super) start: Option<HookFunction>,
+}
+
+impl HookFunctions {
+    pub(super) fn new(
+        config: &WebAssemblyConfig,
+        all_modules: &HashMap<EcoString, &TypedModule>,
+    ) -> Result<Self, Error> {
+        let hook = |option, function, type_| hook(option, function, all_modules, type_);
+        Ok(HookFunctions {
+            echo: hook("echo", &config.echo, &echo_function_type())?,
+            inspect: hook("inspect", &config.inspect, &inspect_function_type())?,
+            start: hook("start", &config.start, &start_function_type())?,
+        })
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = &HookFunction> {
+        [&self.echo, &self.inspect, &self.start]
+            .into_iter()
+            .flatten()
+    }
+}
+
 /// The function of `echo`, `inspect` or `start = { module, function }`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct HookFunction {
     pub(super) module: EcoString,
     pub(super) name: EcoString,
@@ -38,7 +70,7 @@ fn stdlib_type(module: &str, name: &str, arguments: Vec<Arc<Type>>) -> Arc<Type>
 /// `fn(String, Int, Option(String), Dynamic) -> Nil`, the type of the
 /// function of `echo = { module, function }`. It takes the file and the line
 /// of the `echo`, its message and its value.
-pub(super) fn echo_function_type() -> Arc<Type> {
+fn echo_function_type() -> Arc<Type> {
     type_::fn_(
         vec![
             type_::string(),
@@ -52,7 +84,7 @@ pub(super) fn echo_function_type() -> Arc<Type> {
 
 /// `fn(Dynamic) -> String`, the type of the function of
 /// `inspect = { module, function }`.
-pub(super) fn inspect_function_type() -> Arc<Type> {
+fn inspect_function_type() -> Arc<Type> {
     type_::fn_(
         vec![stdlib_type(DYNAMIC_STDLIB_MODULE, "Dynamic", vec![])],
         type_::string(),
@@ -62,7 +94,7 @@ pub(super) fn inspect_function_type() -> Arc<Type> {
 /// `fn(fn() -> a) -> Nil`, the type of the function of
 /// `start = { module, function }`, where `a` is the type of the result of
 /// `main`.
-pub(super) fn start_function_type() -> Arc<Type> {
+fn start_function_type() -> Arc<Type> {
     type_::fn_(
         vec![type_::fn_(vec![], type_::generic_var(0))],
         type_::nil(),
@@ -71,7 +103,7 @@ pub(super) fn start_function_type() -> Arc<Type> {
 
 /// The function of `option` of `[webassembly]`, when it has one, with its
 /// type checked against `expected`.
-pub(super) fn hook(
+fn hook(
     option: &str,
     hook: &Option<WasmFunction>,
     all_modules: &HashMap<EcoString, &TypedModule>,

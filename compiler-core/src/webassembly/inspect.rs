@@ -24,7 +24,7 @@ impl<'a> Generator<'a> {
 
     /// `string.inspect` with `inspect = { module, function }`, the call of
     /// the function with the value as `Dynamic`.
-    pub(super) fn function_inspect_hook(&mut self, fn_type: &Arc<Type>, hook: HookFunction) -> Id {
+    pub(super) fn function_inspect_hook(&mut self, fn_type: &Arc<Type>, hook: &HookFunction) -> Id {
         let (params, _) = fn_type.fn_types().expect("inspect must be a function type");
         let arg_type = params
             .into_iter()

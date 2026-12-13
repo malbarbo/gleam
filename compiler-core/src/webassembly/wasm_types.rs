@@ -174,7 +174,7 @@ impl<'a> Generator<'a> {
             if self.error.is_none() {
                 self.error = Some(Error::ExternalTypeWithoutRepresentation {
                     type_: self.type_pretty_name(type_),
-                    definition: self.type_definition(&module, &name),
+                    definition: self.program.type_definition(&module, &name),
                 });
             }
             ANYREF

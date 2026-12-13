@@ -694,7 +694,6 @@ fn module_with_the_name_of_a_runtime_module() {
         src,
         vec![(super::TEST_PACKAGE, "builtins/dict", "pub fn hello() { 1 }")],
     );
-    let line_numbers = src_span::LineNumbers::new(src);
     let mut all_modules: std::collections::HashMap<_, _> = dep_modules
         .iter()
         .map(|(name, module)| (name.clone(), module))
@@ -702,7 +701,6 @@ fn module_with_the_name_of_a_runtime_module() {
     let _ = all_modules.insert(main_module.name.clone(), &main_module);
     let error = crate::webassembly::module(
         &main_module,
-        &line_numbers,
         &all_modules,
         &std::collections::HashMap::new(),
         &crate::webassembly::runtime_modules(),

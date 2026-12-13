@@ -63,12 +63,9 @@ impl Generator<'_> {
     /// The lines of the calls when the function that is being generated
     /// records them, see `lines`.
     pub(super) fn call_lines(&self) -> Option<Rc<CallLines>> {
-        self.call_lines.clone().filter(|_| {
-            !self
-                .runtime
-                .iter()
-                .any(|module| module.module.name == self.current_module_name)
-        })
+        self.call_lines
+            .clone()
+            .filter(|_| !self.program.is_runtime(&self.current_module_name))
     }
 
     /// Makes `start` the position of the calls that follow, and gives the
@@ -90,7 +87,7 @@ impl Generator<'_> {
     /// is being compiled, when it records its lines.
     pub(super) fn record_call_lines_function(&mut self, id: FunctionId, name: EcoString) {
         if self.call_lines().is_some() {
-            let file = self.source_file(&self.current_module_name);
+            let file = self.program.source_file(&self.current_module_name);
             let _ = self.call_lines_functions.insert(id, (name, file));
         }
     }

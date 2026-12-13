@@ -195,12 +195,12 @@ impl<'a> Generator<'a> {
 
     /// The function `name` of the module `module`, if it has a body.
     fn module_function(&self, module: &EcoString, name: &EcoString) -> Option<Callee<'a>> {
-        let function = self.module_function_definition(module, name);
+        let function = self.program.function(module, name);
         if function.external_webassembly.is_some() {
             return None;
         }
         // The same base names as `var` and `function_imported`
-        let base_name = if *module != self.module.name {
+        let base_name = if *module != self.program.module.name {
             imported_base_name(module, name)
         } else {
             name.clone()

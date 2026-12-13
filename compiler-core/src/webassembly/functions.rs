@@ -35,7 +35,7 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn functions(&mut self) {
-        for function in &self.module.definitions.functions {
+        for function in &self.program.module.definitions.functions {
             if !function.publicity.is_public() {
                 // Private functions are compiled by each use.
                 continue;
@@ -59,7 +59,7 @@ impl<'a> Generator<'a> {
                 // variables as `Nil`, like a generic result of a `panic`.
                 type_ = Monomorphizer::with_variables_bound(&type_, &type_::nil()).type_(&type_);
             }
-            let module = &self.module.name;
+            let module = &self.program.module.name;
             let id = if function.external_webassembly.is_some() {
                 self.function_external(function, module, &type_)
             } else if generic {
@@ -82,16 +82,16 @@ impl<'a> Generator<'a> {
             panic!("generic type should not reach code generation: {required_type:#?}");
         }
 
-        for module_constant in &self.module.definitions.constants {
+        for module_constant in &self.program.module.definitions.constants {
             if &module_constant.name == name {
                 assert!(required_type.same_as(&module_constant.type_));
                 return self.module_constant(module_constant);
             }
         }
 
-        for function in &self.module.definitions.functions {
+        for function in &self.program.module.definitions.functions {
             if function_name(function) == name {
-                let module = &self.module.name;
+                let module = &self.program.module.name;
                 if function.external_webassembly.is_some() {
                     return self.function_external(function, module, required_type);
                 }
@@ -116,7 +116,7 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
     ) -> Id {
         match target {
-            StaticTarget::Function { module, name } if *module != self.module.name => {
+            StaticTarget::Function { module, name } if *module != self.program.module.name => {
                 self.function_imported(module, name, type_)
             }
             StaticTarget::Function { name, .. } | StaticTarget::Constructor(name) => {
@@ -332,7 +332,7 @@ impl<'a> Generator<'a> {
         fn_name: &EcoString,
         required_type: &Arc<Type>,
     ) -> Id {
-        let function = self.module_function_definition(module_name, fn_name);
+        let function = self.program.function(module_name, fn_name);
         if function.external_webassembly.is_some() {
             return self.function_external(function, module_name, required_type);
         }
@@ -342,18 +342,6 @@ impl<'a> Generator<'a> {
         } else {
             self.function(function, module_name, false, base_name)
         }
-    }
-
-    /// The definition of the function `name` of the module `module`.
-    pub(super) fn module_function_definition(
-        &self,
-        module: &EcoString,
-        name: &EcoString,
-    ) -> &'a TypedFunction {
-        self.functions
-            .get(&(module.clone(), name.clone()))
-            .copied()
-            .unwrap_or_else(|| panic!("function not found during code generation: {module}.{name}"))
     }
 
     /// Returns the function `fun` statically names, if any, so a call to it
