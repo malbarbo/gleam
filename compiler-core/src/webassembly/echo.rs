@@ -35,16 +35,7 @@ impl<'a> Generator<'a> {
 
         // The end of what is written to the memory.
         let dest = self.wasm_local(ValType::I32);
-        let expr = self.named_local(&echo.type_(), "echo", echo.location());
-
-        if let Some(expression) = expression {
-            let _ = instructions.expression(self, scope.clone(), expression);
-        } else {
-            // `|> echo` prints the value of the previous step
-            let previous = scope.local(PIPE_VARIABLE);
-            let _ = instructions.local_get(previous);
-        }
-        let _ = instructions.local_set(expr);
+        let expr = self.echo_value(scope, instructions, echo, expression);
         // The message is computed before writing to the memory, which it
         // can use, like `inspect` does.
         let message = message.as_ref().map(|message| {
@@ -116,15 +107,8 @@ impl<'a> Generator<'a> {
         let (module, line) = self.source_location(echo.location().start);
         let file = self.string_index(&self.program.source_file(&module));
         let type_ = echo.type_();
-        let expr = self.named_local(&type_, "echo", echo.location());
-        if let Some(expression) = expression {
-            let _ = instructions.expression(self, scope.clone(), expression);
-        } else {
-            let previous = scope.local(PIPE_VARIABLE);
-            let _ = instructions.local_get(previous);
-        }
+        let expr = self.echo_value(scope, instructions, echo, expression);
         let _ = instructions
-            .local_set(expr)
             .global_as_non_null(file)
             .int_const(&BigInt::from(line));
         let (params, _) = hook.type_.fn_types().expect("echo function type");
@@ -154,5 +138,23 @@ impl<'a> Generator<'a> {
             .call(function)
             .drop()
             .local_get(expr);
+    }
+
+    /// A new local with the value of `echo`, the one of `expression` or, in
+    /// `|> echo`, the one of the previous step.
+    fn echo_value(
+        &mut self,
+        scope: &Scope,
+        instructions: &mut Instructions<'_, '_>,
+        echo: &TypedExpr,
+        expression: &Option<Box<TypedExpr>>,
+    ) -> LocalId {
+        let value = self.named_local(&echo.type_(), "echo", echo.location());
+        let _ = match expression {
+            Some(expression) => instructions.expression(self, scope.clone(), expression),
+            None => instructions.local_get(scope.local(PIPE_VARIABLE)),
+        };
+        let _ = instructions.local_set(value);
+        value
     }
 }
