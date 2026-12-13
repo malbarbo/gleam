@@ -88,6 +88,12 @@ impl RuntimeType {
         }
     }
 
+    /// The type, with `arguments`.
+    fn type_(self, arguments: Vec<Arc<Type>>) -> Arc<Type> {
+        let (module, name) = self.name();
+        runtime_named_type(module, name, arguments)
+    }
+
     /// The type of the runtime that `type_` is. A type of the program that is
     /// represented by one is not it, see `representation`.
     pub(super) fn of(type_: &Arc<Type>) -> Option<RuntimeType> {
@@ -95,7 +101,7 @@ impl RuntimeType {
         RuntimeType::iter().find(|runtime_type| runtime_type.name() == (&module, &name))
     }
 
-    pub(super) fn hooks(self) -> Hooks {
+    fn hooks(self) -> Hooks {
         match self {
             RuntimeType::Dict => Hooks {
                 equal: "dict_equal",
@@ -128,13 +134,21 @@ impl RuntimeType {
 
 /// The functions of the runtime that give `==`, `hash` and the text of
 /// `string.inspect` of one of its types, when they are not structural.
-pub(super) struct Hooks {
+struct Hooks {
     /// `fn(T, T) -> Bool`.
-    pub(super) equal: &'static str,
+    equal: &'static str,
     /// `fn(T) -> Int`, consistent with `equal`.
-    pub(super) hash: &'static str,
+    hash: &'static str,
     /// `fn(T) -> String`.
-    pub(super) inspect: &'static str,
+    inspect: &'static str,
+}
+
+/// One of the `Hooks`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Hook {
+    Equal,
+    Hash,
+    Inspect,
 }
 
 /// The type `name` of the runtime module `module`.
@@ -154,7 +168,7 @@ pub(super) fn runtime_named_type(
 }
 
 pub(super) fn dynamic_type() -> Arc<Type> {
-    runtime_named_type(DYNAMIC_MODULE, "Dynamic", vec![])
+    RuntimeType::Dynamic.type_(vec![])
 }
 
 /// The type of one level of a `Dynamic`.
@@ -168,7 +182,7 @@ pub(super) fn any_ref_type() -> Arc<Type> {
 
 /// `Dict(Dynamic, Dynamic)`.
 pub(super) fn dynamic_dict_type() -> Arc<Type> {
-    runtime_named_type(DICT_MODULE, "Dict", vec![dynamic_type(); 2])
+    RuntimeType::Dict.type_(vec![dynamic_type(); 2])
 }
 
 pub(super) fn array_type(element: Arc<Type>) -> Arc<Type> {
@@ -177,7 +191,7 @@ pub(super) fn array_type(element: Arc<Type>) -> Arc<Type> {
 
 /// The type that represents `BitArray`.
 pub(super) fn bits_type() -> Arc<Type> {
-    runtime_named_type(BIT_ARRAY_MODULE, "Bits", vec![])
+    RuntimeType::Bits.type_(vec![])
 }
 
 /// The type of the bytes of a bit array.
@@ -187,7 +201,7 @@ pub(super) fn words_type() -> Arc<Type> {
 
 /// The type of a value of the host.
 pub(super) fn js_value_type() -> Arc<Type> {
-    runtime_named_type(JS_MODULE, "JsValue", vec![])
+    RuntimeType::JsValue.type_(vec![])
 }
 
 pub(super) fn failure_type() -> Arc<Type> {
@@ -266,15 +280,21 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The hook `name` of `runtime_type`, with type `type_`.
+    /// The hook of `runtime_type` for the values of `type_`.
     pub(super) fn function_hook(
         &mut self,
         runtime_type: RuntimeType,
-        name: &str,
-        type_: Arc<Type>,
+        hook: Hook,
+        type_: &Arc<Type>,
     ) -> FunctionId {
         let (module, _) = runtime_type.name();
-        self.function_named(&module.into(), &name.into(), &type_)
+        let hooks = runtime_type.hooks();
+        let (name, params, return_) = match hook {
+            Hook::Equal => (hooks.equal, vec![type_.clone(); 2], type_::bool()),
+            Hook::Hash => (hooks.hash, vec![type_.clone()], type_::int()),
+            Hook::Inspect => (hooks.inspect, vec![type_.clone()], type_::string()),
+        };
+        self.function_named(&module.into(), &name.into(), &type_::fn_(params, return_))
     }
 
     /// `type_` with each external type represented by the runtime replaced
@@ -335,12 +355,13 @@ impl<'a> Generator<'a> {
             self.add_module_types(&runtime_module.module);
         }
         // The `BitArray` of the prelude is the `Bits` of the runtime.
+        let (module, name) = RuntimeType::Bits.name();
         self.types.insert(
             PRELUDE_MODULE_NAME.into(),
             "BitArray".into(),
             CustomType::Runtime {
-                module: BIT_ARRAY_MODULE.into(),
-                name: "Bits".into(),
+                module: module.into(),
+                name: name.into(),
             },
         );
     }

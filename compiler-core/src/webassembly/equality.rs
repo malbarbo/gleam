@@ -49,8 +49,7 @@ impl<'a> Generator<'a> {
             // Functions are equal when they are the same closure.
             ValueKind::Function { .. } => return Eq::Ref,
             ValueKind::Runtime(runtime_type) => {
-                let fn_type = type_::fn_(vec![type_.clone(), type_], type_::bool());
-                self.function_hook(runtime_type, runtime_type.hooks().equal, fn_type)
+                self.function_hook(runtime_type, Hook::Equal, &type_)
             }
             ValueKind::String => self.function_equal(&type_, Self::code_string_eq),
             ValueKind::Tuple(types) => self.function_equal(&type_, |s| {

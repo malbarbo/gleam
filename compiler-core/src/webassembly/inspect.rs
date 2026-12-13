@@ -116,8 +116,7 @@ impl<'a> Generator<'a> {
                 })
             }
             ValueKind::Runtime(runtime_type) => self.get_function_builtin(builtin, |s| {
-                let fn_type = type_::fn_(vec![type_.clone()], type_::string());
-                let inspect = s.function_hook(runtime_type, runtime_type.hooks().inspect, fn_type);
+                let inspect = s.function_hook(runtime_type, Hook::Inspect, &type_);
                 s.code_repr_hook(&type_, inspect)
             }),
             ValueKind::Never => self.get_function_builtin(builtin, |s| {

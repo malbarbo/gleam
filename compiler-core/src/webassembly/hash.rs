@@ -123,9 +123,7 @@ impl<'a> Generator<'a> {
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Hash::Number(WasmNumber::I32),
             ValueKind::Function { .. } => return Hash::Constant,
             ValueKind::Runtime(runtime_type) => {
-                let fn_type = type_::fn_(vec![type_], type_::int());
-                let name = runtime_type.hooks().hash;
-                return Hash::Hook(self.function_hook(runtime_type, name, fn_type));
+                return Hash::Hook(self.function_hook(runtime_type, Hook::Hash, &type_));
             }
             ValueKind::String => self.function_hash_of(&type_, Self::code_string_hash),
             ValueKind::Tuple(types) => self.function_hash_of(&type_, |s| {
