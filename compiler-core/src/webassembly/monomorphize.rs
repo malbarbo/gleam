@@ -320,53 +320,40 @@ impl Monomorphizer {
     pub(super) fn type_(&self, old: &Arc<Type>) -> Arc<Type> {
         // The links are followed once: the chains can be long, like the one
         // of the type of a `case` with many arms.
-        let old = &collapse_links(old.clone());
-        if let Some(id) = get_unbound_or_generic_id(old) {
-            if let Some(to) = self.map.get(&id) {
-                to.clone()
-            } else {
-                Monomorphizer::with_bound(old, &never_type()).type_(old)
+        let old = collapse_links(old.clone());
+        let types = |types: &[Arc<Type>]| types.iter().map(|type_| self.type_(type_)).collect();
+        Arc::new(match old.as_ref() {
+            Type::Var { type_ } => {
+                return match &*type_.borrow() {
+                    TypeVar::Unbound { id } | TypeVar::Generic { id } => {
+                        self.map.get(id).cloned().unwrap_or_else(never_type)
+                    }
+                    TypeVar::Link { type_ } => self.type_(type_),
+                };
             }
-        } else if let Some(type_) = old.list_type() {
-            Type::list(self.type_(&type_)).into()
-        } else if let Some(elements) = old.tuple_types() {
-            Type::Tuple {
-                elements: elements.iter().map(|element| self.type_(element)).collect(),
-            }
-            .into()
-        } else if let Some((arguments, return_)) = old.fn_types() {
-            Type::Fn {
-                arguments: arguments
-                    .iter()
-                    .map(|argument| self.type_(argument))
-                    .collect(),
-                return_: self.type_(&return_),
-            }
-            .into()
-        } else if let Type::Named {
-            publicity,
-            package,
-            module,
-            name,
-            arguments,
-            inferred_variant,
-        } = (**old).clone()
-        {
+            Type::Tuple { elements } => Type::Tuple {
+                elements: types(elements),
+            },
+            Type::Fn { arguments, return_ } => Type::Fn {
+                arguments: types(arguments),
+                return_: self.type_(return_),
+            },
             Type::Named {
                 publicity,
                 package,
                 module,
                 name,
-                arguments: arguments
-                    .iter()
-                    .map(|argument| self.type_(argument))
-                    .collect(),
+                arguments,
                 inferred_variant,
-            }
-            .into()
-        } else {
-            old.clone()
-        }
+            } => Type::Named {
+                publicity: *publicity,
+                package: package.clone(),
+                module: module.clone(),
+                name: name.clone(),
+                arguments: types(arguments),
+                inferred_variant: *inferred_variant,
+            },
+        })
     }
 
     fn statements(&self, statements: &mut [TypedStatement]) {
@@ -646,15 +633,5 @@ impl Monomorphizer {
                 panic!("invalid guards should not reach code generation")
             }
         }
-    }
-}
-
-fn get_unbound_or_generic_id(type_: &Arc<Type>) -> Option<u64> {
-    match type_.as_ref() {
-        Type::Var { type_: var } => match &*var.borrow() {
-            TypeVar::Unbound { id } | TypeVar::Generic { id } => Some(*id),
-            TypeVar::Link { type_ } => get_unbound_or_generic_id(type_),
-        },
-        Type::Named { .. } | Type::Fn { .. } | Type::Tuple { .. } => None,
     }
 }
