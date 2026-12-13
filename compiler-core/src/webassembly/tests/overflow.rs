@@ -132,8 +132,11 @@ fn runtime_wraps() {
 @external(webassembly, "builtins", "Dict")
 pub type Dict(key, value)
 
-@external(webassembly, "builtins", "dict_from_list")
-fn from_list(list: List(#(k, v))) -> Dict(k, v)
+@external(webassembly, "builtins", "dict_new")
+fn new() -> Dict(k, v)
+
+@external(webassembly, "builtins", "dict_insert")
+fn insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
 
 @external(webassembly, "builtins", "dict_size")
 fn size(dict: Dict(k, v)) -> Int
@@ -141,11 +144,10 @@ fn size(dict: Dict(k, v)) -> Int
 pub fn main() {
   // The hash of a dict, a key here, multiplies a hash of 32 bits by 31.
   let dicts =
-    from_list([
-      #(from_list([#("a", max())]), 1),
-      #(from_list([#("b", min())]), 2),
-      #(from_list([#("c", max())]), 3),
-    ])
+    new()
+    |> insert(insert(new(), "a", max()), 1)
+    |> insert(insert(new(), "b", min()), 2)
+    |> insert(insert(new(), "c", max()), 3)
   assert size(dicts) == 3
 }
 "#;

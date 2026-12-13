@@ -1187,10 +1187,25 @@ pub fn cast(a: a) -> Dynamic
                 r#"
 @external(webassembly, "builtins", "Dict")
 pub type Dict(k, v)
-@external(webassembly, "builtins", "dict_from_list")
-pub fn from_list(list: List(#(k, v))) -> Dict(k, v)
-@external(webassembly, "builtins", "dict_to_list")
-pub fn to_list(dict: Dict(k, v)) -> List(#(k, v))
+@external(webassembly, "builtins", "dict_new")
+pub fn new() -> Dict(k, v)
+@external(webassembly, "builtins", "dict_insert")
+pub fn insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
+pub fn from_list(list: List(#(k, v))) -> Dict(k, v) {
+  insert_all(list, new())
+}
+
+fn insert_all(list: List(#(k, v)), dict: Dict(k, v)) -> Dict(k, v) {
+  case list {
+    [] -> dict
+    [#(key, value), ..rest] -> insert_all(rest, insert(dict, key, value))
+  }
+}
+@external(webassembly, "builtins", "dict_fold")
+fn fold(dict: Dict(k, v), initial: acc, fun: fn(acc, k, v) -> acc) -> acc
+pub fn to_list(dict: Dict(k, v)) -> List(#(k, v)) {
+  fold(dict, [], fn(acc, key, value) { [#(key, value), ..acc] })
+}
 "#,
             ),
         ],

@@ -92,13 +92,6 @@ pub fn dict_get(champ: Dict(k, v), key: k) -> Result(v, Nil) {
   dict_get_with_hash(champ, key, hash_key(key))
 }
 
-pub fn dict_has_key(champ: Dict(k, v), key: k) -> Bool {
-  case dict_get(champ, key) {
-    Ok(_) -> True
-    Error(_) -> False
-  }
-}
-
 /// `get` with an explicit hash, for testing collisions.
 @internal
 pub fn dict_get_with_hash(
@@ -148,15 +141,6 @@ fn find_entry(entries: List(Entry(k, v)), key: k) -> Result(v, Nil) {
 
 pub fn dict_insert(champ: Dict(k, v), key: k, value: v) -> Dict(k, v) {
   dict_insert_with_hash(champ, key, value, hash_key(key))
-}
-
-/// `insert` with the arguments in the order of `Dict`'s transient insert.
-pub fn dict_transient_insert(
-  key: k,
-  value: v,
-  champ: Dict(k, v),
-) -> Dict(k, v) {
-  dict_insert(champ, key, value)
 }
 
 /// `insert` with an explicit hash, for testing collisions.
@@ -286,40 +270,10 @@ fn collision_insert(
   }
 }
 
-/// Replaces the value of `key` with `fun(existing)`, or inserts `init` when
-/// the key is not present.
-pub fn dict_update_with(
-  champ: Dict(k, v),
-  key: k,
-  fun: fn(v) -> v,
-  init: v,
-) -> Dict(k, v) {
-  case dict_get(champ, key) {
-    Ok(existing) -> dict_insert(champ, key, fun(existing))
-    Error(_) -> dict_insert(champ, key, init)
-  }
-}
-
-/// `update_with` with the arguments in the order of `Dict`'s transient
-/// update.
-pub fn dict_transient_update_with(
-  key: k,
-  fun: fn(v) -> v,
-  init: v,
-  champ: Dict(k, v),
-) -> Dict(k, v) {
-  dict_update_with(champ, key, fun, init)
-}
-
 // -- Deletion -----------------------------------------------------------------
 
 pub fn dict_delete(champ: Dict(k, v), key: k) -> Dict(k, v) {
   dict_delete_with_hash(champ, key, hash_key(key))
-}
-
-/// `delete` with the arguments in the order of `Dict`'s transient delete.
-pub fn dict_transient_delete(key: k, champ: Dict(k, v)) -> Dict(k, v) {
-  dict_delete(champ, key)
 }
 
 /// `delete` with an explicit hash, for testing collisions.
@@ -568,9 +522,8 @@ pub fn dict_pop_first(champ: Dict(k, v)) -> Result(#(k, v, Dict(k, v)), Nil) {
         // `delete` does not find a key that is not equal to itself, like a
         // NaN, so the rest is made of the other entries.
         False ->
-          case dict_to_list(champ) {
-            [#(key, value), ..entries] ->
-              Ok(#(key, value, dict_from_list(entries)))
+          case to_list(champ) {
+            [#(key, value), ..entries] -> Ok(#(key, value, from_list(entries)))
             [] -> Error(Nil)
           }
       }
@@ -578,7 +531,7 @@ pub fn dict_pop_first(champ: Dict(k, v)) -> Result(#(k, v, Dict(k, v)), Nil) {
   }
 }
 
-pub fn dict_to_list(champ: Dict(k, v)) -> List(#(k, v)) {
+fn to_list(champ: Dict(k, v)) -> List(#(k, v)) {
   to_list_loop(entries_of(champ), [])
 }
 
@@ -593,7 +546,7 @@ fn to_list_loop(
   }
 }
 
-pub fn dict_from_list(list: List(#(k, v))) -> Dict(k, v) {
+fn from_list(list: List(#(k, v))) -> Dict(k, v) {
   from_list_loop(list, dict_new())
 }
 
@@ -602,28 +555,6 @@ fn from_list_loop(list: List(#(k, v)), champ: Dict(k, v)) -> Dict(k, v) {
     [] -> champ
     [#(key, value), ..rest] ->
       from_list_loop(rest, dict_insert(champ, key, value))
-  }
-}
-
-pub fn dict_keys(champ: Dict(k, v)) -> List(k) {
-  keys_loop(entries_of(champ), [])
-}
-
-fn keys_loop(entries: List(Entry(k, v)), acc: List(k)) -> List(k) {
-  case entries {
-    [] -> acc
-    [entry, ..rest] -> keys_loop(rest, [entry.key, ..acc])
-  }
-}
-
-pub fn dict_values(champ: Dict(k, v)) -> List(v) {
-  values_loop(entries_of(champ), [])
-}
-
-fn values_loop(entries: List(Entry(k, v)), acc: List(v)) -> List(v) {
-  case entries {
-    [] -> acc
-    [entry, ..rest] -> values_loop(rest, [entry.value, ..acc])
   }
 }
 
@@ -716,45 +647,6 @@ fn filter_loop(
         False ->
           filter_loop(rest, predicate, dict_delete_with_hash(acc, key, hash))
       }
-  }
-}
-
-pub fn dict_take(champ: Dict(k, v), desired_keys: List(k)) -> Dict(k, v) {
-  take_loop(champ, desired_keys, dict_new())
-}
-
-fn take_loop(
-  champ: Dict(k, v),
-  desired_keys: List(k),
-  acc: Dict(k, v),
-) -> Dict(k, v) {
-  case desired_keys {
-    [] -> acc
-    [key, ..rest] ->
-      case dict_get(champ, key) {
-        Ok(value) -> take_loop(champ, rest, dict_insert(acc, key, value))
-        Error(_) -> take_loop(champ, rest, acc)
-      }
-  }
-}
-
-pub fn dict_drop(champ: Dict(k, v), disallowed_keys: List(k)) -> Dict(k, v) {
-  case disallowed_keys {
-    [] -> champ
-    [key, ..rest] -> dict_drop(dict_delete(champ, key), rest)
-  }
-}
-
-/// Inserts all the entries of `new_entries` into `champ`, overwriting.
-pub fn dict_merge(champ: Dict(k, v), new_entries: Dict(k, v)) -> Dict(k, v) {
-  merge_loop(entries_of(new_entries), champ)
-}
-
-fn merge_loop(entries: List(Entry(k, v)), acc: Dict(k, v)) -> Dict(k, v) {
-  case entries {
-    [] -> acc
-    [Entry(hash:, key:, value:), ..rest] ->
-      merge_loop(rest, dict_insert_with_hash(acc, key, value, hash))
   }
 }
 

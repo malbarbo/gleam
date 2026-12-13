@@ -23,8 +23,16 @@ pub fn get(dict: Dict(k, v), key: k) -> Result(v, Nil)
 @external(webassembly, "builtins", "dict_size")
 pub fn size(dict: Dict(k, v)) -> Int
 
-@external(webassembly, "builtins", "dict_from_list")
-pub fn from_list(list: List(#(k, v))) -> Dict(k, v)
+pub fn from_list(list: List(#(k, v))) -> Dict(k, v) {
+  insert_all(list, new())
+}
+
+fn insert_all(list: List(#(k, v)), dict: Dict(k, v)) -> Dict(k, v) {
+  case list {
+    [] -> dict
+    [#(key, value), ..rest] -> insert_all(rest, insert(dict, key, value))
+  }
+}
 
 @external(webassembly, "builtins", "dict_delete")
 pub fn delete(dict: Dict(k, v), key: k) -> Dict(k, v)
@@ -778,14 +786,17 @@ fn runtime_external_with_a_specific_signature() {
 @external(webassembly, "builtins", "Dict")
 type Dict(k, v)
 
-@external(webassembly, "builtins", "dict_from_list")
-fn from_list(list: List(#(Int, String))) -> Dict(Int, String)
+@external(webassembly, "builtins", "dict_new")
+fn new() -> Dict(Int, String)
+
+@external(webassembly, "builtins", "dict_insert")
+fn insert(dict: Dict(Int, String), key: Int, value: String) -> Dict(Int, String)
 
 @external(webassembly, "builtins", "dict_size")
 fn size(dict: Dict(Int, String)) -> Int
 
 pub fn main() {
-  let assert 2 = size(from_list([#(1, "a"), #(2, "b")]))
+  let assert 2 = size(new() |> insert(1, "a") |> insert(2, "b"))
 }
 "#,
     );
