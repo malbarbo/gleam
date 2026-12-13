@@ -141,6 +141,98 @@ pub fn checked(a: Int, b: Int) -> Int {
     assert!(ifs.contains_key("checked"), "{ifs:?}");
 }
 
+/// As `division_by_safe_literals_has_no_checks`, in a guard. A constant of the
+/// module is not a literal.
+#[test]
+fn division_by_safe_literals_in_guard_has_no_checks() {
+    let wasm = super::compile_wasm(
+        r#"
+const two = 2
+
+pub fn div(a: Int) -> Int {
+  case a {
+    _ if a / 3 == 1 -> 1
+    _ -> 0
+  }
+}
+
+pub fn rem(a: Int) -> Int {
+  case a {
+    _ if a % 2 == 0 -> 1
+    _ -> 0
+  }
+}
+
+pub fn fdiv(a: Float) -> Int {
+  case a {
+    _ if a /. 2.5 == 1.0 -> 1
+    _ -> 0
+  }
+}
+
+pub fn checked(a: Int) -> Int {
+  case a {
+    _ if a % two == 0 -> 1
+    _ -> 0
+  }
+}
+"#,
+        vec![],
+    );
+    let mut ifs: Vec<String> = vec![];
+    super::for_each_operator(&wasm, |function, op| {
+        if matches!(op, wasmparser::Operator::If { .. }) {
+            ifs.push(function.to_string());
+        }
+    });
+    assert!(ifs.iter().any(|name| name.contains("checked")), "{ifs:?}");
+    for name in ["div", "rem", "fdiv"] {
+        assert!(
+            !ifs.iter().any(|function| function.contains(name)),
+            "{name} checks its divisor: {ifs:?}"
+        );
+    }
+}
+
+/// A division in a guard gives the result of the one in an expression.
+#[test]
+fn division_in_guard_and_in_expression() {
+    let mut src = String::from(
+        "const two = 2\nconst zero = 0\nconst minus_one = -1\nconst fzero = 0.0\n\
+         fn id(x: a) -> a { x }\n",
+    );
+    let mut main = String::new();
+    let mut check = |type_: &str, value: &str, operator: &str, divisor: &str| {
+        let n = src.len();
+        src.push_str(&format!(
+            "fn check{n}(a: {type_}) {{
+  let result = a {operator} {divisor}
+  case a {{
+    _ if a {operator} {divisor} == result -> Nil
+    _ -> panic as \"{value} {operator} {divisor}\"
+  }}
+}}
+"
+        ));
+        main.push_str(&format!("  check{n}(id({value}))\n"));
+    };
+    for divisor in ["2", "-2", "0", "-1", "two", "zero", "minus_one"] {
+        for operator in ["/", "%"] {
+            for value in ["7", "-7", "0", "-2147483648"] {
+                check("Int", value, operator, divisor);
+            }
+        }
+    }
+    for divisor in ["2.5", "0.0", "-0.0", "fzero"] {
+        for value in ["7.5", "-7.5", "0.0"] {
+            check("Float", value, "/.", divisor);
+        }
+    }
+    let src = format!("{src}pub fn main() {{\n{main}}}\n");
+    run_ok(&src);
+    super::run_ok_i64(&src.replace("-2147483648", "-9223372036854775808"));
+}
+
 #[test]
 fn int_negation() {
     run_ok(

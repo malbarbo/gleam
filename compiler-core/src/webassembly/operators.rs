@@ -43,18 +43,17 @@ impl Operand<'_> {
     /// instead of trapping (or an infinity), nor -1 for `/`, as `MIN / -1`
     /// wraps.
     fn is_safe_divisor(self, operator: &BinOp) -> bool {
-        match (operator, self) {
-            (BinOp::DivInt, Operand::Expression(TypedExpr::Int { int_value, .. })) => {
-                *int_value != 0.into() && *int_value != (-1).into()
-            }
-            (BinOp::RemainderInt, Operand::Expression(TypedExpr::Int { int_value, .. })) => {
-                *int_value != 0.into()
+        match self {
+            Operand::Expression(TypedExpr::Int { int_value, .. })
+            | Operand::Guard(ClauseGuard::Constant(Constant::Int { int_value, .. })) => {
+                *int_value != 0.into() && (*operator != BinOp::DivInt || *int_value != (-1).into())
             }
             // Also not 0 as an `f32`.
-            (BinOp::DivFloat, Operand::Expression(TypedExpr::Float { float_value, .. })) => {
+            Operand::Expression(TypedExpr::Float { float_value, .. })
+            | Operand::Guard(ClauseGuard::Constant(Constant::Float { float_value, .. })) => {
                 float_value.value() as f32 != 0.0
             }
-            _ => false,
+            Operand::Expression(_) | Operand::Guard(_) => false,
         }
     }
 }

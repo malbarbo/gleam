@@ -89,6 +89,20 @@ fn guard() {
     );
 }
 
+/// The smallest `Int` divided by a literal -1 fails in a guard, and by another
+/// literal it does not.
+#[test]
+fn division_in_guard() {
+    let src = |divisor: &str| {
+        format!(
+            "pub fn main() {{\n  let n = min()\n  case n {{\n    _ if n / {divisor} > 0 -> 1\n    _ -> 0\n  }}\n}}"
+        )
+    };
+    overflows_at(&src("-1"), 4);
+    runs(&src("-2"), fail);
+    runs(&src("0"), fail);
+}
+
 /// The results that fit are the ones of the modular operations.
 #[test]
 fn results_that_fit() {
