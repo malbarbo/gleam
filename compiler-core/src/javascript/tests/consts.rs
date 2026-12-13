@@ -170,3 +170,59 @@ pub const wibble = [0, 1, ..[2, 3, 4]]
 "
     );
 }
+
+#[test]
+fn constant_with_inferred_variant_in_guard() {
+    assert_js!(
+        r#"
+pub type Wibble {
+  Wibble(n: Int, name: String)
+  Wobble(n: Int)
+}
+
+const wibble = Wibble(1, "x")
+
+const wobble = wibble
+
+pub fn main() {
+  case wobble {
+    Wibble(..) if wobble.name == "x" -> wobble.name
+    _ -> "wobble"
+  }
+}
+"#
+    );
+}
+
+/// The guard names the constant, as its value may use constructors that its
+/// module does not export.
+#[test]
+fn imported_constant_with_private_value_in_guard() {
+    assert_js!(
+        (
+            "other",
+            r#"
+pub opaque type Secret {
+  Secret(Int)
+}
+
+pub type Wibble {
+  Wibble(n: Secret, name: String)
+  Wobble(n: Secret)
+}
+
+pub const wibble = Wibble(Secret(1), "x")
+"#
+        ),
+        r#"
+import other.{wibble}
+
+pub fn main() {
+  case wibble {
+    other.Wibble(..) if wibble.name == "x" -> wibble.name
+    _ -> "wobble"
+  }
+}
+"#
+    );
+}

@@ -40,7 +40,7 @@ import { wobble } from "../wobble.mjs";
 export function main() {
   let $ = wobble;
   let x = $;
-  if ((isEqual(x, $wibble.one)) && (isEqual($wibble.one, $wibble.one))) {
+  if ((isEqual(x, wobble)) && (isEqual($wibble.one, wobble))) {
     return "eq";
   } else {
     return "ne";

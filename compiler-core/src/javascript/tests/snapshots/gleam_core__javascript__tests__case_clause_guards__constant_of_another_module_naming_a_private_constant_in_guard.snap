@@ -33,7 +33,7 @@ import { two } from "../wibble.mjs";
 export function main() {
   let $ = two;
   let x = $;
-  if (isEqual(x, new $wibble.Wibble(1))) {
+  if (isEqual(x, two)) {
     return "eq";
   } else {
     return "ne";

@@ -531,3 +531,32 @@ pub fn show() -> String {
     );
     assert!(result.status.success(), "{}", result.stderr);
 }
+
+/// A guard of the clause reads a field of the variant that its pattern
+/// infers, also of a constant that is the name of another one.
+#[test]
+fn const_with_inferred_variant_in_guard() {
+    run_ok(
+        r#"
+type T {
+    A(n: Int, name: String)
+    B(n: Int)
+}
+
+const a = A(1, "x")
+
+const b = a
+
+pub fn main() {
+    assert "x" == case a {
+        A(..) if a.name == "x" -> a.name
+        _ -> "b"
+    }
+    assert "x" == case b {
+        A(..) if b.name == "x" -> b.name
+        _ -> "b"
+    }
+}
+"#,
+    );
+}

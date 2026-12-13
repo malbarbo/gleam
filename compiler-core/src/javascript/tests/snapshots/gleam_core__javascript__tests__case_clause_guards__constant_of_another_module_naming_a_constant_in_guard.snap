@@ -32,14 +32,13 @@ pub fn main() {
 
 ----- COMPILED JAVASCRIPT
 import { isEqual } from "../gleam.mjs";
-import * as $wibble from "../wibble.mjs";
 import * as $wobble from "../wobble.mjs";
 import { wobble } from "../wobble.mjs";
 
 export function main() {
   let $ = wobble;
   let x = $;
-  if (isEqual(x, new $wibble.Wibble(1))) {
+  if (isEqual(x, wobble)) {
     return "eq";
   } else {
     return "ne";

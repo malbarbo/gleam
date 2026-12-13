@@ -1,0 +1,43 @@
+---
+source: compiler-core/src/javascript/tests/consts.rs
+expression: "\nimport other.{wibble}\n\npub fn main() {\n  case wibble {\n    other.Wibble(..) if wibble.name == \"x\" -> wibble.name\n    _ -> \"wobble\"\n  }\n}\n"
+---
+----- SOURCE CODE
+-- other.gleam
+
+pub opaque type Secret {
+  Secret(Int)
+}
+
+pub type Wibble {
+  Wibble(n: Secret, name: String)
+  Wobble(n: Secret)
+}
+
+pub const wibble = Wibble(Secret(1), "x")
+
+
+-- main.gleam
+
+import other.{wibble}
+
+pub fn main() {
+  case wibble {
+    other.Wibble(..) if wibble.name == "x" -> wibble.name
+    _ -> "wobble"
+  }
+}
+
+
+----- COMPILED JAVASCRIPT
+import * as $other from "../other.mjs";
+import { wibble } from "../other.mjs";
+
+export function main() {
+  let $ = wibble;
+  if ($ instanceof $other.Wibble && wibble.name === "x") {
+    return wibble.name;
+  } else {
+    return "wobble";
+  }
+}

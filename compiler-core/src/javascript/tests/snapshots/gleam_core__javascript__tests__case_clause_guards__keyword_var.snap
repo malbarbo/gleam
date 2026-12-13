@@ -45,7 +45,7 @@ export function main() {
     let function$1 = var$;
     if (isEqual([function$1], [5])) {
       return false;
-    } else if (10 === 5) {
+    } else if (do$ === function$) {
       return true;
     } else {
       let while$1 = var$;

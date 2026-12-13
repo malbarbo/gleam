@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use crate::{
-    ast::{BinOp, ClauseGuard, TypedClauseGuard, TypedExpr, UntypedClauseGuard},
+    ast::{BinOp, ClauseGuard, Constant, TypedClauseGuard, TypedExpr, UntypedClauseGuard},
     reference::ReferenceKind,
     type_::{
         Error, ExprTyper, FieldAccessUsage, ModuleValueConstructor, RecordAccessor, Type,
@@ -319,8 +319,14 @@ impl<'expression_typer, 'env, 'module> GuardTyper<'expression_typer, 'env, 'modu
                 return Err(Error::NonLocalClauseGuardVariable { location, name });
             }
 
-            ValueConstructorVariant::ModuleConstant { literal, .. } => {
-                return Ok(ClauseGuard::Constant(literal.clone()));
+            ValueConstructorVariant::ModuleConstant { .. } => {
+                return Ok(ClauseGuard::Constant(Constant::Var {
+                    location,
+                    module: None,
+                    name,
+                    type_: constructor.type_.clone(),
+                    constructor: Some(Box::new(constructor)),
+                }));
             }
         };
 

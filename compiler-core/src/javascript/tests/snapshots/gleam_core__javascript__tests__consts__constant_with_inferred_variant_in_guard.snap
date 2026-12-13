@@ -1,0 +1,65 @@
+---
+source: compiler-core/src/javascript/tests/consts.rs
+expression: "\npub type Wibble {\n  Wibble(n: Int, name: String)\n  Wobble(n: Int)\n}\n\nconst wibble = Wibble(1, \"x\")\n\nconst wobble = wibble\n\npub fn main() {\n  case wobble {\n    Wibble(..) if wobble.name == \"x\" -> wobble.name\n    _ -> \"wobble\"\n  }\n}\n"
+---
+----- SOURCE CODE
+
+pub type Wibble {
+  Wibble(n: Int, name: String)
+  Wobble(n: Int)
+}
+
+const wibble = Wibble(1, "x")
+
+const wobble = wibble
+
+pub fn main() {
+  case wobble {
+    Wibble(..) if wobble.name == "x" -> wobble.name
+    _ -> "wobble"
+  }
+}
+
+
+----- COMPILED JAVASCRIPT
+import { CustomType as $CustomType } from "../gleam.mjs";
+
+export class Wibble extends $CustomType {
+  constructor(n, name) {
+    super();
+    this.n = n;
+    this.name = name;
+  }
+}
+export const Wibble$Wibble = (n, name) => new Wibble(n, name);
+export const Wibble$isWibble = (value) => value instanceof Wibble;
+export const Wibble$Wibble$n = (value) => value.n;
+export const Wibble$Wibble$0 = (value) => value.n;
+export const Wibble$Wibble$name = (value) => value.name;
+export const Wibble$Wibble$1 = (value) => value.name;
+
+export class Wobble extends $CustomType {
+  constructor(n) {
+    super();
+    this.n = n;
+  }
+}
+export const Wibble$Wobble = (n) => new Wobble(n);
+export const Wibble$isWobble = (value) => value instanceof Wobble;
+export const Wibble$Wobble$n = (value) => value.n;
+export const Wibble$Wobble$0 = (value) => value.n;
+
+export const Wibble$n = (value) => value.n;
+
+const wibble = /* @__PURE__ */ new Wibble(1, "x");
+
+const wobble = wibble;
+
+export function main() {
+  let $ = wobble;
+  if ($ instanceof Wibble && wobble.name === "x") {
+    return wobble.name;
+  } else {
+    return "wobble";
+  }
+}
