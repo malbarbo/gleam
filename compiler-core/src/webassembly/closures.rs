@@ -53,8 +53,8 @@ impl<'a> Generator<'a> {
         arguments: Vec<Arc<Type>>,
         return_: Arc<Type>,
     ) -> ClosureType {
-        if let Some(type_index) = self.closure_types.get(&name) {
-            return self.closure_type_of(*type_index);
+        if let Some(type_index) = self.wasm_types.closure(&name) {
+            return self.closure_type_of(type_index);
         }
         // Computing the val types may define recursive types that move the
         // closure types, so the cache is checked after it.
@@ -65,8 +65,8 @@ impl<'a> Generator<'a> {
             kind: WasmTypeKind::Closure(params.clone(), results.clone()),
         };
         if let Some(type_index) = self.wasm_types.get(&key) {
-            let _ = self.closure_types.insert(name, *type_index);
-            return self.closure_type_of(*type_index);
+            self.wasm_types.insert_closure(name, type_index);
+            return self.closure_type_of(type_index);
         }
         let ref_ = |id| {
             ValType::Ref(RefType {
@@ -101,8 +101,8 @@ impl<'a> Generator<'a> {
         let wasm_name = name.replace(" ", "");
         types.get_mut(code_type_index).name = Some(format!("{wasm_name}::code"));
         types.get_mut(type_index).name = Some(wasm_name.to_string());
-        let _ = self.wasm_types.insert(key, type_index);
-        let _ = self.closure_types.insert(name, type_index);
+        self.wasm_types.insert(key, type_index);
+        self.wasm_types.insert_closure(name, type_index);
         ClosureType {
             type_index,
             code_type_index,

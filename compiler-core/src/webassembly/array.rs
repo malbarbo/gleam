@@ -227,7 +227,7 @@ impl<'a> Generator<'a> {
         let element_vt = self.val_type(element);
         let key = WasmType::array(StorageType::Val(element_vt));
         if let Some(id) = self.wasm_types.get(&key) {
-            return *id;
+            return id;
         }
         let comp = walrus::CompositeType::Array(walrus::ArrayType {
             field: FieldType {
@@ -238,7 +238,7 @@ impl<'a> Generator<'a> {
         let id = self.wasm_module.types.add_composite(comp, true, None);
         let name = format!("Array({})", self.type_pretty_name(element)).replace(" ", "");
         self.wasm_module.types.get_mut(id).name = Some(name);
-        let _ = self.wasm_types.insert(key, id);
+        self.wasm_types.insert(key, id);
         id
     }
 

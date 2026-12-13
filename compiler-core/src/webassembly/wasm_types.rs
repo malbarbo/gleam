@@ -105,9 +105,9 @@ pub(super) enum WasmTypeKind {
     Union(Vec<(EcoString, ValType)>, Option<TypeId>),
 }
 
-pub(super) enum CustomTypeId {
+enum CustomTypeId {
     /// Its definition is in progress, at this position of
-    /// `custom_type_definitions`.
+    /// `WasmTypes::definitions`.
     Defining(usize),
     Defined(TypeId),
 }
@@ -115,7 +115,7 @@ pub(super) enum CustomTypeId {
 /// A custom type definition in progress. Definitions that reference each
 /// other form a cycle, and the types of a cycle are added to a rec group
 /// when the outermost definition of the cycle is finished.
-pub(super) struct CustomTypeDefinition {
+struct CustomTypeDefinition {
     /// The id reserved for the type when its definition references it.
     reserved: Option<TypeId>,
     /// The position of the outermost definition in progress that this
@@ -123,6 +123,54 @@ pub(super) struct CustomTypeDefinition {
     outermost: usize,
     /// The first id reserved by this definition or the definitions inside it.
     first_reserved: Option<TypeId>,
+}
+
+/// The types that the module declares. The ids change when a rec group is
+/// made, see `rec_group_from`.
+#[derive(Default)]
+pub(super) struct WasmTypes {
+    ids: IndexMap<WasmType, TypeId>,
+    /// The custom types, each with its arguments, by qualified name.
+    custom_types: HashMap<EcoString, CustomTypeId>,
+    /// The definitions of custom types in progress, from the outermost.
+    definitions: Vec<CustomTypeDefinition>,
+    /// The closure type of each function type, by its qualified name, see
+    /// `closure_type`.
+    closures: HashMap<EcoString, TypeId>,
+}
+
+impl WasmTypes {
+    pub(super) fn get(&self, type_: &WasmType) -> Option<TypeId> {
+        self.ids.get(type_).copied()
+    }
+
+    pub(super) fn insert(&mut self, type_: WasmType, id: TypeId) {
+        let _ = self.ids.insert(type_, id);
+    }
+
+    pub(super) fn closure(&self, name: &EcoString) -> Option<TypeId> {
+        self.closures.get(name).copied()
+    }
+
+    pub(super) fn insert_closure(&mut self, name: EcoString, id: TypeId) {
+        let _ = self.closures.insert(name, id);
+    }
+
+    /// Changes each id to the one that `remap` gives.
+    fn remap(&mut self, remap: &impl Fn(TypeId) -> TypeId) {
+        self.ids = std::mem::take(&mut self.ids)
+            .into_iter()
+            .map(|(type_, id)| (type_.remap(remap), remap(id)))
+            .collect();
+        for custom_type in self.custom_types.values_mut() {
+            if let CustomTypeId::Defined(id) = custom_type {
+                *id = remap(*id);
+            }
+        }
+        for id in self.closures.values_mut() {
+            *id = remap(*id);
+        }
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -285,7 +333,7 @@ impl<'a> Generator<'a> {
         if reserved.is_none()
             && let Some(id) = self.wasm_types.get(&key)
         {
-            return *id;
+            return id;
         }
         let walrus_fields: Vec<FieldType> = fields
             .iter()
@@ -299,7 +347,7 @@ impl<'a> Generator<'a> {
         });
         let id = self.composite_type_add(comp, true, None, reserved);
         self.wasm_module.types.get_mut(id).name = Some(name.to_string());
-        let _ = self.wasm_types.insert(key, id);
+        self.wasm_types.insert(key, id);
         id
     }
 
@@ -350,15 +398,16 @@ impl<'a> Generator<'a> {
     /// definition is in progress, reserving the id in this case. Otherwise
     /// starts its definition, which is finished by `custom_type_end`.
     pub(super) fn custom_type_begin(&mut self, key: &EcoString) -> Option<TypeId> {
-        let position = match self.custom_type_ids.get(key) {
+        let position = match self.wasm_types.custom_types.get(key) {
             Some(CustomTypeId::Defined(id)) => return Some(*id),
             Some(CustomTypeId::Defining(position)) => *position,
             None => {
-                let position = self.custom_type_definitions.len();
+                let position = self.wasm_types.definitions.len();
                 let _ = self
-                    .custom_type_ids
+                    .wasm_types
+                    .custom_types
                     .insert(key.clone(), CustomTypeId::Defining(position));
-                self.custom_type_definitions.push(CustomTypeDefinition {
+                self.wasm_types.definitions.push(CustomTypeDefinition {
                     reserved: None,
                     outermost: position,
                     first_reserved: None,
@@ -367,12 +416,14 @@ impl<'a> Generator<'a> {
             }
         };
         let current = self
-            .custom_type_definitions
+            .wasm_types
+            .definitions
             .last_mut()
             .expect("definition in progress");
         current.outermost = current.outermost.min(position);
         let definition = self
-            .custom_type_definitions
+            .wasm_types
+            .definitions
             .get_mut(position)
             .expect("definition in progress");
         if let Some(id) = definition.reserved {
@@ -412,18 +463,23 @@ impl<'a> Generator<'a> {
         add: impl FnOnce(&mut Self, Option<TypeId>) -> TypeId,
     ) -> TypeId {
         let reserved = self
-            .custom_type_definitions
+            .wasm_types
+            .definitions
             .last()
             .expect("definition in progress")
             .reserved;
         let id = add(self, reserved);
         let definition = self
-            .custom_type_definitions
+            .wasm_types
+            .definitions
             .pop()
             .expect("definition in progress");
-        let _ = self.custom_type_ids.insert(key, CustomTypeId::Defined(id));
-        let position = self.custom_type_definitions.len();
-        if let Some(enclosing) = self.custom_type_definitions.last_mut()
+        let _ = self
+            .wasm_types
+            .custom_types
+            .insert(key, CustomTypeId::Defined(id));
+        let position = self.wasm_types.definitions.len();
+        if let Some(enclosing) = self.wasm_types.definitions.last_mut()
             && definition.outermost < position
         {
             enclosing.outermost = enclosing.outermost.min(definition.outermost);
@@ -520,18 +576,7 @@ impl<'a> Generator<'a> {
         }
         let remap: HashMap<TypeId, TypeId> = old.into_iter().zip(new).collect();
         let remap = |id: TypeId| remap.get(&id).copied().unwrap_or(id);
-        self.wasm_types = std::mem::take(&mut self.wasm_types)
-            .into_iter()
-            .map(|(key, id)| (key.remap(&remap), remap(id)))
-            .collect();
-        for custom_type_id in self.custom_type_ids.values_mut() {
-            if let CustomTypeId::Defined(id) = custom_type_id {
-                *id = remap(*id);
-            }
-        }
-        for id in self.closure_types.values_mut() {
-            *id = remap(*id);
-        }
+        self.wasm_types.remap(&remap);
         remap(id)
     }
 

@@ -381,10 +381,7 @@ struct Generator<'a> {
     repr: Representations,
     /// Links the functions of builtins-wasm into the module.
     linker: link::Linker,
-    wasm_types: IndexMap<WasmType, TypeId>,
-    /// The type ids of the custom types instantiations.
-    custom_type_ids: HashMap<EcoString, CustomTypeId>,
-    custom_type_definitions: Vec<CustomTypeDefinition>,
+    wasm_types: WasmTypes,
     types: HashMap<(EcoString, EcoString), CustomType>,
     variants: HashMap<(EcoString, EcoString), Variant>,
     /// The module and the name of each opaque custom type, see `dynamic`.
@@ -399,9 +396,6 @@ struct Generator<'a> {
     /// The closure code of each function used as a value, by the qualified
     /// name of its type and the number of its first params that are captures.
     adapters: HashMap<(FunctionId, EcoString, usize), FunctionId>,
-    /// The closure type of each function type, by its qualified name, see
-    /// `closure_type`.
-    closure_types: HashMap<EcoString, TypeId>,
     builtins: HashMap<BuiltinFunction, FunctionId>,
     /// The indexes of the constructors with values of each custom type, by
     /// the qualified name of its representation, see `constructed`.
@@ -487,9 +481,9 @@ impl<'a> Generator<'a> {
         }]);
         wasm_module.types.get_mut(cell).name = Some("Cell".into());
         let string = StringType::new(&mut wasm_module, bytes, cell, config.string);
-        let mut wasm_types = IndexMap::new();
-        let _ = wasm_types.insert(BytesType::wasm_type(), bytes.index);
-        let _ = wasm_types.insert(WordsType::wasm_type(), words.index);
+        let mut wasm_types = WasmTypes::default();
+        wasm_types.insert(BytesType::wasm_type(), bytes.index);
+        wasm_types.insert(WordsType::wasm_type(), words.index);
         Generator {
             program,
             config,
@@ -505,8 +499,6 @@ impl<'a> Generator<'a> {
             },
             linker,
             wasm_types,
-            custom_type_ids: HashMap::new(),
-            custom_type_definitions: Vec::new(),
             types: HashMap::new(),
             variants: HashMap::new(),
             opaque_types: HashSet::new(),
@@ -514,7 +506,6 @@ impl<'a> Generator<'a> {
             closure_globals: HashMap::new(),
             function_closures: HashMap::new(),
             adapters: HashMap::new(),
-            closure_types: HashMap::new(),
             builtins: HashMap::new(),
             constructed: HashMap::new(),
             pending: HashMap::new(),

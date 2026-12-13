@@ -519,7 +519,7 @@ impl<'a> Generator<'a> {
         let dynamic_vt = self.val_type(dynamic);
         let key = WasmType::struct_("DynamicBox".into(), vec![("value".into(), dynamic_vt)]);
         if let Some(id) = self.wasm_types.get(&key) {
-            return *id;
+            return id;
         }
         let comp = walrus::CompositeType::Struct(walrus::StructType {
             fields: Box::new([FieldType {
@@ -529,7 +529,7 @@ impl<'a> Generator<'a> {
         });
         let id = self.composite_type_add(comp, true, None, None);
         self.wasm_module.types.get_mut(id).name = Some("DynamicBox".into());
-        let _ = self.wasm_types.insert(key, id);
+        self.wasm_types.insert(key, id);
         id
     }
 

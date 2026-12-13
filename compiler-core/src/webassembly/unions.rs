@@ -206,10 +206,10 @@ impl<'a> Generator<'a> {
             if reserved.is_none()
                 && let Some(id) = this.wasm_types.get(&key)
             {
-                return *id;
+                return id;
             }
             let id = this.union_type_add(&name, &shared_fields, None, reserved);
-            let _ = this.wasm_types.insert(key, id);
+            this.wasm_types.insert(key, id);
             id
         })
     }
@@ -285,10 +285,10 @@ impl<'a> Generator<'a> {
 
         let key = WasmType::union(name.clone(), fields.clone(), Some(supertype_index));
         let type_index = if let Some(id) = self.wasm_types.get(&key) {
-            *id
+            id
         } else {
             let id = self.union_type_add(&name, &fields, Some(supertype_index), None);
-            let _ = self.wasm_types.insert(key, id);
+            self.wasm_types.insert(key, id);
             id
         };
         (supertype_index, type_index, types)
