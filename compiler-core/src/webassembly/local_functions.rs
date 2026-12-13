@@ -190,34 +190,19 @@ impl<'a> Generator<'a> {
         scope_locals(scope, captures.iter().map(|capture| capture.name.clone()))
     }
 
-    /// Calls the function literal `fun` directly, without creating its
+    /// Calls the function literal `function` directly, without creating its
     /// closure: its captures are the first arguments.
     pub(super) fn function_literal_call<'e>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: Scope,
-        fun: &TypedExpr,
+        function: FunctionCode<'_>,
         arguments: impl IntoIterator<Item = &'e TypedExpr>,
         tail: bool,
     ) {
-        let TypedExpr::Fn {
-            location,
-            type_,
-            arguments: parameters,
-            body,
-            ..
-        } = fun
-        else {
-            panic!("function literal");
-        };
-        let name = self.function_literal_name(*location, type_) + "@direct";
-        let captures = self.function_literal_captures(*location, parameters, body);
-        let function = FunctionCode {
-            location: *location,
-            type_,
-            arguments: parameters,
-            body,
-        };
+        let name = self.function_literal_name(function.location, function.type_) + "@direct";
+        let captures =
+            self.function_literal_captures(function.location, function.arguments, function.body);
         let id = self.function_local(name, function, None, &captures);
         for local in self.captures_locals(&scope, &captures) {
             let _ = instructions.local_get(local);

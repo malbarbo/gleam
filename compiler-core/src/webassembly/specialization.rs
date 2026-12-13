@@ -66,9 +66,9 @@ impl Known {
 }
 
 /// How a call is emitted, see `Generator::call_target`.
-pub(super) enum CallTarget {
+pub(super) enum CallTarget<'e> {
     /// A function literal called directly.
-    Literal,
+    Literal(FunctionCode<'e>),
     /// A callee whose identity is known.
     Known(Known),
     /// A function called directly: a specialization or a static callee.
@@ -317,7 +317,7 @@ impl<'a> Generator<'a> {
                 let id = match self.call_target(fun, arguments) {
                     CallTarget::Known(known) => known.id(),
                     CallTarget::Direct(id) | CallTarget::Local(_, id) => id,
-                    CallTarget::Literal | CallTarget::Dynamic => return None,
+                    CallTarget::Literal(_) | CallTarget::Dynamic => return None,
                 };
                 let known = self.specializations.returned(id)?;
                 self.has_signature(known, &type_).then_some(known)
@@ -452,13 +452,25 @@ impl<'a> Generator<'a> {
     }
 
     /// How the call of `fun` with `arguments` is emitted.
-    pub(super) fn call_target(
+    pub(super) fn call_target<'e>(
         &mut self,
-        fun: &TypedExpr,
+        fun: &'e TypedExpr,
         arguments: &[CallArg<TypedExpr>],
-    ) -> CallTarget {
-        if let TypedExpr::Fn { .. } = fun {
-            return CallTarget::Literal;
+    ) -> CallTarget<'e> {
+        if let TypedExpr::Fn {
+            location,
+            type_,
+            arguments,
+            body,
+            ..
+        } = fun
+        {
+            return CallTarget::Literal(FunctionCode {
+                location: *location,
+                type_,
+                arguments,
+                body,
+            });
         }
         if let Some(id) = self.specialized_callee(fun, arguments) {
             return CallTarget::Direct(id);

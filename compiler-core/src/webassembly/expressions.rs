@@ -447,8 +447,8 @@ impl<'a> Generator<'a> {
         let args = arguments.iter().map(|arg| &arg.value);
         let target = self.call_target(fun, arguments);
         let direct = match target {
-            CallTarget::Literal => {
-                self.function_literal_call(instructions, scope, fun, args, tail);
+            CallTarget::Literal(function) => {
+                self.function_literal_call(instructions, scope, function, args, tail);
                 return;
             }
             // A callee whose identity is known, see `specialization`
