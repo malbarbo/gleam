@@ -55,18 +55,25 @@ enum Conversion {
         function: FunctionId,
         closures: Vec<GlobalId>,
     },
-    /// A tuple is an array. Each element has its field and its conversion,
-    /// and `array` is `js_array_push` to JavaScript and `js_array_get` back.
-    Tuple {
+    /// A tuple to a JavaScript array, made by `js_array_new` and
+    /// `js_array_push`.
+    TupleToJs {
         type_index: TypeId,
-        elements: Vec<(Option<u32>, Option<FunctionId>)>,
+        elements: Vec<ConvertedElement>,
         new: FunctionId,
-        array: FunctionId,
+        push: FunctionId,
+    },
+    /// A JavaScript array to a tuple, read by `js_array_get`.
+    TupleFromJs {
+        type_index: TypeId,
+        elements: Vec<ConvertedElement>,
+        get: FunctionId,
     },
     /// A JavaScript string, with the function that converts a value to one.
     JsString(FunctionId),
     /// A value of this type that the host only keeps, as an `externref`.
-    Opaque(Arc<Type>),
+    OpaqueToJs(Arc<Type>),
+    OpaqueFromJs(Arc<Type>),
     /// A `Dynamic` to JavaScript: the value of the host that it holds, which
     /// is the field `field` of the struct `other` of the variant `DOther`,
     /// boxed in `box_`, or the value that `function` makes, with the
@@ -87,6 +94,14 @@ enum Conversion {
         function: FunctionId,
         closures: Vec<GlobalId>,
     },
+}
+
+/// An element of a tuple that crosses.
+struct ConvertedElement {
+    /// Its field in the struct, `None` when it is not stored.
+    field: Option<u32>,
+    /// The function that converts it, unless it crosses as it is.
+    conversion: Option<FunctionId>,
 }
 
 impl<'a> Generator<'a> {
@@ -226,37 +241,38 @@ impl<'a> Generator<'a> {
                 }
                 instructions.call(function)
             }
-            Conversion::Tuple {
+            Conversion::TupleToJs {
                 type_index,
                 elements,
                 new,
-                array: push,
-            } if direction == Direction::ToJs => {
+                push,
+            } => {
                 let _ = instructions.call(new).local_set(array);
-                for (field, to_js) in elements {
+                for ConvertedElement { field, conversion } in elements {
                     let _ = instructions
                         .local_get(array)
                         .local_get(value)
                         .field_get(type_index, field);
-                    if let Some(to_js) = to_js {
+                    if let Some(to_js) = conversion {
                         let _ = instructions.call(to_js);
                     }
                     let _ = instructions.call(push).drop();
                 }
                 instructions.local_get(array)
             }
-            Conversion::Tuple {
+            Conversion::TupleFromJs {
                 type_index,
                 elements,
-                array: get,
-                ..
+                get,
             } => {
-                for (index, (field, from_js)) in elements.into_iter().enumerate() {
+                for (index, ConvertedElement { field, conversion }) in
+                    elements.into_iter().enumerate()
+                {
                     let _ = instructions
                         .local_get(value)
                         .int_const(&index.into())
                         .call(get);
-                    if let Some(from_js) = from_js {
+                    if let Some(from_js) = conversion {
                         let _ = instructions.call(from_js);
                     }
                     if field.is_none() {
@@ -269,14 +285,14 @@ impl<'a> Generator<'a> {
                 .local_get(value)
                 .call(to_string)
                 .ref_as_non_null(),
-            Conversion::Opaque(type_) if direction == Direction::ToJs => {
+            Conversion::OpaqueToJs(type_) => {
                 let _ = instructions.local_get(value);
                 if let Some(box_) = self.dynamic_box(&type_) {
                     let _ = instructions.struct_new(box_);
                 }
                 instructions.extern_convert_any()
             }
-            Conversion::Opaque(type_) => {
+            Conversion::OpaqueFromJs(type_) => {
                 let _ = instructions.local_get(value).any_convert_extern();
                 self.unbox_instructions(&mut instructions, &type_);
                 &mut instructions
@@ -416,7 +432,7 @@ impl<'a> Generator<'a> {
                     &[key.clone(), value.clone()],
                     direction,
                 ),
-                None => Conversion::Opaque(type_.clone()),
+                None => Self::conversion_opaque(type_, direction),
             }
         } else if let Some(elements) = type_.tuple_types() {
             let type_index = self.tuple_type_index(elements.clone());
@@ -424,31 +440,48 @@ impl<'a> Generator<'a> {
             let elements = fields
                 .into_iter()
                 .zip(&elements)
-                .map(|(field, element)| (field, self.conversion_call(element, direction)))
+                .map(|(field, element)| ConvertedElement {
+                    field,
+                    conversion: self.conversion_call(element, direction),
+                })
                 .collect();
-            let new = self.runtime_function_id(JS_MODULE, "js_array_new", vec![], js_value.clone());
-            let array = match direction {
-                Direction::ToJs => self.runtime_function_id(
-                    JS_MODULE,
-                    "js_array_push",
-                    vec![js_value.clone(), js_value],
-                    type_::nil(),
-                ),
-                Direction::FromJs => self.runtime_function_id(
-                    JS_MODULE,
-                    "js_array_get",
-                    vec![js_value.clone(), type_::int()],
-                    js_value,
-                ),
-            };
-            Conversion::Tuple {
-                type_index,
-                elements,
-                new,
-                array,
+            match direction {
+                Direction::ToJs => Conversion::TupleToJs {
+                    type_index,
+                    elements,
+                    new: self.runtime_function_id(
+                        JS_MODULE,
+                        "js_array_new",
+                        vec![],
+                        js_value.clone(),
+                    ),
+                    push: self.runtime_function_id(
+                        JS_MODULE,
+                        "js_array_push",
+                        vec![js_value.clone(), js_value],
+                        type_::nil(),
+                    ),
+                },
+                Direction::FromJs => Conversion::TupleFromJs {
+                    type_index,
+                    elements,
+                    get: self.runtime_function_id(
+                        JS_MODULE,
+                        "js_array_get",
+                        vec![js_value.clone(), type_::int()],
+                        js_value,
+                    ),
+                },
             }
         } else {
-            Conversion::Opaque(type_.clone())
+            Self::conversion_opaque(type_, direction)
+        }
+    }
+
+    fn conversion_opaque(type_: &Arc<Type>, direction: Direction) -> Conversion {
+        match direction {
+            Direction::ToJs => Conversion::OpaqueToJs(type_.clone()),
+            Direction::FromJs => Conversion::OpaqueFromJs(type_.clone()),
         }
     }
 
