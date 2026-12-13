@@ -60,6 +60,37 @@ pub(super) enum WasmNumber {
     F64,
 }
 
+impl CustomType {
+    /// The representation of `custom_type`, which has constructors.
+    fn of(custom_type: &TypedCustomType) -> Self {
+        if is_enum(custom_type) {
+            CustomType::Enum {
+                values: custom_type
+                    .constructors
+                    .iter()
+                    .map(|constructor| constructor.name.clone())
+                    .collect(),
+            }
+        } else if custom_type.constructors.len() == 1 {
+            CustomType::Struct {
+                custom_type: Rc::new(custom_type.clone()),
+            }
+        } else {
+            CustomType::Union {
+                custom_type: Rc::new(custom_type.clone()),
+            }
+        }
+    }
+}
+
+/// Whether no constructor of `custom_type` has fields.
+fn is_enum(custom_type: &TypedCustomType) -> bool {
+    custom_type
+        .constructors
+        .iter()
+        .all(|constructor| constructor.arguments.is_empty())
+}
+
 impl WasmExternal {
     /// The type with the name `name`.
     fn named(name: &str) -> Option<Self> {
@@ -286,43 +317,26 @@ impl<'a> Generator<'a> {
                     .opaque
                     .insert((module_name.into(), custom_type.name.clone()));
             }
-            let type_ = if custom_type
-                .constructors
-                .iter()
-                .all(|constructor| constructor.arguments.is_empty())
-            {
-                // The values are exported for the host, a value is used by
-                // its index (see `constructor_value`).
-                if custom_type.publicity.is_public() && module_name == self.program.module.name {
-                    for (value, constructor) in custom_type.constructors.iter().enumerate() {
-                        let global = self.add_global(
-                            &constructor.name,
-                            ValType::I32,
-                            ConstExpr::Value(Value::I32(value as i32)),
-                            false,
-                        );
-                        let _ = self.wasm_module.exports.add(&constructor.name, global);
-                    }
-                }
-                CustomType::Enum {
-                    values: custom_type
-                        .constructors
-                        .iter()
-                        .map(|c| c.name.clone())
-                        .collect(),
-                }
-            } else if custom_type.constructors.len() == 1 {
-                CustomType::Struct {
-                    custom_type: Rc::new(custom_type.clone()),
-                }
-            } else {
-                CustomType::Union {
-                    custom_type: Rc::new(custom_type.clone()),
-                }
-            };
+            self.types.insert(
+                module_name.into(),
+                custom_type.name.clone(),
+                CustomType::of(custom_type),
+            );
+        }
+    }
 
-            self.types
-                .insert(module_name.into(), custom_type.name.clone(), type_);
+    /// Exports the values of the public enums of the main module for the host.
+    /// The program uses a value by its index, see `constructor_value`.
+    pub(super) fn export_enum_values(&mut self) {
+        for custom_type in &self.program.module.definitions.custom_types {
+            if !custom_type.publicity.is_public() || !is_enum(custom_type) {
+                continue;
+            }
+            for (value, constructor) in custom_type.constructors.iter().enumerate() {
+                let value = ConstExpr::Value(Value::I32(value as i32));
+                let global = self.add_global(&constructor.name, ValType::I32, value, false);
+                let _ = self.wasm_module.exports.add(&constructor.name, global);
+            }
         }
     }
 

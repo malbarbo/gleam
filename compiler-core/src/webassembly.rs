@@ -549,6 +549,7 @@ impl<'a> Generator<'a> {
         self.types_runtime();
         self.functions_external()?;
         self.types();
+        self.export_enum_values();
         self.constants();
         self.functions();
         let constants = self.function_constants();
