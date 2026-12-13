@@ -897,7 +897,7 @@ fn check_node(
         True ->
           case check_children(children, 0, nodemap, 0, shift, prefix, count) {
             Ok(total) ->
-              case is_root || total >= 2 && singleton(node) == Error(Nil) {
+              case is_root || total >= 2 {
                 True -> Ok(total)
                 False -> Error(Nil)
               }
