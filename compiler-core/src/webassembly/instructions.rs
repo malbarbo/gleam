@@ -101,19 +101,6 @@ impl<'a, 'b> SeqRef<'a, 'b> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Eq {
-    I32,
-    Int,
-    Float,
-    /// The bits of the external numbers `I64`, `F32` and `F64`.
-    I64,
-    F32,
-    F64,
-    Ref,
-    Call(FunctionId),
-}
-
 macro_rules! delegate {
     ($($name:ident ( $( $arg:ident : $typ:ty ),* ) ),+ $(,)? ) => {
         $(
@@ -403,37 +390,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     pub(super) fn global_as_non_null(&mut self, index: GlobalId) -> &mut Self {
         self.global_get(index).ref_as_non_null()
-    }
-
-    pub(super) fn eq(&mut self, eq: Eq) -> &mut Self {
-        match eq {
-            Eq::I32 => self.i32_eq(),
-            Eq::Int => self.int_eq(),
-            Eq::Float => self.float_eq(),
-            Eq::Ref => self.ref_eq(),
-            Eq::I64 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::I64Eq);
-                self
-            }
-            Eq::F32 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::F32Eq);
-                self
-            }
-            Eq::F64 => {
-                let _ = self.seq.as_mut().binop(BinaryOp::F64Eq);
-                self
-            }
-            Eq::Call(func) => self.call(func),
-        }
-    }
-
-    /// `[a, b] -> [Bool]`, returning the result: a tail call when the
-    /// equality is a call.
-    pub(super) fn eq_tail(&mut self, eq: Eq) -> &mut Self {
-        match eq {
-            Eq::Call(func) => self.return_call(func),
-            Eq::I32 | Eq::Int | Eq::Float | Eq::I64 | Eq::F32 | Eq::F64 | Eq::Ref => self.eq(eq),
-        }
     }
 
     pub(super) fn bool_const(&mut self, value: bool) -> &mut Self {

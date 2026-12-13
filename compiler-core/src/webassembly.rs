@@ -9,6 +9,7 @@ mod builtins;
 mod captures;
 mod dynamic;
 mod environment;
+mod equality;
 mod externals;
 mod global;
 mod glue;
