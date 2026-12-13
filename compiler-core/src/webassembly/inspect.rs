@@ -671,7 +671,8 @@ impl<'a> Generator<'a> {
             let value_vt = self.val_type_ref(type_index);
             return self.code_constant_repr(value_vt, "#()");
         }
-        self.code_composite_repr(&"#".into(), &[], None, type_index, types)
+        let fields = self.field_indices(types);
+        self.code_composite_repr(&"#".into(), &[], &fields, type_index, types)
     }
 
     /// A repr that writes `text` for any value.
@@ -693,17 +694,17 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// The repr of a record or a tuple, `name(field, ...)`. A field with a
-    /// label in `labels` is written `label: value`, as on JavaScript.
+    /// The repr of a record or a tuple, `name(value, ...)`, whose values have
+    /// the types `types` and are in the fields `fields` of the struct. A value
+    /// with a label in `labels` is written `label: value`, as on JavaScript.
     fn code_composite_repr(
         &mut self,
         name: &EcoString,
         labels: &[Option<EcoString>],
-        field_mapping: Option<&[Option<u32>]>,
+        fields: &[Option<u32>],
         type_index: TypeId,
         types: &[Arc<Type>],
     ) -> FunctionId {
-        let wasm_indices = field_mapping.map_or_else(|| self.field_indices(types), <[_]>::to_vec);
         let value_vt = self.val_type_ref(type_index);
         // params
         let value = self.wasm_local(value_vt);
@@ -725,7 +726,7 @@ impl<'a> Generator<'a> {
             .i32_add()
             .local_set(dest);
 
-        for (position, (type_, &field_index)) in types.iter().zip(wasm_indices.iter()).enumerate() {
+        for (position, (type_, &field_index)) in types.iter().zip(fields).enumerate() {
             let repr = self.function_repr(type_);
             if position == 0 {
                 let _ = instructions.write_byte(dest, b'(');
@@ -873,7 +874,7 @@ impl<'a> Generator<'a> {
                 self.code_composite_repr(
                     &constructor.name,
                     &labels(constructor),
-                    None,
+                    &self.field_indices(&types),
                     type_index,
                     &types,
                 )
@@ -1002,13 +1003,7 @@ impl<'a> Generator<'a> {
         let mapping = layout.fields(index).to_vec();
         let labels = labels(constructor);
         let repr_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_repr(
-                &constructor_name,
-                &labels,
-                Some(&mapping),
-                type_index,
-                &types,
-            )
+            s.code_composite_repr(&constructor_name, &labels, &mapping, type_index, &types)
         });
         (type_index, repr_index)
     }

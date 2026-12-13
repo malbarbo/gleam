@@ -111,7 +111,7 @@ impl<'a> Generator<'a> {
         let builtin = BuiltinFunction::Equal(self.val_type_ref(type_index), key);
         let union_type = type_.clone();
         let eq_index = self.get_function_constructor(builtin, type_, index, move |s| {
-            s.code_composite_or_union_eq(type_index, Some(&mapping), types, Some(&union_type))
+            s.code_composite_or_union_eq(type_index, &mapping, types, Some(&union_type))
         });
         (type_index, eq_index)
     }
@@ -121,7 +121,8 @@ impl<'a> Generator<'a> {
             self.code_string_eq()
         } else if let Some(types) = type_.tuple_types() {
             let type_index = self.tuple_type_index(types.clone());
-            self.code_composite_or_union_eq(type_index, None, types, None)
+            let fields = self.field_indices(&types);
+            self.code_composite_or_union_eq(type_index, &fields, types, None)
         } else if is_never_type(type_) {
             let val_type = self.val_type(type_);
             self.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
@@ -130,7 +131,8 @@ impl<'a> Generator<'a> {
                 CustomType::Struct { custom_type } => {
                     let (type_index, types) =
                         self.mono_struct_type_index(type_, &custom_type, &args);
-                    self.code_composite_or_union_eq(type_index, None, types, Some(type_))
+                    let fields = self.field_indices(&types);
+                    self.code_composite_or_union_eq(type_index, &fields, types, Some(type_))
                 }
                 CustomType::Union { custom_type } => {
                     let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
@@ -157,16 +159,15 @@ impl<'a> Generator<'a> {
     fn code_composite_or_union_eq(
         &mut self,
         type_index: TypeId,
-        field_mapping: Option<&[Option<u32>]>,
+        field_indices: &[Option<u32>],
         types: Vec<Arc<Type>>,
         parent: Option<&Arc<Type>>,
     ) -> FunctionId {
         // The fields of unit types are not stored, and are always equal.
-        let field_indices = field_mapping.map_or_else(|| self.field_indices(&types), <[_]>::to_vec);
         let fields = types
             .iter()
             .zip(field_indices)
-            .filter_map(|(type_, field)| Some((type_, field?)))
+            .filter_map(|(type_, field)| Some((type_, (*field)?)))
             .collect_vec();
         let composite_vt = self.val_type_ref(type_index);
         // params
