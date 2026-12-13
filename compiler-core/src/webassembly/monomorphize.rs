@@ -160,15 +160,21 @@ impl Monomorphizer {
         pass: Pass,
     ) -> bool {
         let count = unbound.len();
-        // The type variables of each variable not bound yet.
-        let pending: Vec<_> = unbound
-            .iter()
-            .map(|(location, type_)| {
-                let mut ids = HashSet::new();
-                self.free_variables(type_, &mut ids);
-                (*location, ids)
-            })
-            .collect();
+        // The type variables of each variable not bound yet, for the pass that
+        // allows free ones in a use.
+        let pending: Option<Vec<_>> = match pass {
+            Pass::ResolvedUses => None,
+            Pass::UnbindableUses => Some(
+                unbound
+                    .iter()
+                    .map(|(location, type_)| {
+                        let mut ids = HashSet::new();
+                        self.free_variables(type_, &mut ids);
+                        (*location, ids)
+                    })
+                    .collect(),
+            ),
+        };
         unbound.retain(|(location, type_)| {
             if !self.has_free_variables(type_) {
                 return false;
@@ -179,13 +185,12 @@ impl Monomorphizer {
                 self.free_variables(use_, &mut free);
             }
             let allowed = free.is_empty()
-                || match pass {
-                    Pass::ResolvedUses => false,
-                    Pass::UnbindableUses => pending
+                || pending.as_ref().is_some_and(|pending| {
+                    pending
                         .iter()
                         .filter(|(other, _)| other != location)
-                        .all(|(_, ids)| ids.is_disjoint(&free)),
-                };
+                        .all(|(_, ids)| ids.is_disjoint(&free))
+                });
             !(allowed && self.bind_to_uses(type_, uses))
         });
         unbound.len() < count
