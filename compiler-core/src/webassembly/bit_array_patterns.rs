@@ -439,16 +439,13 @@ impl Generator<'_> {
                 self.bit_array_size(scope, instructions, right);
                 let _ = match operator {
                     IntOperator::Add => {
-                        self.int_operation(instructions, IntOperation::Add, location.start);
-                        instructions
+                        return self.int_operation(instructions, IntOperation::Add, location.start);
                     }
                     IntOperator::Subtract => {
-                        self.int_operation(instructions, IntOperation::Sub, location.start);
-                        instructions
+                        return self.int_operation(instructions, IntOperation::Sub, location.start);
                     }
                     IntOperator::Multiply => {
-                        self.int_operation(instructions, IntOperation::Mul, location.start);
-                        instructions
+                        return self.int_operation(instructions, IntOperation::Mul, location.start);
                     }
                     IntOperator::Divide | IntOperator::Remainder => {
                         let dividend = self.wasm_local(self.repr.int.val_type());

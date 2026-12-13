@@ -200,8 +200,10 @@ impl Instructions<'_, '_> {
             (shift, amount.clone())
         };
         let bits = self.int_bits();
+        if amount < BigInt::from(bits) {
+            return self.int_const(&amount).int_shift_raw(shift);
+        }
         match shift {
-            _ if amount < BigInt::from(bits) => self.int_const(&amount).int_shift_raw(shift),
             Shift::Left => self.drop().int_const(&0.into()),
             Shift::Right => self.int_const(&(bits - 1).into()).int_shr_s(),
         }

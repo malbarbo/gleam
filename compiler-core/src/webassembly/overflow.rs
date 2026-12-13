@@ -55,8 +55,8 @@ impl Generator<'_> {
     ) {
         if self.checks_int_overflow() {
             self.push_failure_location(instructions, start);
-            let name = operation.checked_name();
-            let function = self.function_once(name.into(), |s| s.code_checked_int(name, operation));
+            let name = operation.checked_name().into();
+            let function = self.function_once(name, |s| s.code_checked_int(operation));
             let _ = instructions.call(function);
             return;
         }
@@ -119,8 +119,8 @@ impl Generator<'_> {
         code.finish(self)
     }
 
-    /// `name(a, b, location..)`, with the values of `push_failure_location`.
-    fn code_checked_int(&mut self, name: &str, operation: IntOperation) -> FunctionId {
+    /// `checked_name(a, b, location..)`, with the values of `push_failure_location`.
+    fn code_checked_int(&mut self, operation: IntOperation) -> FunctionId {
         let int_vt = self.repr.int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
@@ -128,6 +128,7 @@ impl Generator<'_> {
         let result = self.wasm_local(int_vt);
         let mut params = vec![a, b];
         params.extend(&location);
+        let name = operation.checked_name();
         let mut function = Function::new(self, name, &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let min = -(BigInt::from(1) << (instructions.int_bits() - 1));

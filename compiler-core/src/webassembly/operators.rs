@@ -78,23 +78,13 @@ impl Generator<'_> {
                 unreachable!("an operator that does not always evaluate its right operand")
             }
             // Int
-            BinOp::AddInt => {
-                self.int_operation(instructions, IntOperation::Add, start);
-                instructions
-            }
-            BinOp::SubInt => {
-                self.int_operation(instructions, IntOperation::Sub, start);
-                instructions
-            }
-            BinOp::MultInt => {
-                self.int_operation(instructions, IntOperation::Mul, start);
-                instructions
-            }
+            BinOp::AddInt => return self.int_operation(instructions, IntOperation::Add, start),
+            BinOp::SubInt => return self.int_operation(instructions, IntOperation::Sub, start),
+            BinOp::MultInt => return self.int_operation(instructions, IntOperation::Mul, start),
             BinOp::DivInt => match division {
                 Some((dividend, divisor)) => {
                     let operation = IntOperation::Div { dividend, divisor };
-                    self.int_operation(instructions, operation, start);
-                    instructions
+                    return self.int_operation(instructions, operation, start);
                 }
                 None => instructions.int_div_s(),
             },
