@@ -436,10 +436,7 @@ impl Builtins {
 impl<'a> Generator<'a> {
     /// A function on values of `never_type`, which do not exist.
     pub(super) fn code_never(&mut self, params: &[ValType], results: &[ValType]) -> FunctionId {
-        let params = params
-            .iter()
-            .map(|val_type| self.wasm_local(*val_type))
-            .collect_vec();
+        let params = self.wasm_locals(params);
         let mut function = Function::new(self, "_never", &params, results);
         let _ = function.extend_instructions(self).unreachable();
         function.finish(self)

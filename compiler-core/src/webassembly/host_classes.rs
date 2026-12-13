@@ -262,10 +262,10 @@ impl<'a> Generator<'a> {
                     let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
                     let mut instructions = function.extend_instructions(s);
                     for ((type_index, field), conversion) in fields.into_iter().zip(conversions) {
-                        let _ = instructions.local_get(value).field_get(type_index, field);
-                        if let Some(conversion) = conversion {
-                            let _ = instructions.call(conversion);
-                        }
+                        let _ = instructions
+                            .local_get(value)
+                            .field_get(type_index, field)
+                            .call_optional(conversion);
                     }
                     let _ = instructions.call(new);
                     function.finish(s)
@@ -312,10 +312,10 @@ impl<'a> Generator<'a> {
                 let mut function = Function::new(self, "_from_js", &[value], &[result_vt]);
                 let mut instructions = function.extend_instructions(self);
                 for (getter, conversion) in getters.into_iter().zip(conversions) {
-                    let _ = instructions.local_get(value).call(getter);
-                    if let Some(conversion) = conversion {
-                        let _ = instructions.call(conversion);
-                    }
+                    let _ = instructions
+                        .local_get(value)
+                        .call(getter)
+                        .call_optional(conversion);
                 }
                 let _ = match new {
                     Some(new) => instructions.call(new),

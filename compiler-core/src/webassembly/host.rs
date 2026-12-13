@@ -144,7 +144,7 @@ impl<'a> Generator<'a> {
         let (import, _) = self
             .wasm_module
             .add_import_func(host_module, name, import_type);
-        let params: Vec<_> = param_types.iter().map(|vt| self.wasm_local(*vt)).collect();
+        let params = self.wasm_locals(&param_types);
         let mut function = Function::new(
             self,
             &format!("{host_module}.{name}"),
@@ -153,15 +153,9 @@ impl<'a> Generator<'a> {
         );
         let mut instructions = function.extend_instructions(self);
         for (param, to_js) in params.iter().zip(to_js) {
-            let _ = instructions.local_get(*param);
-            if let Some(to_js) = to_js {
-                let _ = instructions.call(to_js);
-            }
+            let _ = instructions.local_get(*param).call_optional(to_js);
         }
-        let _ = instructions.call(import);
-        if let Some(from_js) = from_js {
-            let _ = instructions.call(from_js);
-        }
+        let _ = instructions.call(import).call_optional(from_js);
         function.finish(self)
     }
 
@@ -251,10 +245,8 @@ impl<'a> Generator<'a> {
                     let _ = instructions
                         .local_get(array)
                         .local_get(value)
-                        .field_get(type_index, field);
-                    if let Some(to_js) = conversion {
-                        let _ = instructions.call(to_js);
-                    }
+                        .field_get(type_index, field)
+                        .call_optional(conversion);
                     let _ = instructions.call(push).drop();
                 }
                 instructions.local_get(array)
@@ -270,10 +262,8 @@ impl<'a> Generator<'a> {
                     let _ = instructions
                         .local_get(value)
                         .int_const(&index.into())
-                        .call(get);
-                    if let Some(from_js) = conversion {
-                        let _ = instructions.call(from_js);
-                    }
+                        .call(get)
+                        .call_optional(conversion);
                     if field.is_none() {
                         let _ = instructions.drop();
                     }
@@ -905,7 +895,7 @@ impl<'a> Generator<'a> {
                 .collect();
             let to_js = s.conversion_call(&return_, Direction::ToJs);
             // params
-            let js_params: Vec<_> = js_params.iter().map(|vt| s.wasm_local(*vt)).collect();
+            let js_params = s.wasm_locals(&js_params);
             // locals
             let closure_local = s.wasm_local(s.val_type_ref(closure.type_index));
             let mut function = Function::new(s, "_js_trampoline", &js_params, &[js_result]);
@@ -917,18 +907,13 @@ impl<'a> Generator<'a> {
                 .ref_cast_non_null(HeapType::Concrete(closure.type_index))
                 .local_tee(closure_local);
             for (argument, from_js) in arguments.iter().zip(from_js) {
-                let _ = instructions.local_get(*argument);
-                if let Some(from_js) = from_js {
-                    let _ = instructions.call(from_js);
-                }
+                let _ = instructions.local_get(*argument).call_optional(from_js);
             }
             let _ = instructions
                 .local_get(closure_local)
                 .struct_get(closure.type_index, 0)
-                .call_ref(closure.code_type_index);
-            if let Some(to_js) = to_js {
-                let _ = instructions.call(to_js);
-            }
+                .call_ref(closure.code_type_index)
+                .call_optional(to_js);
             function.finish(s)
         })
     }
@@ -961,21 +946,15 @@ impl<'a> Generator<'a> {
             let call = s.host_import(GLEAM_JS, "call", &js_params, &[js_result]);
             let capture = js_function_capture(s);
             // params
-            let params: Vec<_> = param_vts.iter().map(|vt| s.wasm_local(*vt)).collect();
+            let params = s.wasm_locals(&param_vts);
             let mut function = Function::new(s, "_js_call", &params, &[result_vt]);
             let mut instructions = function.extend_instructions(s);
             let (closure_param, arguments) = params.split_first().expect("the closure");
             s.closure_environment_values(&mut instructions, &closure, *closure_param, &[capture]);
             for (argument, to_js) in arguments.iter().zip(to_js) {
-                let _ = instructions.local_get(*argument);
-                if let Some(to_js) = to_js {
-                    let _ = instructions.call(to_js);
-                }
+                let _ = instructions.local_get(*argument).call_optional(to_js);
             }
-            let _ = instructions.call(call);
-            if let Some(from_js) = from_js {
-                let _ = instructions.call(from_js);
-            }
+            let _ = instructions.call(call).call_optional(from_js);
             function.finish(s)
         })
     }

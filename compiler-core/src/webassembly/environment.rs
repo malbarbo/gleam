@@ -81,13 +81,8 @@ impl<'a> Generator<'a> {
         return_: &Arc<Type>,
     ) -> FunctionId {
         let return_type = self.val_type(return_);
-        let params: Vec<_> = param_types
-            .iter()
-            .map(|type_| {
-                let val_type = self.val_type(type_);
-                self.wasm_local(val_type)
-            })
-            .collect();
+        let params = self.val_types(param_types.iter().cloned());
+        let params = self.wasm_locals(&params);
         let copies = param_types.iter().any(|type_| type_.is_string());
         let (mark, release, lower_string) = if copies {
             let mark = self.rust_function(ARENA_MARK);

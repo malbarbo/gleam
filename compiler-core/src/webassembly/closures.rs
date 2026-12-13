@@ -230,10 +230,7 @@ impl<'a> Generator<'a> {
                 .unwrap_or("function")
         );
         let closure_param = self.wasm_local(self.val_type_ref(closure.type_index));
-        let params = params
-            .into_iter()
-            .map(|param| self.wasm_local(param))
-            .collect_vec();
+        let params = self.wasm_locals(&params);
         let all_params = iter::once(closure_param)
             .chain(params.iter().copied())
             .collect_vec();

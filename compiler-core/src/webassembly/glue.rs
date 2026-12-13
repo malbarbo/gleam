@@ -150,13 +150,8 @@ impl<'a> Generator<'a> {
         let return_abi = abi_expect(return_);
         let return_vt = self.val_type(return_);
 
-        let param_locals = params
-            .iter()
-            .map(|t| {
-                let vt = self.val_type(t);
-                self.wasm_local(vt)
-            })
-            .collect_vec();
+        let param_vts = self.val_types(params.iter().cloned());
+        let param_locals = self.wasm_locals(&param_vts);
         let mark = self.wasm_local(ValType::I32);
         let ret = self.wasm_local(ValType::I32);
         let result = self.wasm_local(return_vt);
@@ -258,7 +253,7 @@ impl<'a> Generator<'a> {
                         .local_get(i)
                         .i32_add()
                         .bytes_get()
-                        .i32_store8(MemArg { align: 1, offset: 0 })
+                        .i32_store8(mem_arg(0))
                         .i32_inc(i)
                         .br(loop_id);
                 });
@@ -309,7 +304,7 @@ impl<'a> Generator<'a> {
                         .local_get(ptr)
                         .local_get(i)
                         .i32_add()
-                        .i32_load8_u(MemArg { align: 1, offset: 0 })
+                        .i32_load8_u(mem_arg(0))
                         .bytes_set()
                         .i32_inc(i)
                         .br(loop_id);

@@ -565,4 +565,11 @@ impl<'a> Generator<'a> {
     fn wasm_local(&mut self, val_type: ValType) -> LocalId {
         self.wasm_module.locals.add(val_type)
     }
+
+    fn wasm_locals(&mut self, val_types: &[ValType]) -> Vec<LocalId> {
+        val_types
+            .iter()
+            .map(|val_type| self.wasm_local(*val_type))
+            .collect()
+    }
 }

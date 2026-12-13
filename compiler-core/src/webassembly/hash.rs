@@ -238,9 +238,7 @@ impl<'a> Generator<'a> {
             instructions
                 .string_utf8_view(s, bytes, i, end)
                 .local_get(i)
-                .local_get(end)
-                .i32_add()
-                .local_set(end)
+                .advance(end)
         } else {
             instructions.local_get(s).string_len().local_set(end)
         };

@@ -138,11 +138,8 @@ impl<'a> Generator<'a> {
         };
         let result_type = self.val_type(return_);
         // Params in Gleam (declaration) order — this is the function signature.
-        let params = self
-            .val_types(types)
-            .into_iter()
-            .map(|val_type| self.wasm_local(val_type))
-            .collect_vec();
+        let params = self.val_types(types);
+        let params = self.wasm_locals(&params);
 
         let mut function = Function::new(self, "_create_variant", &params, &[result_type]);
         let mut instructions = function.extend_instructions(self);

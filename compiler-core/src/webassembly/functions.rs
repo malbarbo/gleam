@@ -236,10 +236,7 @@ impl<'a> Generator<'a> {
         }
         let local_names = std::mem::take(&mut self.context.local_names);
         let param_ids = self.params_locals(arguments);
-        let first_locals = first_params
-            .into_iter()
-            .map(|val_type| self.wasm_local(val_type))
-            .collect_vec();
+        let first_locals = self.wasm_locals(&first_params);
         let all_param_ids = first_locals.iter().chain(&param_ids).copied().collect_vec();
         let mut code = Function::new(self, &name, &all_param_ids, &results);
         let counts_stack_depth = self.counts_stack_depth();
@@ -251,10 +248,7 @@ impl<'a> Generator<'a> {
             (None, captures_locals) => captures_locals.to_vec(),
             (Some(closure), [closure_local]) => {
                 // Copy the captures from the environment to their locals
-                let captures_locals = captures_val_types
-                    .into_iter()
-                    .map(|val_type| self.wasm_local(val_type))
-                    .collect_vec();
+                let captures_locals = self.wasm_locals(&captures_val_types);
                 self.closure_environment_values(
                     &mut instructions,
                     &closure,

@@ -268,10 +268,8 @@ impl<'a> Generator<'a> {
     /// The locals of the values that `push_failure_location` pushes.
     pub(super) fn failure_location_locals(&mut self) -> Vec<LocalId> {
         let types = self.failure_location_types();
-        self.val_types(types)
-            .into_iter()
-            .map(|val_type| self.wasm_local(val_type))
-            .collect()
+        let types = self.val_types(types);
+        self.wasm_locals(&types)
     }
 
     /// Calls `_panic` for an `Int` overflow at `location`, the locals of
@@ -509,10 +507,7 @@ impl<'a> Generator<'a> {
 
     fn code_panic(&mut self, types: Vec<Arc<Type>>, params: &[ValType]) -> FunctionId {
         // params
-        let params: Vec<_> = params
-            .iter()
-            .map(|val_type| self.wasm_local(*val_type))
-            .collect();
+        let params = self.wasm_locals(params);
         let mut function = Function::new(self, PANIC, &params, &[]);
         let mut instructions = function.extend_instructions(self);
         for param in &params {

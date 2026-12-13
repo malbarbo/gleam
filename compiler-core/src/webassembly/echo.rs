@@ -61,9 +61,7 @@ impl<'a> Generator<'a> {
             .local_tee(dest)
             .call(string_to_memory)
             // update end
-            .local_get(dest)
-            .i32_add()
-            .local_set(dest);
+            .advance(dest);
 
         if let Some(message) = message {
             let _ = instructions

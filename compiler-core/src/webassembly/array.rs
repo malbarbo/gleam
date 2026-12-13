@@ -617,9 +617,7 @@ impl<'a> Generator<'a> {
                         .array_get(array_index)
                         .local_get(dest)
                         .call(element_repr)
-                        .local_get(dest)
-                        .i32_add()
-                        .local_set(dest)
+                        .advance(dest)
                         .i32_inc(i)
                         .br(loop_id);
                 });

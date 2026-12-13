@@ -218,11 +218,9 @@ impl<'a> Generator<'a> {
         let (params, result) = builtin.type_();
         let params: Vec<_> = params
             .iter()
-            .map(|type_| {
-                let val_type = self.builtin_val_type(type_);
-                self.wasm_local(val_type)
-            })
+            .map(|type_| self.builtin_val_type(type_))
             .collect();
+        let params = self.wasm_locals(&params);
         let result = self.builtin_val_type(&result);
         let mut function = Function::new(self, builtin.name(), &params, &[result]);
         let mut instructions = function.extend_instructions(self);

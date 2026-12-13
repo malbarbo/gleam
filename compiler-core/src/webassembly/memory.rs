@@ -63,10 +63,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     pub(super) fn byte_store(&mut self, byte: u8) -> &mut Self {
-        self.i32_const(byte as i32).i32_store8(MemArg {
-            offset: 0,
-            align: 0,
-        })
+        self.i32_const(byte as i32).i32_store8(mem_arg(0))
     }
 }
 
@@ -111,7 +108,7 @@ impl<'a> Generator<'a> {
                             .i32_add()
                             .bytes_get()
                             // store
-                            .i32_store8(MemArg { offset: 0, align: 0 })
+                            .i32_store8(mem_arg(0))
                             .i32_inc(dest)
                             .i32_inc(i)
                             .br(loop_id);
@@ -150,7 +147,7 @@ impl<'a> Generator<'a> {
                             .local_get(s)
                             .local_get(i)
                             .local_get(src)
-                            .i32_load8_u(MemArg { offset: 0, align: 0 })
+                            .i32_load8_u(mem_arg(0))
                             .bytes_set()
                             .i32_inc(src)
                             .i32_inc(i)
@@ -200,10 +197,7 @@ impl<'a> Generator<'a> {
                     .local_get(k)
                     .i32_add()
                     .local_get(byte)
-                    .i32_store8(MemArg {
-                        offset: 0,
-                        align: 0,
-                    });
+                    .i32_store8(mem_arg(0));
             },
         );
         // Nil
@@ -241,10 +235,7 @@ impl<'a> Generator<'a> {
                 .local_get(src)
                 .local_get(k)
                 .i32_add()
-                .i32_load8_u(MemArg {
-                    offset: 0,
-                    align: 0,
-                });
+                .i32_load8_u(mem_arg(0));
         });
         let _ = instructions.local_get(words);
         function.finish(self)

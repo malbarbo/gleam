@@ -317,7 +317,7 @@ impl<'a> Generator<'a> {
                                     // default, do not escape
                                     .local_get(dest)
                                     .local_get(s_i)
-                                    .i32_store8(MemArg { offset: 0, align: 0 })
+                                    .i32_store8(mem_arg(0))
                                     .i32_inc(dest);
                             })
                             .i32_inc(i)
@@ -393,7 +393,7 @@ impl<'a> Generator<'a> {
                         },
                     )
                     .i32_add()
-                    .i32_store8(MemArg { offset: 0, align: 0 })
+                    .i32_store8(mem_arg(0))
                     .i32_inc(dest)
             }
         }
@@ -569,7 +569,7 @@ impl<'a> Generator<'a> {
                     first(loop_s, current);
                     let _ = loop_s
                         .int_to_i32()
-                        .i32_store8(MemArg { offset: 0, align: 0 })
+                        .i32_store8(mem_arg(0))
                         .i32_inc(dest);
                     rest(loop_s, current);
                     let _ = loop_s.local_set(current).br(loop_id);
@@ -617,9 +617,7 @@ impl<'a> Generator<'a> {
                         .variant_field_get(struct_index, first_field)
                         .local_get(dest)
                         .call(item_repr)
-                        .local_get(dest)
-                        .i32_add()
-                        .local_set(dest);
+                        .advance(dest);
                 },
             )
             .loop_(InstrSeqType::Simple(None), |loop_s| {
@@ -644,9 +642,7 @@ impl<'a> Generator<'a> {
                                 .variant_field_get(struct_index, first_field)
                                 .local_get(dest)
                                 .call(item_repr)
-                                .local_get(dest)
-                                .i32_add()
-                                .local_set(dest)
+                                .advance(dest)
                                 .br(loop_id);
                         },
                     );
@@ -713,9 +709,7 @@ impl<'a> Generator<'a> {
             .local_get(ptr)
             .local_tee(dest)
             .call(string_to_memory)
-            .local_get(dest)
-            .i32_add()
-            .local_set(dest);
+            .advance(dest);
 
         for (position, (type_, &field_index)) in types.iter().zip(fields).enumerate() {
             let repr = self.function_repr(type_);
@@ -730,18 +724,14 @@ impl<'a> Generator<'a> {
                     .global_as_non_null(label_index)
                     .local_get(dest)
                     .call(string_to_memory)
-                    .local_get(dest)
-                    .i32_add()
-                    .local_set(dest);
+                    .advance(dest);
             }
             let _ = instructions
                 .local_get(value)
                 .field_get(type_index, field_index)
                 .local_get(dest)
                 .call(repr)
-                .local_get(dest)
-                .i32_add()
-                .local_set(dest);
+                .advance(dest);
         }
         if !types.is_empty() {
             let _ = instructions.write_byte(dest, b')');

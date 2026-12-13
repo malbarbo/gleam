@@ -193,6 +193,14 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
+    /// Calls `function`, a conversion that is not needed when there is none.
+    pub(super) fn call_optional(&mut self, function: Option<FunctionId>) -> &mut Self {
+        match function {
+            Some(function) => self.call(function),
+            None => self,
+        }
+    }
+
     /// Calls `function`, as a tail call when `tail`.
     pub(super) fn call_maybe_tail(&mut self, function: FunctionId, tail: bool) -> &mut Self {
         if tail {
@@ -367,6 +375,11 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .i32_const(1)
             .i32_add()
             .local_set(local)
+    }
+
+    /// Adds the number on the stack to `local`.
+    pub(super) fn advance(&mut self, local: LocalId) -> &mut Self {
+        self.local_get(local).i32_add().local_set(local)
     }
 
     pub(super) fn global_as_non_null(&mut self, index: GlobalId) -> &mut Self {
