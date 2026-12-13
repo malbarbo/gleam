@@ -87,23 +87,12 @@ pub fn builtin_function_names() -> Vec<EcoString> {
 }
 
 const RUNTIME: &[&str] = &[
-    "bit_array_base16_decode",
-    "bit_array_base16_encode",
-    "bit_array_base64_decode",
-    "bit_array_base64_encode",
-    "bit_array_base64_url_decode",
-    "bit_array_base64_url_encode",
     "bit_array_bit_size",
     "bit_array_byte_at",
-    "bit_array_byte_size",
     "bit_array_compare",
     "bit_array_concat",
-    "bit_array_from_string",
-    "bit_array_inspect",
     "bit_array_is_utf8",
-    "bit_array_pad_to_bytes",
     "bit_array_slice",
-    "bit_array_starts_with",
     "bit_array_to_string",
     "dict_combine",
     "dict_delete",

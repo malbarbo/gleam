@@ -11,17 +11,16 @@ use super::{
 use crate::config::{WasmFloat, WasmInt};
 
 const BIT_ARRAY: &str = r#"
-@external(webassembly, "builtins", "bit_array_from_string")
-pub fn from_string(x: String) -> BitArray
+pub fn from_string(x: String) -> BitArray {
+  <<x:utf8>>
+}
 
 @external(webassembly, "builtins", "bit_array_bit_size")
 pub fn bit_size(x: BitArray) -> Int
 
-@external(webassembly, "builtins", "bit_array_byte_size")
-pub fn byte_size(x: BitArray) -> Int
-
-@external(webassembly, "builtins", "bit_array_pad_to_bytes")
-pub fn pad_to_bytes(x: BitArray) -> BitArray
+pub fn byte_size(x: BitArray) -> Int {
+  { bit_size(x) + 7 } / 8
+}
 
 @external(webassembly, "builtins", "bit_array_slice")
 pub fn slice(x: BitArray, position: Int, length: Int) -> Result(BitArray, Nil)
@@ -35,35 +34,11 @@ pub fn is_utf8(x: BitArray) -> Bool
 @external(webassembly, "builtins", "bit_array_to_string")
 pub fn to_string(x: BitArray) -> Result(String, Nil)
 
-@external(webassembly, "builtins", "bit_array_inspect")
-pub fn inspect(x: BitArray) -> String
-
 @external(webassembly, "builtins", "bit_array_compare")
 pub fn compare(a: BitArray, b: BitArray) -> Int
 
-@external(webassembly, "builtins", "bit_array_starts_with")
-pub fn starts_with(x: BitArray, prefix: BitArray) -> Bool
-
-@external(webassembly, "builtins", "bit_array_base64_encode")
-pub fn base64_encode(x: BitArray, padding: Bool) -> String
-
-@external(webassembly, "builtins", "bit_array_base64_decode")
-pub fn base64_decode(encoded: String) -> Result(BitArray, Nil)
-
-@external(webassembly, "builtins", "bit_array_base64_url_encode")
-pub fn base64_url_encode(x: BitArray, padding: Bool) -> String
-
-@external(webassembly, "builtins", "bit_array_base64_url_decode")
-pub fn base64_url_decode(encoded: String) -> Result(BitArray, Nil)
-
-@external(webassembly, "builtins", "bit_array_base16_encode")
-pub fn base16_encode(x: BitArray) -> String
-
-@external(webassembly, "builtins", "bit_array_base16_decode")
-pub fn base16_decode(encoded: String) -> Result(BitArray, Nil)
-
 @external(webassembly, "builtins", "_inspect")
-pub fn show(value: a) -> String
+pub fn inspect(value: a) -> String
 
 @external(webassembly, "builtins", "_hash")
 pub fn hash(value: a) -> Int
@@ -335,7 +310,7 @@ pub fn main() {
   echo <<>>
   echo <<1, 2, 3:2>>
   echo #(Box(<<"a":utf8>>), [<<255>>])
-  let _ = bit_array.show(<<1>>)
+  let _ = bit_array.inspect(<<1>>)
   Nil
 }
 "#);
@@ -400,16 +375,13 @@ pub fn main() {
     bit_array.concat([<<1:1>>, <<0:2>>, <<255>>, <<5:3>>]) == <<1:1, 0:2, 255, 5:3>>
   let assert "<<159, 61:size(6)>>" =
     bit_array.inspect(bit_array.concat([<<1:1>>, <<0:2>>, <<255>>, <<5:3>>]))
-  let assert True = bit_array.pad_to_bytes(<<1, 2>>) == <<1, 2>>
-  let assert True = bit_array.pad_to_bytes(<<1, 3:3>>) == <<1, 96>>
-  let assert True = bit_array.pad_to_bytes(bit_array.concat([<<15:4>>, <<1:3>>])) == <<242>>
   Nil
 }
 "#);
 }
 
 #[test]
-fn compare_and_starts_with() {
+fn compare() {
     let _ = run(r#"
 import bit_array
 
@@ -446,82 +418,6 @@ pub fn main() {
   let assert 1 = bit_array.compare(v, <<1, 2, 3:2>>)
   let assert 1 = bit_array.compare(u, <<1, 2>>)
   let assert True = bit_array.hash(u) == bit_array.hash(<<1, 2, 3:2>>)
-  let assert True = bit_array.starts_with(<<1, 2, 3, 4>>, <<1, 2>>)
-  let assert True = bit_array.starts_with(<<1, 2>>, <<>>)
-  let assert False = bit_array.starts_with(<<1, 2>>, <<1, 2, 3>>)
-  let assert True = bit_array.starts_with(<<1, 2>>, <<0:7>>)
-  let assert False = bit_array.starts_with(<<1, 2>>, <<1:7>>)
-  Nil
-}
-"#);
-}
-
-/// The results of Erlang and JavaScript.
-#[test]
-fn base64_and_base16() {
-    let _ = run(r#"
-import bit_array
-
-pub fn main() {
-  let assert "" = bit_array.base64_encode(<<>>, True)
-  let assert "QQ==" = bit_array.base64_encode(<<"A">>, True)
-  let assert "QQ" = bit_array.base64_encode(<<"A">>, False)
-  let assert "QUI=" = bit_array.base64_encode(<<"AB">>, True)
-  let assert "QUI" = bit_array.base64_encode(<<"AB">>, False)
-  let assert "QUJD" = bit_array.base64_encode(<<"ABC">>, False)
-  let assert "QUJDRA==" = bit_array.base64_encode(<<"ABCD">>, True)
-  let assert "//79/Ps=" = bit_array.base64_encode(<<255, 254, 253, 252, 251>>, True)
-  let assert "__79_Ps" = bit_array.base64_url_encode(<<255, 254, 253, 252, 251>>, False)
-  let assert "-_8=" = bit_array.base64_url_encode(<<251, 255>>, True)
-  // The last byte is padded with zeros.
-  let assert "gA==" = bit_array.base64_encode(<<1:1>>, True)
-  let assert "v+g=" = bit_array.base64_encode(<<5:3, 255, 1:2>>, True)
-  let assert <<_:3, rest:bits>> = <<1:3, "hello", 0:5>>
-  let assert "aGVsbG8A" = bit_array.base64_encode(rest, True)
-  let assert "68656C6C6F00" = bit_array.base16_encode(rest)
-  let assert "" = bit_array.base16_encode(<<>>)
-  let assert "FBFF" = bit_array.base16_encode(<<251, 255>>)
-  let assert "FFE0" = bit_array.base16_encode(<<255, 7:3>>)
-
-  let assert Ok(<<>>) = bit_array.base64_decode("")
-  let assert Ok(<<"A">>) = bit_array.base64_decode("QQ==")
-  let assert Ok(<<"A">>) = bit_array.base64_decode("QR==")
-  let assert Ok(<<"AB">>) = bit_array.base64_decode("QUJ=")
-  let assert Ok(<<"ABC">>) = bit_array.base64_decode("QUJD")
-  let assert Ok(<<"AB">>) = bit_array.base64_decode("QUJ")
-  let assert Ok(<<"hello world">>) = bit_array.base64_decode("aGVsbG8gd29ybGQ")
-  let assert Ok(<<251>>) = bit_array.base64_decode("+/==")
-  let assert Error(Nil) = bit_array.base64_decode("-_==")
-  let assert Ok(<<251>>) = bit_array.base64_url_decode("-_==")
-  let assert Ok(<<251>>) = bit_array.base64_url_decode("+/==")
-  let assert Ok(<<255, 254, 253, 252, 251>>) =
-    bit_array.base64_url_decode("__79/Ps")
-  // Spaces, tabs and line breaks are skipped, but the missing `=` are
-  // counted with them.
-  let assert Ok(<<"ABC">>) = bit_array.base64_decode("QU JD\n\n\n")
-  let assert Ok(<<"A">>) = bit_array.base64_decode("QQ=  =\r\n")
-  let assert Ok(<<"ABCA">>) = bit_array.base64_decode("QUJD\nQQ==\n\n\n")
-  let assert Error(Nil) = bit_array.base64_decode("QQ== ")
-  let assert Error(Nil) = bit_array.base64_decode("Q Q")
-  let assert Error(Nil) = bit_array.base64_decode("QQ =")
-  let assert Error(Nil) = bit_array.base64_decode("QQ\u{C}==")
-  let assert Error(Nil) = bit_array.base64_decode("Q")
-  let assert Error(Nil) = bit_array.base64_decode("Q===")
-  let assert Error(Nil) = bit_array.base64_decode("====")
-  let assert Error(Nil) = bit_array.base64_decode("=QQ=")
-  let assert Error(Nil) = bit_array.base64_decode("QQ=A")
-  let assert Error(Nil) = bit_array.base64_decode("QQ==QQ==")
-  let assert Error(Nil) = bit_array.base64_decode("ab$d")
-  let assert Error(Nil) = bit_array.base64_decode("é===")
-
-  let assert Ok(<<>>) = bit_array.base16_decode("")
-  let assert Ok(<<10>>) = bit_array.base16_decode("0a")
-  let assert Ok(<<0, 255, 16>>) = bit_array.base16_decode("00ff10")
-  let assert Ok(<<171, 205, 239>>) = bit_array.base16_decode("ABCDEF")
-  let assert Error(Nil) = bit_array.base16_decode("a")
-  let assert Error(Nil) = bit_array.base16_decode("0g")
-  let assert Error(Nil) = bit_array.base16_decode(" 0")
-  let assert Error(Nil) = bit_array.base16_decode("é0")
   Nil
 }
 "#);
@@ -1062,7 +958,7 @@ fn bytes_builtins_are_inlined() {
 import bit_array
 
 pub fn main() {
-  let bits = bit_array.concat([<<1:4>>, bit_array.from_string("ab")])
+  let bits = bit_array.concat([<<1:4>>, <<"ab":utf8>>])
   let _ = floats(1.5)
   let _ = read_floats(bits)
   bit_array.to_string(bits)
@@ -1110,17 +1006,17 @@ fn read_floats(bits: BitArray) -> Float {
 #[test]
 fn pattern_ints() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn ints(b: BitArray) -> String {
   case b {
     <<>> -> "empty"
-    <<a>> -> "one " <> show(a)
-    <<a, b>> -> "two " <> show(#(a, b))
+    <<a>> -> "one " <> inspect(a)
+    <<a, b>> -> "two " <> inspect(#(a, b))
     <<a:3, b:13-signed, c:5-little, d:11-little-signed, rest:bytes>> ->
-      "mixed " <> show(#(a, b, c, d, rest))
-    <<a:16, 0:1, rest:bits>> -> "16+0 " <> show(#(a, rest))
-    <<a:16-little, 1:1, rest:bits>> -> "16le+1 " <> show(#(a, rest))
+      "mixed " <> inspect(#(a, b, c, d, rest))
+    <<a:16, 0:1, rest:bits>> -> "16+0 " <> inspect(#(a, rest))
+    <<a:16-little, 1:1, rest:bits>> -> "16le+1 " <> inspect(#(a, rest))
     _ -> "other"
   }
 }
@@ -1128,7 +1024,7 @@ fn ints(b: BitArray) -> String {
 fn signed(b: BitArray) -> String {
   case b {
     <<a:8-signed, b:16-signed-little, c:7-signed, d:9-signed, e:1-signed, f:24-little-signed>> ->
-      show(#(a, b, c, d, e, f))
+      inspect(#(a, b, c, d, e, f))
     _ -> "other"
   }
 }
@@ -1156,20 +1052,20 @@ pub fn main() {
 #[test]
 fn pattern_literals() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn literals(b: BitArray) -> String {
   case b {
-    <<"GET ", rest:bytes>> -> "get " <> show(rest)
-    <<0x89, "PNG", rest:bits>> -> "png " <> show(rest)
-    <<1, 2, 3:4, 4:4-little, -1:8-signed, rest:bits>> -> "lits " <> show(rest)
-    <<"héllo":utf16, rest:bits>> -> "utf16 " <> show(rest)
-    <<"h€":utf32-little, rest:bits>> -> "utf32le " <> show(rest)
-    <<"ab":utf8, 1:1, x:7>> -> "ab+bit " <> show(x)
-    <<0x1234:16-little, x>> -> "le " <> show(x)
-    <<1000:12, x:4>> -> "12 " <> show(x)
-    <<"abc" as s, rest:bits>> -> "assign " <> s <> " " <> show(rest)
-    <<7 as n, rest:bits>> -> "assign int " <> show(#(n, rest))
+    <<"GET ", rest:bytes>> -> "get " <> inspect(rest)
+    <<0x89, "PNG", rest:bits>> -> "png " <> inspect(rest)
+    <<1, 2, 3:4, 4:4-little, -1:8-signed, rest:bits>> -> "lits " <> inspect(rest)
+    <<"héllo":utf16, rest:bits>> -> "utf16 " <> inspect(rest)
+    <<"h€":utf32-little, rest:bits>> -> "utf32le " <> inspect(rest)
+    <<"ab":utf8, 1:1, x:7>> -> "ab+bit " <> inspect(x)
+    <<0x1234:16-little, x>> -> "le " <> inspect(x)
+    <<1000:12, x:4>> -> "12 " <> inspect(x)
+    <<"abc" as s, rest:bits>> -> "assign " <> s <> " " <> inspect(rest)
+    <<7 as n, rest:bits>> -> "assign int " <> inspect(#(n, rest))
     <<-1, _:bits>> -> "never"
     <<256, _:bits>> -> "never"
     <<128:8-signed>> -> "never"
@@ -1210,14 +1106,14 @@ pub fn main() {
 #[test]
 fn pattern_floats() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn floats(b: BitArray) -> String {
   case b {
     <<1.5:float>> -> "lit 1.5"
     <<0.0:float>> -> "lit 0.0"
-    <<x:float>> -> "f64 " <> show(x)
-    <<x:16-float, _:bits>> -> "f16 first " <> show(x)
+    <<x:float>> -> "f64 " <> inspect(x)
+    <<x:16-float, _:bits>> -> "f16 first " <> inspect(x)
     <<_:float, _:bits>> -> "some float"
     _ -> "other"
   }
@@ -1225,23 +1121,23 @@ fn floats(b: BitArray) -> String {
 
 fn floats32(b: BitArray) -> String {
   case b {
-    <<0.5:32-float, x:32-float>> -> "half " <> show(x)
+    <<0.5:32-float, x:32-float>> -> "half " <> inspect(x)
     <<0.1:32-float, _:bits>> -> "never"
-    <<x:32-float-little, y:32-float>> -> show(#(x, y))
+    <<x:32-float-little, y:32-float>> -> inspect(#(x, y))
     _ -> "other"
   }
 }
 
 fn floats16(b: BitArray) -> String {
   case b {
-    <<x:16-float, y:16-float-little>> -> show(#(x, y))
+    <<x:16-float, y:16-float-little>> -> inspect(#(x, y))
     _ -> "other"
   }
 }
 
 fn sized(b: BitArray, n: Int) -> String {
   case b {
-    <<x:float-size(n), rest:bits>> -> show(#(x, rest))
+    <<x:float-size(n), rest:bits>> -> inspect(#(x, rest))
     _ -> "other"
   }
 }
@@ -1282,14 +1178,14 @@ pub fn main() {
 #[test]
 fn pattern_bits_and_sizes() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 const four = 4
 
 fn bits(b: BitArray) -> String {
   case b {
-    <<x:bits-size(four), y:bytes-size(1), rest:bytes>> -> "4+8 " <> show(#(x, y, rest))
-    <<len, payload:bytes-size(len), rest:bits>> -> "len " <> show(#(len, payload, rest))
+    <<x:bits-size(four), y:bytes-size(1), rest:bytes>> -> "4+8 " <> inspect(#(x, y, rest))
+    <<len, payload:bytes-size(len), rest:bits>> -> "len " <> inspect(#(len, payload, rest))
     _ -> "other"
   }
 }
@@ -1297,28 +1193,28 @@ fn bits(b: BitArray) -> String {
 fn sizes(b: BitArray, n: Int, z: Int) -> String {
   case b {
     <<a:size(n), b:size(a * 2 - 1), c:size(n * z), d:size({ a + n } - 4)-unit(2), rest:bits>> ->
-      show(#(a, b, c, d, rest))
+      inspect(#(a, b, c, d, rest))
     _ -> "other"
   }
 }
 
 fn division(b: BitArray, n: Int) -> String {
   case b {
-    <<a:size(8 / n), b:size(9 % n), rest:bits>> -> show(#(a, b, rest))
+    <<a:size(8 / n), b:size(9 % n), rest:bits>> -> inspect(#(a, b, rest))
     _ -> "other"
   }
 }
 
 fn negative(b: BitArray, n: Int) -> String {
   case b {
-    <<a:size(n), rest:bits>> -> show(#(a, rest))
+    <<a:size(n), rest:bits>> -> inspect(#(a, rest))
     _ -> "other"
   }
 }
 
 fn huge(b: BitArray, n: Int) -> String {
   case b {
-    <<_:4, a:size(n), _:bits>> -> show(a)
+    <<_:4, a:size(n), _:bits>> -> inspect(a)
     <<_:size(4_611_686_018_427_387_904)-unit(8), _:bits>> -> "never"
     <<_:size({ -1 }), _:bits>> -> "never"
     _ -> "other"
@@ -1360,7 +1256,7 @@ pub fn main() {
 #[test]
 fn pattern_codepoints() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 @external(webassembly, "builtins", "_utf_codepoint_to_int")
 fn int(codepoint: UtfCodepoint) -> Int
@@ -1368,23 +1264,23 @@ fn int(codepoint: UtfCodepoint) -> Int
 fn codepoints(b: BitArray) -> String {
   case b {
     <<c:utf8_codepoint, d:utf16_codepoint, e:utf32_codepoint-little>> ->
-      "all " <> show(#(int(c), int(d), int(e)))
-    <<c:utf8_codepoint, rest:bits>> -> "utf8 " <> show(#(int(c), rest))
+      "all " <> inspect(#(int(c), int(d), int(e)))
+    <<c:utf8_codepoint, rest:bits>> -> "utf8 " <> inspect(#(int(c), rest))
     _ -> "other"
   }
 }
 
 fn utf16(b: BitArray) -> String {
   case b {
-    <<c:utf16_codepoint-little, rest:bits>> -> "utf16le " <> show(#(int(c), rest))
+    <<c:utf16_codepoint-little, rest:bits>> -> "utf16le " <> inspect(#(int(c), rest))
     _ -> "other"
   }
 }
 
 fn last(b: BitArray) -> String {
   case b {
-    <<0, c:utf8_codepoint>> -> "last " <> show(int(c))
-    <<1, c:utf32_codepoint>> -> "last32 " <> show(int(c))
+    <<0, c:utf8_codepoint>> -> "last " <> inspect(int(c))
+    <<1, c:utf32_codepoint>> -> "last32 " <> inspect(int(c))
     _ -> "other"
   }
 }
@@ -1418,7 +1314,7 @@ pub fn main() {
 #[test]
 fn pattern_clauses() {
     let _ = run(r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn guards(b: BitArray) -> String {
   case b {
@@ -1432,15 +1328,15 @@ fn guards(b: BitArray) -> String {
 fn lets(b: BitArray) -> String {
   let assert <<a:4, b:bits>> = b
   let <<c:bits>> = b
-  show(#(a, b, c))
+  inspect(#(a, b, c))
 }
 
 fn tail(b: BitArray) -> String {
   case b {
     <<_:3, rest:bits>> ->
       case rest {
-        <<a:5, b:bytes>> -> "aligned " <> show(#(a, b))
-        <<a, b:bits>> -> "unaligned " <> show(#(a, b))
+        <<a:5, b:bytes>> -> "aligned " <> inspect(#(a, b))
+        <<a, b:bits>> -> "unaligned " <> inspect(#(a, b))
         _ -> "other"
       }
     _ -> "other"
@@ -1489,12 +1385,12 @@ pub fn main() {
 fn pattern_large_ints() {
     let result = run_wasm_with_config(
         r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn large(b: BitArray) -> String {
   case b {
     <<e:64-signed, f:64-little-signed, g:32, h:32-little-signed, i:size(70), _:bits>> ->
-      show(#(e, f, g, h, i))
+      inspect(#(e, f, g, h, i))
     _ -> "other"
   }
 }
@@ -1515,11 +1411,11 @@ pub fn main() {
 fn pattern_floats_of_32_bits() {
     let result = run_wasm_with_config(
         r##"
-import bit_array.{show}
+import bit_array.{inspect}
 
 fn floats(b: BitArray) -> String {
   case b {
-    <<1.5:float, x:32-float-little, y:16-float>> -> show(#(x, y))
+    <<1.5:float, x:32-float-little, y:16-float>> -> inspect(#(x, y))
     _ -> "other"
   }
 }
