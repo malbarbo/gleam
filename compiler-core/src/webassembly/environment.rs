@@ -34,8 +34,8 @@ impl<'a> Generator<'a> {
         let global_name = ecow::eco_format!("{module}#{name}:{type_}");
         self.function_once(global_name.clone(), |s| {
             s.imports_environment = true;
-            let (import_params, results) = s.environment_signature(&params, &return_);
-            let import = s.host_import(module, name, &import_params, &results);
+            let signature = s.environment_signature(&params, &return_);
+            let import = s.host_import(module, name, &signature.params, &signature.results);
             if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string()) {
                 s.code_environment_call(&global_name, import, &params, &return_)
             } else {
@@ -50,7 +50,7 @@ impl<'a> Generator<'a> {
         &mut self,
         params: &[Arc<Type>],
         return_: &Arc<Type>,
-    ) -> (Vec<ValType>, Vec<ValType>) {
+    ) -> Signature {
         let params = params
             .iter()
             .flat_map(|param| {
@@ -66,7 +66,7 @@ impl<'a> Generator<'a> {
         } else {
             vec![self.val_type(return_)]
         };
-        (params, results)
+        Signature { params, results }
     }
 
     /// Calls `import` with the arguments, a `String` copied to the arena,

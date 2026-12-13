@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 //! Links the functions of builtins-wasm into a generated module.
 //!
 //! The generated module refers to the exported functions of builtins-wasm
@@ -7,9 +10,6 @@
 //! table, global and data they need, and the emitted binary gets the bodies of
 //! builtins-wasm in place of the stubs. builtins-wasm is parsed only once,
 //! and its code never goes through walrus.
-
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 // The matches on sections and instructions only care about a few of them.
 #![allow(clippy::wildcard_enum_match_arm)]
@@ -47,21 +47,39 @@ pub(super) const BUILTINS_WASM: &[u8] = include_bytes!(
 );
 
 struct Builtins {
-    types: Vec<(Vec<ValType>, Vec<ValType>)>,
+    types: Vec<Signature>,
     /// The imported functions, first in the index space of the functions.
     imports: Vec<Import>,
     /// The defined functions, after the imported ones.
     functions: Vec<Function>,
     memory: u64,
-    table: (u64, Option<u64>),
-    /// The offset and the functions of the active element segments.
-    elements: Vec<(i32, Vec<u32>)>,
+    table: TableLimits,
+    /// The active element segments, with their functions.
+    elements: Vec<Segment<Vec<u32>>>,
     /// The initial value of the stack pointer, the only global.
     global: i32,
-    /// The offset and the bytes of the active data segments.
-    data: Vec<(i32, Range<usize>)>,
+    /// The active data segments, with the range of their bytes in
+    /// `BUILTINS_WASM`.
+    data: Vec<Segment<Range<usize>>>,
     /// The name and the data of the custom sections that are kept.
     customs: Vec<(&'static str, &'static [u8])>,
+}
+
+/// The type of a function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Signature {
+    pub(super) params: Vec<ValType>,
+    pub(super) results: Vec<ValType>,
+}
+
+struct TableLimits {
+    initial: u64,
+    maximum: Option<u64>,
+}
+
+struct Segment<T> {
+    offset: i32,
+    items: T,
 }
 
 struct Import {
@@ -92,7 +110,10 @@ impl Builtins {
             imports: vec![],
             functions: vec![],
             memory: 0,
-            table: (0, None),
+            table: TableLimits {
+                initial: 0,
+                maximum: None,
+            },
             elements: vec![],
             global: 0,
             data: vec![],
@@ -106,10 +127,10 @@ impl Builtins {
                 Payload::TypeSection(reader) => {
                     for type_ in reader.into_iter_err_on_gc_types() {
                         let type_ = type_.expect("valid builtins wasm");
-                        builtins.types.push((
-                            type_.params().iter().map(val_type).collect(),
-                            type_.results().iter().map(val_type).collect(),
-                        ));
+                        builtins.types.push(Signature {
+                            params: type_.params().iter().map(val_type).collect(),
+                            results: type_.results().iter().map(val_type).collect(),
+                        });
                     }
                 }
                 Payload::ImportSection(reader) => {
@@ -138,7 +159,10 @@ impl Builtins {
                         .ok()
                         .expect("builtins wasm to have one table")
                         .expect("valid builtins wasm");
-                    builtins.table = (table.ty.initial, table.ty.maximum);
+                    builtins.table = TableLimits {
+                        initial: table.ty.initial,
+                        maximum: table.ty.maximum,
+                    };
                 }
                 Payload::MemorySection(reader) => {
                     let memory = reader
@@ -179,13 +203,13 @@ impl Builtins {
                         let wasmparser::ElementItems::Functions(functions) = element.items else {
                             panic!("builtins wasm to have only function elements");
                         };
-                        builtins.elements.push((
-                            const_i32(&offset_expr),
-                            functions
+                        builtins.elements.push(Segment {
+                            offset: const_i32(&offset_expr),
+                            items: functions
                                 .into_iter()
                                 .collect::<Result<_, _>>()
                                 .expect("valid builtins wasm"),
-                        ));
+                        });
                     }
                 }
                 Payload::DataSection(reader) => {
@@ -199,9 +223,10 @@ impl Builtins {
                             panic!("builtins wasm to have only active data");
                         };
                         let start = data.data.as_ptr() as usize - wasm.as_ptr() as usize;
-                        builtins
-                            .data
-                            .push((const_i32(&offset_expr), start..start + data.data.len()));
+                        builtins.data.push(Segment {
+                            offset: const_i32(&offset_expr),
+                            items: start..start + data.data.len(),
+                        });
                     }
                 }
                 Payload::CodeSectionEntry(body) => {
@@ -233,9 +258,9 @@ impl Builtins {
             function.name = names.remove(&index);
             function.export = exports.remove(&index);
             function.data = addresses(&function.body).any(|address| {
-                builtins.data.iter().any(|(offset, range)| {
-                    let start = *offset as u32 as u64;
-                    (start..start + range.len() as u64).contains(&address)
+                builtins.data.iter().any(|segment| {
+                    let start = segment.offset as u32 as u64;
+                    (start..start + segment.items.len() as u64).contains(&address)
                 })
             });
         }
@@ -252,7 +277,7 @@ impl Builtins {
         self.imports.get(index as usize).expect("import index")
     }
 
-    fn type_(&self, index: u32) -> &(Vec<ValType>, Vec<ValType>) {
+    fn type_(&self, index: u32) -> &Signature {
         self.types.get(index as usize).expect("type index")
     }
 }
@@ -360,7 +385,7 @@ fn const_i32(expr: &wasmparser::ConstExpr<'_>) -> i32 {
 #[derive(Debug)]
 pub(super) struct Linker {
     memory: MemoryId,
-    /// The stubs and the index of their function in builtins-wasm.
+    /// The index in builtins-wasm of each exported function, and its stub.
     stubs: Vec<(u32, FunctionId)>,
     /// The function that sets the stack pointer to its initial value, see
     /// `reset_stack_pointer`.
@@ -411,13 +436,9 @@ impl Linker {
         self.memory
     }
 
-    /// The params and results of the function `name` of the module `module`
+    /// The type of the function `name` of the module `module`
     /// that builtins-wasm imports, if it imports one.
-    pub(super) fn import_type(
-        &self,
-        module: &str,
-        name: &str,
-    ) -> Option<&(Vec<ValType>, Vec<ValType>)> {
+    pub(super) fn import_type(&self, module: &str, name: &str) -> Option<&Signature> {
         let builtins = &*BUILTINS;
         builtins
             .imports
@@ -434,20 +455,15 @@ impl Linker {
             .add(MEMORY_EXPORT, ExportItem::Memory(self.memory));
     }
 
-    /// The exported functions of builtins-wasm: their name, stub, params and
-    /// results.
-    pub(super) fn exports(
-        &self,
-    ) -> impl Iterator<Item = (&str, FunctionId, &[ValType], &[ValType])> {
+    /// The exported functions of builtins-wasm: their name, stub and type.
+    pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &Signature)> {
         let builtins = &*BUILTINS;
         self.stubs.iter().map(|&(index, id)| {
             let function = builtins.function(index).expect("defined function");
-            let (params, results) = builtins.type_(function.type_);
             (
                 function.export.as_deref().expect("exported function"),
                 id,
-                params.as_slice(),
-                results.as_slice(),
+                builtins.type_(function.type_),
             )
         })
     }
@@ -477,8 +493,8 @@ impl Linker {
             let mut callees = function.calls.clone();
             if function.indirect && !indirect {
                 indirect = true;
-                for (_, elements) in &builtins.elements {
-                    callees.extend(elements.iter().copied());
+                for segment in &builtins.elements {
+                    callees.extend(segment.items.iter().copied());
                 }
             }
             for callee in callees {
@@ -516,7 +532,7 @@ impl Linker {
         let mut types = HashMap::new();
         let mut type_id = |module: &mut walrus::Module, index: u32| {
             *types.entry(index).or_insert_with(|| {
-                let (params, results) = builtins.type_(index);
+                let Signature { params, results } = builtins.type_(index);
                 module.types.add(params, results)
             })
         };
@@ -567,18 +583,19 @@ impl Linker {
         let table = indirect.then(|| {
             let table = module.tables.add_local(
                 false,
-                builtins.table.0,
-                builtins.table.1,
+                builtins.table.initial,
+                builtins.table.maximum,
                 RefType::FUNCREF,
             );
-            for (offset, elements) in &builtins.elements {
+            for segment in &builtins.elements {
                 let _ = module.elements.add(
                     ElementKind::Active {
                         table,
-                        offset: ConstExpr::Value(Value::I32(*offset)),
+                        offset: ConstExpr::Value(Value::I32(segment.offset)),
                     },
                     ElementItems::Functions(
-                        elements
+                        segment
+                            .items
                             .iter()
                             .map(|e| *functions.get(e).expect("reached element"))
                             .collect(),
@@ -588,14 +605,14 @@ impl Linker {
             table
         });
         if data {
-            for (offset, range) in &builtins.data {
+            for segment in &builtins.data {
                 let _ = module.data.add(
                     DataKind::Active {
                         memory,
-                        offset: ConstExpr::Value(Value::I32(*offset)),
+                        offset: ConstExpr::Value(Value::I32(segment.offset)),
                     },
                     BUILTINS_WASM
-                        .get(range.clone())
+                        .get(segment.items.clone())
                         .expect("data range")
                         .to_vec(),
                 );
@@ -624,7 +641,7 @@ pub(super) struct Link(Option<Arc<OnceLock<Indexes>>>);
 /// Adds to `module` a function with the signature of `function` and an
 /// `unreachable` body.
 fn stub(module: &mut walrus::Module, function: &Function) -> FunctionId {
-    let (params, results) = BUILTINS.type_(function.type_);
+    let Signature { params, results } = BUILTINS.type_(function.type_);
     let mut builder = FunctionBuilder::new(&mut module.types, params, results);
     if let Some(name) = &function.name {
         let _ = builder.name(name.clone());
@@ -648,8 +665,10 @@ struct Ids {
 pub(super) struct Indexes {
     functions: HashMap<u32, u32>,
     types: HashMap<u32, u32>,
-    global: u32,
-    table: u32,
+    /// `None` when no function that the module reaches uses it.
+    global: Option<u32>,
+    /// `None` when no function that the module reaches uses it.
+    table: Option<u32>,
     memory: u32,
 }
 
@@ -680,8 +699,8 @@ impl walrus::CustomSection for IndexesSection {
                 .iter()
                 .map(|(&index, &id)| (index, ids.get_type_index(id)))
                 .collect(),
-            global: self.ids.global.map_or(0, |id| ids.get_global_index(id)),
-            table: self.ids.table.map_or(0, |id| ids.get_table_index(id)),
+            global: self.ids.global.map(|id| ids.get_global_index(id)),
+            table: self.ids.table.map(|id| ids.get_table_index(id)),
             memory: ids.get_memory_index(self.ids.memory),
         });
         Cow::Borrowed(&[])
@@ -766,11 +785,11 @@ impl Reencode for Relocation<'_> {
     }
 
     fn global_index(&mut self, _global: u32) -> Result<u32, ReencodeError<Infallible>> {
-        Ok(self.indexes.global)
+        Ok(self.indexes.global.expect("reached global"))
     }
 
     fn table_index(&mut self, _table: u32) -> Result<u32, ReencodeError<Infallible>> {
-        Ok(self.indexes.table)
+        Ok(self.indexes.table.expect("reached table"))
     }
 
     fn memory_index(&mut self, _memory: u32) -> Result<u32, ReencodeError<Infallible>> {

@@ -194,16 +194,14 @@ const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "aren
 
 impl<'a> Generator<'a> {
     pub(super) fn functions_external(&mut self) -> Result<(), Error> {
-        let mut available: HashMap<EcoString, (Vec<ValType>, Vec<ValType>)> = HashMap::new();
-        let func_info: Vec<(EcoString, FunctionId, Vec<ValType>, Vec<ValType>)> = self
+        let available: HashMap<EcoString, Signature> = self
             .linker
             .exports()
-            .map(|(name, id, params, results)| (name.into(), id, params.to_vec(), results.to_vec()))
+            .map(|(name, id, signature)| {
+                let _ = self.rust_functions.insert(name.into(), id);
+                (name.into(), signature.clone())
+            })
             .collect();
-        for (name, id, params, results) in func_info {
-            let _ = self.rust_functions.insert(name.clone(), id);
-            let _ = available.insert(name, (params, results));
-        }
 
         // Validate external function signatures
         self.validate_externals(&available)
@@ -211,7 +209,7 @@ impl<'a> Generator<'a> {
 
     fn validate_externals(
         &mut self,
-        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+        available: &HashMap<EcoString, Signature>,
     ) -> Result<(), Error> {
         for function in &self.program.module.definitions.functions {
             if let Some((module, name, location)) = &function.external_webassembly {
@@ -242,15 +240,15 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         location: SrcSpan,
     ) -> Result<(), Error> {
-        let Some((params, results)) = self.linker.import_type(WASI_MODULE, name).cloned() else {
+        let Some(expected) = self.linker.import_type(WASI_MODULE, name).cloned() else {
             return Ok(());
         };
-        let (got_params, got_results) =
+        let got =
             self.environment_signature(&function_params_types(function), &function.return_type);
-        if (&got_params, &got_results) == (&params, &results) {
+        if got == expected {
             return Ok(());
         }
-        let signature = |params: &[ValType], results: &[ValType]| -> EcoString {
+        let signature = |Signature { params, results }: &Signature| -> EcoString {
             ecow::eco_format!(
                 "({}) -> ({})",
                 params.iter().map(|p| format!("{p:?}")).join(", "),
@@ -260,8 +258,8 @@ impl<'a> Generator<'a> {
         Err(Error::WrongWasiFunctionSignature {
             location,
             name: name.clone(),
-            expected: signature(&params, &results),
-            got: signature(&got_params, &got_results),
+            expected: signature(&expected),
+            got: signature(&got),
         })
     }
 
@@ -271,7 +269,7 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+        available: &HashMap<EcoString, Signature>,
     ) -> Result<(), Error> {
         let wrong_signature = |expected: &str| Error::WrongBuiltinFunctionSignature {
             location: function.location,
@@ -414,9 +412,9 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+        available: &HashMap<EcoString, Signature>,
     ) -> Result<(), Error> {
-        let (params, results) = available.get(name).expect("a function of builtins-wasm");
+        let signature = available.get(name).expect("a function of builtins-wasm");
         let arguments = function
             .arguments
             .iter()
@@ -425,15 +423,13 @@ impl<'a> Generator<'a> {
         let return_ = &function.return_type;
         let is_external = arguments.iter().all(|type_| self.is_external_type(type_))
             && (return_.is_nil() || self.is_external_type(return_));
-        if is_external
-            && self.environment_signature(&arguments, return_) == (params.clone(), results.clone())
-        {
+        if is_external && self.environment_signature(&arguments, return_) == *signature {
             return Ok(());
         }
         Err(Error::WrongBuiltinFunctionSignature {
             location: function.location,
             name: name.clone(),
-            expected: wasm_signature(params, results),
+            expected: wasm_signature(signature),
             got: self.type_pretty_name(&function_type(function)),
         })
     }
@@ -442,7 +438,7 @@ impl<'a> Generator<'a> {
         &self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
+        available: &HashMap<EcoString, Signature>,
     ) -> Result<(), Error> {
         let params = function
             .arguments
@@ -469,8 +465,8 @@ impl<'a> Generator<'a> {
             return Err(Error::WrongBuiltinFunctionSignature {
                 location: function.location,
                 name: name.clone(),
-                expected: wasm_signature(&got.0, &got.1),
-                got: wasm_signature(&expected.0, &expected.1),
+                expected: wasm_signature(got),
+                got: wasm_signature(&expected),
             });
         }
         Ok(())
@@ -565,7 +561,7 @@ impl<'a> Generator<'a> {
 }
 
 /// The type of a wasm function as a message shows it, `fn(I32) -> Nil`.
-fn wasm_signature(params: &[ValType], results: &[ValType]) -> EcoString {
+fn wasm_signature(Signature { params, results }: &Signature) -> EcoString {
     let names = |types: &[ValType]| types.iter().map(|type_| format!("{type_:?}")).join(", ");
     let result = if results.is_empty() {
         "Nil".into()
@@ -616,7 +612,7 @@ mod tests {
     fn builtins_wasm_has_its_functions() {
         let mut module = walrus::Module::default();
         let linker = link::Linker::new(&mut module);
-        let is_exported = |name: &str| linker.exports().any(|(export, _, _, _)| export == name);
+        let is_exported = |name: &str| linker.exports().any(|(export, ..)| export == name);
         let is_kind = |kind| matches!(kind, Implementation::Rust | Implementation::RustNumbers);
         assert_eq!(missing(is_kind, is_exported), Vec::<&str>::new());
     }

@@ -76,10 +76,7 @@ fn abi_expect(type_: &Arc<Type>) -> Abi {
 }
 
 /// The signature the Rust function must have for a Gleam function type.
-pub(super) fn rust_signature(
-    params: &[Arc<Type>],
-    return_: &Arc<Type>,
-) -> Option<(Vec<ValType>, Vec<ValType>)> {
+pub(super) fn rust_signature(params: &[Arc<Type>], return_: &Arc<Type>) -> Option<Signature> {
     let mut wasm_params = vec![];
     for param in params {
         match param_abi(param)? {
@@ -97,7 +94,10 @@ pub(super) fn rust_signature(
             vec![]
         }
     };
-    Some((wasm_params, results))
+    Some(Signature {
+        params: wasm_params,
+        results,
+    })
 }
 
 impl<'a> Generator<'a> {

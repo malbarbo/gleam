@@ -86,6 +86,7 @@ use hash::*;
 use hooks::*;
 use instructions::*;
 use js_string::*;
+use link::Signature;
 use literals::validate_numeric_literals;
 use local_functions::*;
 use memory::*;
