@@ -20,12 +20,6 @@ pub(super) const DICT_MODULE: &str = "builtins/dict";
 const STRING_TREE_MODULE: &str = "builtins/string_tree";
 const ARRAY_MODULE: &str = "builtins/array";
 
-/// The representation of `AnyRef`, a value of any type.
-pub(super) const ANYREF: ValType = ValType::Ref(RefType {
-    nullable: true,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Any),
-});
-
 /// How `dynamic_cast(T)` turns a value into a `Dynamic`.
 enum Cast {
     /// `T` is `Dynamic`.

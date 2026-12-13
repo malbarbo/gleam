@@ -12,16 +12,6 @@ const BUILTINS_MODULE: &str = "wasm:js-string";
 /// `wasm_host.mjs`: an import of this module is the string of its name.
 const CONSTANTS_MODULE: &str = "'";
 
-pub(super) const EXTERNREF: ValType = ValType::Ref(RefType {
-    nullable: true,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
-});
-
-const EXTERN: ValType = ValType::Ref(RefType {
-    nullable: false,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Extern),
-});
-
 /// `String` is a JavaScript string in a `(ref extern)`, operated with the
 /// builtins of `wasm:js-string`, so it crosses to the host without a copy and
 /// `<>` uses the ropes of the engine. The literals are imported, and the

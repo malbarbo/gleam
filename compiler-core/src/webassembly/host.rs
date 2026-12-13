@@ -989,9 +989,3 @@ fn js_function_capture(generator: &Generator<'_>) -> Capture {
 /// The module of the functions of the host that create and call JavaScript
 /// values, see `runtime/js.gleam`.
 pub(super) const GLEAM_JS: &str = "gleam:js";
-
-/// The representation of a JavaScript function that calls a wasm function.
-pub(super) const FUNCREF: ValType = ValType::Ref(RefType {
-    nullable: true,
-    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Func),
-});
