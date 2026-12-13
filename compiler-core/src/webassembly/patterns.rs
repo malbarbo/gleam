@@ -23,16 +23,11 @@ impl Match {
 /// A matched tuple or record, held in the local `value`, whose fields are
 /// matched against sub-patterns.
 #[derive(Clone, Copy)]
-pub(super) enum Fields<'a> {
-    Struct {
-        value: LocalId,
-        record: &'a Record,
-    },
-    /// A union variant, referenced as its supertype.
-    Variant {
-        value: LocalId,
-        record: &'a Record,
-    },
+pub(super) struct Fields<'a> {
+    value: LocalId,
+    record: &'a Record,
+    /// The value is a variant, referenced as the struct of its union.
+    is_variant: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -202,9 +197,10 @@ impl<'a> Generator<'a> {
                 let _ = instructions.local_set(value).patterns(
                     self,
                     match_,
-                    Fields::Struct {
+                    Fields {
                         value,
                         record: &record,
+                        is_variant: false,
                     },
                     elements.iter(),
                 );
@@ -347,9 +343,10 @@ impl<'a> Generator<'a> {
                 let _ = instructions.local_set(value).patterns(
                     self,
                     match_,
-                    Fields::Struct {
+                    Fields {
                         value,
                         record: &record,
+                        is_variant: false,
                     },
                     arguments.iter().map(|arg| &arg.value),
                 );
@@ -385,9 +382,10 @@ impl<'a> Generator<'a> {
                             .br_if(match_.fail_target);
                     }
                 }
-                let fields = Fields::Variant {
+                let fields = Fields {
                     value: right,
                     record: &record,
+                    is_variant: true,
                 };
                 let _ = instructions.patterns(
                     self,
@@ -449,23 +447,29 @@ impl<'a> Generator<'a> {
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'b Pattern<Arc<Type>>>,
     ) {
+        let Fields {
+            value,
+            record,
+            is_variant,
+        } = fields;
         for (index, element) in elements
             .into_iter()
             .enumerate()
             .filter(|(_, element)| !element.is_discard())
         {
-            let (Fields::Struct { record, .. } | Fields::Variant { record, .. }) = fields;
-            let type_index = record.type_index;
-            let _ = match (fields, record.field(index).index) {
-                (_, None) => instructions.i32_const(0),
-                (Fields::Struct { value, .. }, Some(field)) => {
-                    instructions.local_get(value).struct_get(type_index, field)
+            match record.field(index).index {
+                None => {
+                    let _ = instructions.i32_const(0);
                 }
-                (Fields::Variant { value, .. }, Some(field)) => instructions
-                    .local_get(value)
-                    .ref_cast_non_null(HeapType::Concrete(type_index))
-                    .struct_get(type_index, field),
-            };
+                Some(field) => {
+                    let _ = instructions.local_get(value);
+                    if is_variant {
+                        let _ =
+                            instructions.ref_cast_non_null(HeapType::Concrete(record.type_index));
+                    }
+                    let _ = instructions.struct_get(record.type_index, field);
+                }
+            }
             self._pattern(match_, instructions, element);
         }
     }
