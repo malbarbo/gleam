@@ -49,6 +49,29 @@ impl<'a, 'b> Instructions<'a, 'b> {
             .i64_extend_i32_u()
     }
 
+    /// `[] -> [word]`: the word of `words` that has the byte `i`.
+    fn words_load(&mut self, words: LocalId, i: LocalId) -> &mut Self {
+        let index = self.repr.words.index;
+        self.local_get(words)
+            .local_get(i)
+            .i32_const(3)
+            .i32_shr_u()
+            .array_get(index)
+    }
+
+    /// `[] -> [word]`: the bytes from the byte `i` in its word of `words`, from
+    /// the most significant one.
+    fn words_load_from(&mut self, words: LocalId, i: LocalId) -> &mut Self {
+        self.words_load(words, i)
+            .local_get(i)
+            .i32_const(7)
+            .i32_and()
+            .i32_const(3)
+            .i32_shl()
+            .i64_extend_i32_u()
+            .i64_shl()
+    }
+
     /// `[words, i] -> [byte]`: the byte `i` of `words`, with the local `i`
     /// for `i`.
     pub(super) fn words_get_byte(&mut self, i: LocalId) -> &mut Self {
@@ -118,14 +141,7 @@ impl<'a> Generator<'a> {
             .local_set(words)
             .i32_const(0)
             .local_set(at);
-        self.words_pack(&mut instructions, words, at, len, |instructions, k| {
-            let _ = instructions
-                .local_get(bytes)
-                .local_get(off)
-                .local_get(k)
-                .i32_add()
-                .bytes_get();
-        });
+        self.words_pack_bytes(&mut instructions, words, at, bytes, off, len);
         let _ = instructions
             .local_get(words)
             .local_get(len)
@@ -156,7 +172,23 @@ impl<'a> Generator<'a> {
             .int_to_i32()
             .local_set(at)
             .string_utf8_view(s, bytes, off, len);
-        self.words_pack(&mut instructions, words, at, len, |instructions, k| {
+        self.words_pack_bytes(&mut instructions, words, at, bytes, off, len);
+        let _ = instructions.i32_const(0);
+        function.finish(self)
+    }
+
+    /// Writes `bytes[off..off + len]` to `words` from the byte `at`, see
+    /// `words_pack`.
+    fn words_pack_bytes(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        words: LocalId,
+        at: LocalId,
+        bytes: LocalId,
+        off: LocalId,
+        len: LocalId,
+    ) {
+        self.words_pack(instructions, words, at, len, |instructions, k| {
             let _ = instructions
                 .local_get(bytes)
                 .local_get(off)
@@ -164,8 +196,6 @@ impl<'a> Generator<'a> {
                 .i32_add()
                 .bytes_get();
         });
-        let _ = instructions.i32_const(0);
-        function.finish(self)
     }
 
     /// `bytes_to_string(words, start, size)`: the string of the `size`
@@ -277,12 +307,7 @@ impl<'a> Generator<'a> {
             .local_get(i).local_get(end).i32_lt_u()
             .if_(|then| {
                 let _ = then
-                    .local_get(words)
-                    .local_get(i).i32_const(3).i32_shr_u()
-                    .array_get(words_index)
-                    .local_get(i).i32_const(7).i32_and().i32_const(3).i32_shl()
-                    .i64_extend_i32_u()
-                    .i64_shl()
+                    .words_load_from(words, i)
                     .local_set(word);
             })
             .loop_(InstrSeqType::Simple(None), |loop_s| {
@@ -295,9 +320,7 @@ impl<'a> Generator<'a> {
                     .local_get(i).i32_const(7).i32_and().i32_eqz()
                     .if_(|then| {
                         let _ = then
-                            .local_get(words)
-                            .local_get(i).i32_const(3).i32_shr_u()
-                            .array_get(words_index)
+                            .words_load(words, i)
                             .local_set(word)
                             // 8 ASCII bytes
                             .local_get(need).i32_eqz()
@@ -688,23 +711,6 @@ impl<'a> Generator<'a> {
         let byte = self.wasm_local(ValType::I32);
         let kk = self.wasm_local(ValType::I32);
         let words_index = self.repr.words.index;
-        // The word of the byte `i`, from it.
-        let load = |instructions: &mut Instructions<'_, '_>| {
-            let _ = instructions
-                .local_get(words)
-                .local_get(i)
-                .i32_const(3)
-                .i32_shr_u()
-                .array_get(words_index)
-                .local_get(i)
-                .i32_const(7)
-                .i32_and()
-                .i32_const(3)
-                .i32_shl()
-                .i64_extend_i32_u()
-                .i64_shl()
-                .local_set(word);
-        };
         #[rustfmt::skip]
         let _ = instructions
             .i32_const(0).local_set(k)
@@ -722,9 +728,7 @@ impl<'a> Generator<'a> {
                         .i32_and()
                         .if_(|then| {
                             let _ = then
-                                .local_get(words)
-                                .local_get(i).i32_const(3).i32_shr_u()
-                                .array_get(words_index)
+                                .words_load(words, i)
                                 .local_set(word);
                             for t in 0..8 {
                                 let _ = then
@@ -746,7 +750,9 @@ impl<'a> Generator<'a> {
                         .local_get(k).i32_eqz()
                         .local_get(i).i32_const(7).i32_and().i32_eqz()
                         .i32_or()
-                        .if_(load)
+                        .if_(|then| {
+                            let _ = then.words_load_from(words, i).local_set(word);
+                        })
                         .local_get(word).i64_const(56).i64_shr_u().i32_wrap_i64()
                         .local_set(byte)
                         .local_get(word).i64_const(8).i64_shl().local_set(word);
