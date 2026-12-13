@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! The functions that the compiler generates, each one once: the ones that the
+//! generated code calls, such as the equality of a type, and the ones that a
+//! program declares as an `@external` of the module `"builtins"`.
+
 use super::*;
 use strum::{EnumIter, IntoStaticStr};
 

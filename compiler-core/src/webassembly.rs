@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2025 The Gleam contributors
 
+//! The WebAssembly backend, which generates a WasmGC module for a program.
+//! `module` is its entry, and `Generator` has the state of a module that is
+//! being generated. Each file of `webassembly/` has the part of the generator
+//! of one subject.
+
 #![allow(clippy::todo)]
+
 mod array;
 mod asserts;
 mod bit_array;
@@ -53,12 +59,13 @@ mod unions;
 mod wasm_types;
 mod words;
 
-use environment::is_environment_module;
+#[cfg(test)]
+mod tests;
+
 pub use environment::{is_environment_param, is_environment_result, is_wasm_number};
 pub use externals::{ExternalModule, builtin_function_names};
 pub use lines::{Lines, LinesFunction};
-#[cfg(test)]
-mod tests;
+pub use runtime::{RuntimeModule, modules as runtime_modules};
 
 use array::*;
 use asserts::assert_function;
@@ -71,6 +78,7 @@ use constants::*;
 use constructors::*;
 use custom_types::*;
 use dynamic::*;
+use environment::is_environment_module;
 use externals::*;
 use functions::*;
 use glue::*;
@@ -86,23 +94,8 @@ use overflow::{IntOperation, divisor_is_safe};
 use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, STACK_OVERFLOW_TRY, run_error_type,
 };
-use runtime::RUNTIME_PACKAGE;
-pub use runtime::{RuntimeModule, modules as runtime_modules};
-
-/// The module that runs the WebAssembly programs in a JavaScript runtime,
-/// providing the functions they import. Every package reaches it through its
-/// `gleam.mjs`, like the prelude on JavaScript.
-pub const HOST: &str = include_str!("../templates/wasm_host.mjs");
-
-/// The location of `HOST` in the build directory of the target.
-pub const HOST_FILE: &str = "host.mjs";
-
-/// The `gleam.mjs` of a package, which gives its FFI modules the JavaScript
-/// prelude, with the classes of the values they receive and return, and the
-/// host.
-pub const PACKAGE_PRELUDE: &str =
-    "export * from \"../prelude.mjs\";\nexport * from \"../host.mjs\";\n";
 use patterns::*;
+use runtime::RUNTIME_PACKAGE;
 use scope::*;
 use specialization::*;
 use string::*;
@@ -158,20 +151,29 @@ use crate::{
 };
 use src_span::{LineNumbers, SrcSpan};
 
+/// The module that runs the WebAssembly programs in a JavaScript runtime,
+/// providing the functions they import. Every package reaches it through its
+/// `gleam.mjs`, like the prelude on JavaScript.
+pub const HOST: &str = include_str!("../templates/wasm_host.mjs");
+
+/// The location of `HOST` in the build directory of the target.
+pub const HOST_FILE: &str = "host.mjs";
+
+/// The `gleam.mjs` of a package, which gives its FFI modules the JavaScript
+/// prelude, with the classes of the values they receive and return, and the
+/// host.
+pub const PACKAGE_PRELUDE: &str =
+    "export * from \"../prelude.mjs\";\nexport * from \"../host.mjs\";\n";
+
 const MAIN: &str = "main";
 const INSPECT: &str = "inspect";
 
 const EXIT: &str = "_exit";
 const PRINT: &str = "_print";
-
 const I32_TO_STR: &str = "_i32_to_str";
-
 const I64_TO_STR: &str = "_i64_to_str";
-
 const F32_TO_STR: &str = "_f32_to_str";
-
 const F64_TO_STR: &str = "_f64_to_str";
-
 const UTF_CODEPOINT_REPR: &str = "_utf_codepoint_repr";
 
 const STDERR: i32 = 2;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! The names in scope in a function, and the wasm locals that its code needs.
+
 use ecow::EcoString;
 use std::{cell::RefCell, collections::HashMap, ptr, rc::Rc, sync::Arc};
 use walrus::{FunctionId, GlobalId, LocalId, ValType};

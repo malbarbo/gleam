@@ -45,7 +45,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[a, b] -> [Bool]`, returning the result: a tail call when the
     /// equality is a call.
-    pub(super) fn eq_tail(&mut self, eq: Eq) -> &mut Self {
+    fn eq_tail(&mut self, eq: Eq) -> &mut Self {
         match eq {
             Eq::Call(func) => self.return_call(func),
             Eq::I32 | Eq::Int | Eq::Float | Eq::I64 | Eq::F32 | Eq::F64 | Eq::Ref => self.eq(eq),

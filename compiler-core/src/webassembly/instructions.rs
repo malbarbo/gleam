@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! The builder of the functions: `Instructions` adds to the one of walrus what
+//! depends on how the values are represented and on the function that is being
+//! generated.
+
 use super::*;
 
 pub(super) struct Function {

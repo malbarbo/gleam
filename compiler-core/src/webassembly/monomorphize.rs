@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! The types of a function where it is used: `Monomorphizer` replaces the type
+//! variables of its code by them.
+
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

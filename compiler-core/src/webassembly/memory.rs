@@ -8,13 +8,13 @@
 use super::*;
 
 impl<'a, 'b> Instructions<'a, 'b> {
-    pub(super) fn memory_size(&mut self) -> &mut Self {
+    fn memory_size(&mut self) -> &mut Self {
         let memory = self.repr.memory.expect("memory available");
         let _ = self.seq.as_mut().memory_size(memory);
         self
     }
 
-    pub(super) fn memory_grow(&mut self) -> &mut Self {
+    fn memory_grow(&mut self) -> &mut Self {
         let memory = self.repr.memory.expect("memory available");
         let _ = self.seq.as_mut().memory_grow(memory);
         self

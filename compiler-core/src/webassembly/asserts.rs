@@ -41,7 +41,7 @@ impl AssertFunction {
 }
 
 /// `fn(String, String, Int, fn() -> Nil) -> Nil`.
-pub(super) fn assert_function_type() -> Arc<Type> {
+fn assert_function_type() -> Arc<Type> {
     type_::fn_(
         vec![
             type_::string(),

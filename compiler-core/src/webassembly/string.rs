@@ -7,7 +7,7 @@ use super::*;
 
 /// Slices of up to this many bytes are copied instead of sharing the bytes of
 /// the original string.
-pub(super) const STRING_SLICE_COPY_MAX: i32 = 64;
+const STRING_SLICE_COPY_MAX: i32 = 64;
 
 /// The byte array of strings.
 #[derive(Clone, Copy)]
@@ -601,7 +601,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Pushes a new array with `bytes`, which are put in a data segment.
-    pub(super) fn push_bytes(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
+    fn push_bytes(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
         let length = bytes.len() as i32;
         let data = self.wasm_module.data.add(walrus::DataKind::Passive, bytes);
         let _ = instructions

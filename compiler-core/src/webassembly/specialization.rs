@@ -214,7 +214,7 @@ impl<'a> Generator<'a> {
 
     /// Which parameters of `callee` are specialized: the ones declared with a
     /// function type that its body calls or passes to a call, see
-    /// `captures::called_or_passed`. A parameter that is only stored gains
+    /// `called_or_passed`. A parameter that is only stored gains
     /// nothing from it.
     fn specialized_parameters(&mut self, callee: &Callee<'a>) -> Rc<[bool]> {
         if let Some(parameters) = self.specializations.parameters.get(&callee.base_name) {
@@ -592,7 +592,7 @@ fn parameter_location(argument: &TypedArg) -> Option<SrcSpan> {
 /// The definitions of the local variables that `body` calls, passes to a
 /// call or binds to another variable. Arguments of a constructor or an
 /// external are only stored or given away, so they do not count.
-pub(super) fn called_or_passed(body: &[TypedStatement]) -> HashSet<SrcSpan> {
+fn called_or_passed(body: &[TypedStatement]) -> HashSet<SrcSpan> {
     let mut visitor = CallUses::default();
     for statement in body {
         visitor.visit_typed_statement(statement);

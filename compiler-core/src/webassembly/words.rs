@@ -40,7 +40,7 @@ impl WordsType {
 impl<'a, 'b> Instructions<'a, 'b> {
     /// `[] -> [shift]`: the `i64` shift of the byte `i` in its word, from
     /// the most significant one, `(7 - i % 8) * 8`.
-    pub(super) fn push_byte_shift(&mut self, i: LocalId) -> &mut Self {
+    fn push_byte_shift(&mut self, i: LocalId) -> &mut Self {
         self.local_get(i)
             .i32_const(-1)
             .i32_xor()

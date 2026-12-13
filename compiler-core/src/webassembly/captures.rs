@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+//! The local variables that a function binds and references, and the ones that
+//! it captures.
+
 use ecow::EcoString;
 use itertools::Itertools;
 use std::{
