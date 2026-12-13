@@ -2191,16 +2191,17 @@ impl<'a> Generator<'a> {
         available: &HashMap<EcoString, (Vec<ValType>, Vec<ValType>)>,
     ) -> Result<(), Error> {
         let (params, results) = available.get(name).expect("a function of builtins-wasm");
-        let wasm_params = self.val_types(function.arguments.iter().map(|arg| arg.type_.clone()));
-        let result = (!function.return_type.is_nil()).then_some(&function.return_type);
-        let wasm_results = self.val_types(result.cloned());
-        let is_external = function
+        let arguments = function
             .arguments
             .iter()
-            .map(|argument| &argument.type_)
-            .chain(result)
-            .all(|type_| self.is_external_type(type_));
-        if is_external && (&wasm_params, &wasm_results) == (params, results) {
+            .map(|argument| argument.type_.clone())
+            .collect_vec();
+        let return_ = &function.return_type;
+        let is_external = arguments.iter().all(|type_| self.is_external_type(type_))
+            && (return_.is_nil() || self.is_external_type(return_));
+        if is_external
+            && self.environment_signature(&arguments, return_) == (params.clone(), results.clone())
+        {
             return Ok(());
         }
         Err(Error::WrongBuiltinFunctionSignature {
@@ -4656,7 +4657,7 @@ impl<'a> Generator<'a> {
                 self.function_runtime(&runtime_module, fname, required_type)
             }
             Implementation::Rust => self.function_rust(fname, &function_type(function)),
-            Implementation::RustNumbers => self.function_rust_numbers(fname, &function.return_type),
+            Implementation::RustNumbers => self.function_rust_numbers(fname, &function_type(function)),
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.

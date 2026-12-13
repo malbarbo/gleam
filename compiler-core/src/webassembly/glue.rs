@@ -108,9 +108,10 @@ impl<'a> Generator<'a> {
     }
 
     /// The Rust function `name`, which takes wasm numbers and returns one, or
-    /// nothing when `return_` is `Nil`.
-    pub(super) fn function_rust_numbers(&mut self, name: &EcoString, return_: &Arc<Type>) -> Id {
+    /// nothing when the result of the Gleam type `fn_type` is `Nil`.
+    pub(super) fn function_rust_numbers(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> Id {
         let target = self.rust_function(name);
+        let (params, return_) = fn_type.fn_types().expect("a function of wasm numbers");
         if !return_.is_nil() {
             return Id::func(name.clone(), target);
         }
@@ -118,23 +119,7 @@ impl<'a> Generator<'a> {
         if let Some(id) = self.find_global(&glue_name) {
             return id;
         }
-        let params = self
-            .wasm_module
-            .types
-            .params(self.wasm_module.funcs.get(target).ty())
-            .to_vec();
-        let params = params
-            .into_iter()
-            .map(|param| self.wasm_local(param))
-            .collect_vec();
-        let nil = self.val_type(return_);
-        let mut function = Function::new(self, &glue_name, &params, &[nil]);
-        let mut instructions = function.extend_instructions(self);
-        for param in params {
-            let _ = instructions.local_get(param);
-        }
-        let _ = instructions.call(target).nil_const().end();
-        let index = function.finish(self);
+        let index = self.code_environment_call(&glue_name, target, &params, &return_);
         self.add_function_to_globals(glue_name, index)
     }
 
@@ -412,6 +397,7 @@ impl<'a> Generator<'a> {
     }
 }
 
-fn mem_arg(offset: u64) -> MemArg {
+/// The access to the memory at any address, `offset` bytes after it.
+pub(super) fn mem_arg(offset: u64) -> MemArg {
     MemArg { align: 1, offset }
 }

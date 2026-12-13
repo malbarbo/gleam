@@ -7,12 +7,6 @@
 
 use super::*;
 
-/// The access to the memory at any address.
-const UNALIGNED: MemArg = MemArg {
-    align: 1,
-    offset: 0,
-};
-
 impl Instructions<'_, '_> {
     /// Emits `builtin` over its arguments on the stack when it is a few
     /// instructions that need no locals, so that a call to it is replaced by
@@ -70,10 +64,10 @@ impl Instructions<'_, '_> {
             B::CellNew => self.struct_new(self.repr.cell),
             B::CellGet => self.struct_get(self.repr.cell, 0).i64_to_int(),
             B::CellSet => self.struct_set(self.repr.cell, 0).i32_const(0),
-            B::MemoryLoadU32 => self.i32_load(UNALIGNED),
-            B::MemoryLoadI64 => self.i64_load(UNALIGNED),
-            B::MemoryStoreU32 => self.i32_store(UNALIGNED).nil_const(),
-            B::MemoryStoreI64 => self.i64_store(UNALIGNED).nil_const(),
+            B::MemoryLoadU32 => self.i32_load(mem_arg(0)),
+            B::MemoryLoadI64 => self.i64_load(mem_arg(0)),
+            B::MemoryStoreU32 => self.i32_store(mem_arg(0)).nil_const(),
+            B::MemoryStoreI64 => self.i64_store(mem_arg(0)).nil_const(),
             B::StringToMemory
             | B::MemoryToString
             | B::IntBitwiseShiftLeft

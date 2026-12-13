@@ -77,7 +77,7 @@ impl<'a> Generator<'a> {
     /// which is released after the call, and makes its result a `Bool` or
     /// `Nil`: a `Bool` is any `i32`, where 0 is `False`, and `Nil` is no
     /// result.
-    fn code_environment_call(
+    pub(super) fn code_environment_call(
         &mut self,
         name: &EcoString,
         import: FunctionId,
