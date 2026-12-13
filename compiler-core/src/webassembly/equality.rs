@@ -184,11 +184,11 @@ impl<'a> Generator<'a> {
             let _ = instructions
                 .local_get(a)
                 .ref_as_non_null()
-                .struct_get(union, 0)
+                .union_tag_get(union)
                 .local_tee(tag)
                 .local_get(b)
                 .ref_as_non_null()
-                .struct_get(union, 0)
+                .union_tag_get(union)
                 .i32_ne()
                 .return_if(false);
         }

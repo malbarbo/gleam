@@ -363,7 +363,7 @@ impl<'a> Generator<'a> {
                     }
                     if layout.is_tagged() {
                         let _ = instructions
-                            .struct_get(supertype_index, 0)
+                            .union_tag_get(supertype_index)
                             .i32_const(tag as i32)
                             .i32_ne()
                             .br_if(match_.fail_target);

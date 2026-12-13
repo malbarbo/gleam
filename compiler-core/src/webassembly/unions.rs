@@ -55,6 +55,12 @@ pub(super) struct VariantFunction {
 }
 
 impl Instructions<'_, '_> {
+    /// Replaces the value on the stack, of the struct `union` of a union with
+    /// tags, by its tag, which `UnionFieldLayout::with_tag` puts first.
+    pub(super) fn union_tag_get(&mut self, union: TypeId) -> &mut Self {
+        self.struct_get(union, 0)
+    }
+
     /// Stores the tag of the union value `value`, which is not null, in the local
     /// of `functions`, if they have one.
     pub(super) fn union_tag(&mut self, functions: &UnionFunctions, value: LocalId) -> &mut Self {
@@ -63,7 +69,7 @@ impl Instructions<'_, '_> {
             UnionFunctions::Tagged { union, tag, .. } => self
                 .local_get(value)
                 .ref_as_non_null()
-                .struct_get(*union, 0)
+                .union_tag_get(*union)
                 .local_set(*tag),
         }
     }

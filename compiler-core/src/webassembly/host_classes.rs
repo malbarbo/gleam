@@ -205,7 +205,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions
                     .local_get(value)
                     .ref_as_non_null()
-                    .struct_get(supertype, 0);
+                    .union_tag_get(supertype);
             }
             UnionTag::NullOrOther { other, .. } => {
                 let _ = instructions.i32_const(other as i32);
