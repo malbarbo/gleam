@@ -5,7 +5,7 @@
 
 # Types and state of `Generator`
 
-Status: reviewed
+Status: in progress, from 507a0af83
 
 Reviewed on 2026-12-13 by three subagents, against 1be36ffeb. One checked the
 state of `Generator`, with a prototype of the borrows and the outputs of the
@@ -14,8 +14,8 @@ clause once. One checked the 58 findings, with prototypes of some. They found
 the two bugs and the problem of `cargo clippy`, refused five findings, found
 three closed, and changed the maps of decision 5, the structs of decision 2, the
 locals of a clause with alternatives, and the list of the steps that change the
-bytes. The fixes of steps 1 and 2 were tried, and work. Open: the user decides
-if step 2 may change the shared analyser.
+bytes. The fixes of steps 1 and 2 were tried, and work. The user approved the
+plan, with step 2 in the shared analyser.
 
 The third front of the review of the backend: the types that allow a value
 that makes no sense, and the state that `Generator` keeps. The repeated code

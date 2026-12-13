@@ -13,7 +13,8 @@ What is open, one line each, with where its detail lives.
   interface to the outside, the split into files, the types and the state of
   `Generator`, the repeated decisions, and the names and params. The first two are
   done, in `plans/done/003-builtins-interface.md` and
-  `plans/done/004-split-files.md`; the others have no plan yet.
+  `plans/done/004-split-files.md`. The third is in
+  `plans/005-types-and-state.md`, and the others have no plan yet.
   The findings of the review of 2026-10-29 that still hold are the input, in
   `plans/review-findings.md`.
 - **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
@@ -45,6 +46,10 @@ What is open, one line each, with where its detail lives.
   message of some 1.3 MB, of the right size, reproduces it.
 - **Warnings in `gleam/wasm/math`** of `gleam-stdlib`: "Unused function
   argument" for the params of its functions, whose body only panics.
+
+- **The line of a generated function**: with `call_lines`, the functions that
+  the compiler writes, such as an equality or a constructor, get the line of
+  the first call that needs them.
 
 ## Checks
 
