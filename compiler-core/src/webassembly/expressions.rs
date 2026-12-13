@@ -29,14 +29,14 @@ impl<'a> Generator<'a> {
                     let captures = self.local_function_captures(&info);
                     for capture in captures.iter() {
                         let local = scope.local(&capture.name);
-                        scope = scope.insert_local(hidden_name(&info, &capture.name), local);
+                        scope = scope.insert_local(info.hidden_name(&capture.name), local);
                     }
                     if info.is_value && !captures.is_empty() {
                         self.local_function_value(&scope, instructions, &info);
                         let val_type = self.val_type(&info.type_());
                         let local = self.wasm_local(val_type);
                         let _ = instructions.local_set(local);
-                        scope = scope.insert_local(closure_name(&info), local);
+                        scope = scope.insert_local(info.closure_name(), local);
                     }
                     if rest.is_empty() {
                         self.local_function_value(&scope, instructions, &info);

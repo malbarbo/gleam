@@ -34,6 +34,16 @@ impl LocalFunction {
     pub(super) fn type_(&self) -> Arc<Type> {
         self.enclosing.type_(&self.type_)
     }
+
+    /// The name of the scope entry with the capture `capture`.
+    pub(super) fn hidden_name(&self, capture: &str) -> EcoString {
+        ecow::eco_format!("{}@{}.{capture}", self.name, self.definition.start)
+    }
+
+    /// The name of the scope entry with the closure.
+    pub(super) fn closure_name(&self) -> EcoString {
+        self.hidden_name("#closure")
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -100,7 +110,7 @@ impl<'a> Generator<'a> {
             {
                 let captures = self.local_function_captures(info);
                 let closure = (capture.is_value && !captures.is_empty()).then(|| Capture {
-                    name: closure_name(info),
+                    name: info.closure_name(),
                     type_: info.type_(),
                     definition: info.definition,
                     is_value: true,
@@ -108,7 +118,7 @@ impl<'a> Generator<'a> {
                 captures
                     .iter()
                     .map(|inner| Capture {
-                        name: hidden_name(info, &inner.name),
+                        name: info.hidden_name(&inner.name),
                         ..inner.clone()
                     })
                     .chain(closure)
@@ -153,8 +163,8 @@ impl<'a> Generator<'a> {
         let captures = self.local_function_captures(info);
         let names = captures
             .iter()
-            .map(|capture| hidden_name(info, &capture.name));
-        scope_locals(scope, names)
+            .map(|capture| info.hidden_name(&capture.name));
+        scope.locals(names)
     }
 
     /// Pushes the value of the local function `info`. With captures, it is
@@ -167,7 +177,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         info: &LocalFunction,
     ) {
-        if let Some(local) = scope.find_local(&closure_name(info)) {
+        if let Some(local) = scope.find_local(&info.closure_name()) {
             let _ = instructions.local_get(local);
             return;
         }
@@ -187,7 +197,7 @@ impl<'a> Generator<'a> {
 
     /// The locals of `scope` with the values of `captures`.
     pub(super) fn captures_locals(&self, scope: &Scope, captures: &[Capture]) -> Vec<LocalId> {
-        scope_locals(scope, captures.iter().map(|capture| capture.name.clone()))
+        scope.locals(captures.iter().map(|capture| capture.name.clone()))
     }
 
     /// Calls the function literal `function` directly, without creating its
@@ -260,22 +270,6 @@ impl<'a> Generator<'a> {
     pub(super) fn is_local_function(&self, expr: &TypedExpr) -> bool {
         self.local_function_of(expr).is_some()
     }
-}
-
-/// The name of the scope entry with the capture `capture` of the local
-/// function `info`.
-pub(super) fn hidden_name(info: &LocalFunction, capture: &str) -> EcoString {
-    format!("{}@{}.{capture}", info.name, info.definition.start).into()
-}
-
-/// The locals of `scope` with the captured variables `names`.
-fn scope_locals(scope: &Scope, names: impl IntoIterator<Item = EcoString>) -> Vec<LocalId> {
-    names.into_iter().map(|name| scope.local(&name)).collect()
-}
-
-/// The name of the scope entry with the closure of the local function `info`.
-pub(super) fn closure_name(info: &LocalFunction) -> EcoString {
-    hidden_name(info, "#closure")
 }
 
 /// The functions bound to a variable by `let` in `variables`, keyed by the

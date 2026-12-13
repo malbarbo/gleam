@@ -50,6 +50,10 @@ impl Scope {
         self.find_local(name)
             .unwrap_or_else(|| panic!("the variable {name} should be in scope"))
     }
+
+    pub(super) fn locals(&self, names: impl IntoIterator<Item = EcoString>) -> Vec<LocalId> {
+        names.into_iter().map(|name| self.local(&name)).collect()
+    }
 }
 
 impl Generator<'_> {
