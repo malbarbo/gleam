@@ -357,7 +357,7 @@ impl<'a> Generator<'a> {
                 right,
                 ..
             } => {
-                let _ = instructions.expression(self, scope.clone(), value);
+                let _ = instructions.expression(self, scope, value);
                 AssertKind::BinaryOperator {
                     operator: BinOp::Or.name(),
                     left: asserted(left, AssertedValue::Bool(false)),
@@ -384,7 +384,7 @@ impl<'a> Generator<'a> {
                     left: Box::new(left_var),
                     right: Box::new(right_var),
                 };
-                let _ = instructions.expression(self, scope, &operation);
+                let _ = instructions.expression(self, &scope, &operation);
                 AssertKind::BinaryOperator {
                     operator: operator.name(),
                     left: asserted(left, left_value),
@@ -407,7 +407,7 @@ impl<'a> Generator<'a> {
                         (argument_var, asserted(&argument.value, value))
                     })
                     .unzip();
-                self.expression_call(instructions, scope, fun, &arguments_vars, false);
+                self.expression_call(instructions, &scope, fun, &arguments_vars, false);
                 AssertKind::FunctionCall(values)
             }
             TypedExpr::Int { .. }
@@ -432,7 +432,7 @@ impl<'a> Generator<'a> {
             | TypedExpr::NegateBool { .. }
             | TypedExpr::NegateInt { .. }
             | TypedExpr::Invalid { .. } => {
-                let _ = instructions.expression(self, scope.clone(), value);
+                let _ = instructions.expression(self, scope, value);
                 AssertKind::Expression(asserted(value, AssertedValue::Bool(false)))
             }
         };
@@ -481,10 +481,10 @@ impl<'a> Generator<'a> {
             let _ = outer.block_(InstrSeqType::Simple(None), |short| {
                 let short_id = short.id();
                 let _ = short
-                    .expression(self, scope.clone(), left)
+                    .expression(self, scope, left)
                     .i32_eqz()
                     .br_if(short_id)
-                    .expression(self, scope.clone(), right)
+                    .expression(self, scope, right)
                     .if_(|then_s| {
                         let _ = then_s.bool_const(true).br(outer_id);
                     });
@@ -507,7 +507,7 @@ impl<'a> Generator<'a> {
         let value = &assert.value;
         self.panic(
             instructions,
-            scope.clone(),
+            scope,
             Failure::Assert { value, kind },
             assert.location.start,
             assert.message.as_ref(),

@@ -264,9 +264,9 @@ impl<'a> Generator<'a> {
         }
         let line = self.set_call_line(None);
         if counts_stack_depth {
-            self.enter_stack_depth(&mut instructions, scope.clone(), location.start);
+            self.enter_stack_depth(&mut instructions, &scope, location.start);
         }
-        self.statements(&mut instructions, scope, body, true);
+        self.statements(&mut instructions, &scope, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
         self.record_return(id, &return_, body);

@@ -40,7 +40,7 @@ impl<'a> Generator<'a> {
         let message = message.as_ref().map(|message| {
             let local = self.wasm_local(self.base.string.val_type());
             let _ = instructions
-                .expression(self, scope.clone(), message)
+                .expression(self, scope, message)
                 .local_set(local);
             local
         });
@@ -119,9 +119,7 @@ impl<'a> Generator<'a> {
             Some(message) => {
                 let index = self.constructor_index(&option, "Some");
                 let some = self.function_variant_constructor(vec![type_::string()], option, index);
-                let _ = instructions
-                    .expression(self, scope.clone(), message)
-                    .call(some);
+                let _ = instructions.expression(self, scope, message).call(some);
             }
             None => {
                 let index = self.constructor_index(&option, "None");
@@ -150,7 +148,7 @@ impl<'a> Generator<'a> {
     ) -> LocalId {
         let value = self.named_local(&echo.type_(), "echo", echo.location());
         let _ = match expression {
-            Some(expression) => instructions.expression(self, scope.clone(), expression),
+            Some(expression) => instructions.expression(self, scope, expression),
             None => instructions.local_get(scope.local(PIPE_VARIABLE)),
         };
         let _ = instructions.local_set(value);

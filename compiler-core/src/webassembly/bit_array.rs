@@ -447,14 +447,14 @@ impl Generator<'_> {
     pub(super) fn expression_bit_array(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        scope: Scope,
+        scope: &Scope,
         segments: &[TypedExprBitArraySegment],
     ) {
         self.push_bit_array(
             instructions,
             segments,
             &mut |generator, instructions, value| {
-                let _ = instructions.expression(generator, scope.clone(), value);
+                let _ = instructions.expression(generator, scope, value);
             },
         );
     }

@@ -130,9 +130,7 @@ impl Generator<'_> {
         operand: Operand<'_>,
     ) {
         let _ = match operand {
-            Operand::Expression(expression) => {
-                instructions.expression(self, scope.clone(), expression)
-            }
+            Operand::Expression(expression) => instructions.expression(self, scope, expression),
             Operand::Guard(guard) => instructions.clause_guard(self, scope, guard),
         };
     }

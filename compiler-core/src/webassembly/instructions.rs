@@ -489,7 +489,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn expression(
         &mut self,
         generator: &mut Generator<'_>,
-        scope: Scope,
+        scope: &Scope,
         expression: &TypedExpr,
     ) -> &mut Self {
         generator.push_expression(self, scope, expression, false);
@@ -502,7 +502,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn tail_expression(
         &mut self,
         generator: &mut Generator<'_>,
-        scope: Scope,
+        scope: &Scope,
         expression: &TypedExpr,
         tail: bool,
     ) -> &mut Self {
@@ -513,11 +513,11 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn expressions<'c>(
         &mut self,
         generator: &mut Generator<'_>,
-        scope: Scope,
+        scope: &Scope,
         expressions: impl IntoIterator<Item = &'c TypedExpr>,
     ) -> &mut Self {
         for expression in expressions {
-            generator.push_expression(self, scope.clone(), expression, false);
+            generator.push_expression(self, scope, expression, false);
         }
         self
     }

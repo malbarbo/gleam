@@ -98,7 +98,7 @@ impl Generator<'_> {
     ) -> LocalId {
         let local = self.named_local(&expression.type_(), prefix, location);
         let _ = instructions
-            .expression(self, scope.clone(), expression)
+            .expression(self, scope, expression)
             .local_set(local);
         local
     }

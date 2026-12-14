@@ -85,14 +85,14 @@ impl<'a> Generator<'a> {
     pub(super) fn assignment_assert(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        scope: Scope,
+        scope: &Scope,
         assignment: &TypedAssignment,
         remaining: &[TypedStatement],
         tail: bool,
     ) {
         let right = self.expression_local(
             instructions,
-            &scope,
+            scope,
             &assignment.value,
             "assignment",
             assignment.location,
@@ -107,13 +107,11 @@ impl<'a> Generator<'a> {
             AssignmentKind::Assert { message, .. } => message.as_ref(),
             AssignmentKind::Let | AssignmentKind::Generated => None,
         };
-        // The message does not see the variables of the pattern.
-        let message_scope = scope.clone();
         let _ = instructions.block_(result_type, |skip_b| {
             let skip_id = skip_b.id();
             let _ = skip_b.block_(InstrSeqType::Simple(None), |fail_b| {
                 let mut match_ = Match {
-                    scope,
+                    scope: scope.clone(),
                     fail_target: fail_b.id(),
                 };
                 let _ = fail_b
@@ -121,7 +119,7 @@ impl<'a> Generator<'a> {
                     .pattern(self, &mut match_, &assignment.pattern);
                 // Pattern matched — remaining statements run here.
                 if !remaining.is_empty() {
-                    self.statements(fail_b, match_.scope, remaining, tail);
+                    self.statements(fail_b, &match_.scope, remaining, tail);
                 } else {
                     let _ = fail_b.local_get(right);
                 }
@@ -129,7 +127,8 @@ impl<'a> Generator<'a> {
             });
             self.panic(
                 skip_b,
-                message_scope,
+                // The message does not see the variables of the pattern.
+                scope,
                 Failure::LetAssert {
                     value: right,
                     type_: assignment.value.type_(),

@@ -176,14 +176,14 @@ impl<'a> Generator<'a> {
     pub(super) fn panic(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        scope: Scope,
+        scope: &Scope,
         error: Failure<'_>,
         start: u32,
         message: Option<&TypedExpr>,
     ) {
         let names = error.names();
         if self.keeps_failures() {
-            self.push_cause_values(instructions, &scope, start, error);
+            self.push_cause_values(instructions, scope, start, error);
         }
         self.make_cause(instructions, names);
         self.push_failure_location(instructions, start);
@@ -431,7 +431,7 @@ impl<'a> Generator<'a> {
                 Some(expression.type_())
             }
             AssertedValue::Var => {
-                let _ = instructions.expression(self, scope.clone(), expression);
+                let _ = instructions.expression(self, scope, expression);
                 Some(expression.type_())
             }
             AssertedValue::Bool(value) => {

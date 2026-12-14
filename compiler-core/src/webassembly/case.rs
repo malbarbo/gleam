@@ -52,7 +52,7 @@ impl<'a> Generator<'a> {
     pub(super) fn case_clauses(
         &mut self,
         case_b: &mut Instructions<'_, '_>,
-        scope: Scope,
+        scope: &Scope,
         subjects_locals: &[LocalId],
         clauses: &[TypedClause],
         tail: bool,
@@ -63,12 +63,12 @@ impl<'a> Generator<'a> {
                 let scope = if clause.alternative_patterns.is_empty() {
                     let patterns = &clause.pattern;
                     let guard = clause.guard.as_ref();
-                    self.clause_patterns(clause_b, &scope, subjects_locals, patterns, guard)
+                    self.clause_patterns(clause_b, scope, subjects_locals, patterns, guard)
                 } else {
-                    self.clause_alternatives(clause_b, &scope, subjects_locals, clause)
+                    self.clause_alternatives(clause_b, scope, subjects_locals, clause)
                 };
                 let _ = clause_b
-                    .tail_expression(self, scope, &clause.then, tail)
+                    .tail_expression(self, &scope, &clause.then, tail)
                     // exit block case
                     .br(case_id);
             });

@@ -57,7 +57,7 @@ impl Generator<'_> {
     pub(super) fn enter_stack_depth(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        scope: Scope,
+        scope: &Scope,
         start: u32,
     ) {
         let StackDepth { depth, limit } = self.stack_depth();

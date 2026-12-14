@@ -232,8 +232,8 @@ impl<'a> Generator<'a> {
             };
             let index = self.wasm_local(ValType::I32);
             let _ = instructions
-                .expression(self, scope.clone(), &words.value)
-                .expression(self, scope.clone(), &i.value)
+                .expression(self, scope, &words.value)
+                .expression(self, scope, &i.value)
                 .int_to_i32()
                 .words_get_byte(index)
                 .i32_to_int();
@@ -249,7 +249,7 @@ impl<'a> Generator<'a> {
         let [x, n] = arguments else {
             panic!("wrong number of arguments of {builtin:?}")
         };
-        let _ = instructions.expression(self, scope.clone(), &x.value);
+        let _ = instructions.expression(self, scope, &x.value);
         if let TypedExpr::Int { int_value, .. } = &n.value {
             let _ = instructions.int_shift_by(shift, int_value);
         } else {
@@ -257,7 +257,7 @@ impl<'a> Generator<'a> {
             let amount = self.wasm_local(self.base.int.val_type());
             let _ = instructions
                 .local_set(value)
-                .expression(self, scope.clone(), &n.value)
+                .expression(self, scope, &n.value)
                 .local_set(amount)
                 .int_shift(shift, value, amount);
         }
