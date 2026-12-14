@@ -1055,14 +1055,7 @@ pub fn bit_array_compare(a: Bits, b: Bits) -> Int {
   let b_size = b.end - b.start
   let whole = bitwise_shift_right(min(a_size, b_size), 3)
   let order = case bitwise_and(bitwise_or(a.start, b.start), 7) {
-    0 ->
-      compare_bytes(
-        a.bytes,
-        first_byte(a),
-        b.bytes,
-        first_byte(b),
-        whole,
-      )
+    0 -> compare_bytes(a.bytes, first_byte(a), b.bytes, first_byte(b), whole)
     _ -> compare_bits(a.bytes, a.start, b.bytes, b.start, whole)
   }
   case order {
