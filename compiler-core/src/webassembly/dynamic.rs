@@ -595,7 +595,7 @@ impl<'a> Generator<'a> {
         let constructor = constructor.clone();
         let view_type = type_.clone();
         self.function_generated_when_constructed(generated, type_, index, move |s| {
-            s.code_constructor_view(&view_type, &constructor, record)
+            s.code_constructor_view(&view_type, &constructor, &record)
         })
     }
 
@@ -603,7 +603,7 @@ impl<'a> Generator<'a> {
         &mut self,
         type_: &Arc<Type>,
         constructor: &TypedRecordConstructor,
-        record: Record,
+        record: &Record,
     ) -> FunctionId {
         let reflection_vt = self.val_type(&reflection_type());
         let value_vt = val_type_ref(record.type_id);

@@ -766,19 +766,39 @@ impl Generator<'_> {
                 push_codepoint_size(instructions, value, false, encoding);
             }
             (SegmentKind::Float(_), Some(_)) => {
-                self.push_runtime_segment_size(instructions, "bit_array_float_size", None, &size);
+                self.push_runtime_segment_size(
+                    instructions,
+                    "bit_array_float_size",
+                    None,
+                    size.as_ref(),
+                );
             }
             (SegmentKind::Bits, Some(_)) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(instructions, "bit_array_bits_size", value, &size);
+                self.push_runtime_segment_size(
+                    instructions,
+                    "bit_array_bits_size",
+                    value,
+                    size.as_ref(),
+                );
             }
             (SegmentKind::String(Encoding::Utf16(_)), _) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(instructions, "bit_array_utf16_size", value, &size);
+                self.push_runtime_segment_size(
+                    instructions,
+                    "bit_array_utf16_size",
+                    value,
+                    size.as_ref(),
+                );
             }
             (SegmentKind::String(Encoding::Utf32(_)), _) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(instructions, "bit_array_utf32_size", value, &size);
+                self.push_runtime_segment_size(
+                    instructions,
+                    "bit_array_utf32_size",
+                    value,
+                    size.as_ref(),
+                );
             }
         }
         let local = self.wasm_local(self.base.int.val_type());
@@ -828,7 +848,7 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         name: &str,
         value: Option<(LocalId, SegmentKind)>,
-        size: &Option<SizeOption>,
+        size: Option<&SizeOption>,
     ) {
         let mut arguments = vec![];
         if let Some((value, kind)) = value {
@@ -877,7 +897,7 @@ impl Generator<'_> {
             return;
         };
         for (bits, global) in self.bit_arrays.globals.clone() {
-            self.push_words(instructions, bits.bytes);
+            self.push_words(instructions, &bits.bytes);
             let _ = instructions
                 .int_const(&bits.size.into())
                 .call(from_bytes)

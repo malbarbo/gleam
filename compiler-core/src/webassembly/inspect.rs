@@ -105,7 +105,7 @@ impl<'a> Generator<'a> {
                 self.function_generated_when_constructed(generated, &type_, 0, move |s| {
                     let constructor = constructor_at(&custom_type, 0);
                     let record = s.struct_record(&struct_type, &custom_type, &args);
-                    s.code_record_repr(&constructor.name, &labels(constructor), record)
+                    s.code_record_repr(&constructor.name, &labels(constructor), &record)
                 })
             }
             ValueKind::Union { custom_type, args } => {
@@ -411,7 +411,7 @@ impl<'a> Generator<'a> {
             let value_vt = val_type_ref(record.type_id);
             return self.code_constant_repr(value_vt, "#()");
         }
-        self.code_record_repr(&"#".into(), &[], record)
+        self.code_record_repr(&"#".into(), &[], &record)
     }
 
     /// A repr that writes `text` for any value.
@@ -437,7 +437,7 @@ impl<'a> Generator<'a> {
         &mut self,
         name: &EcoString,
         labels: &[Option<EcoString>],
-        record: Record,
+        record: &Record,
     ) -> FunctionId {
         let value_vt = val_type_ref(record.type_id);
         // params
@@ -574,7 +574,7 @@ impl<'a> Generator<'a> {
                 let generated = GeneratedFunction::Repr(val_type_ref(record.type_id), key);
                 let constructor = constructor.clone();
                 s.function_generated_when_constructed(generated, type_, index, move |s| {
-                    s.code_record_repr(&constructor.name, &labels(&constructor), record)
+                    s.code_record_repr(&constructor.name, &labels(&constructor), &record)
                 })
             });
         let mut function = Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);

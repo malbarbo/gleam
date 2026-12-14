@@ -34,9 +34,9 @@ impl HookFunctions {
     ) -> Result<Self, Error> {
         let hook = |option, function, type_| hook(option, function, all_modules, type_);
         Ok(HookFunctions {
-            echo: hook("echo", &config.echo, &echo_function_type())?,
-            inspect: hook("inspect", &config.inspect, &inspect_function_type())?,
-            start: hook("start", &config.start, &start_function_type())?,
+            echo: hook("echo", config.echo.as_ref(), &echo_function_type())?,
+            inspect: hook("inspect", config.inspect.as_ref(), &inspect_function_type())?,
+            start: hook("start", config.start.as_ref(), &start_function_type())?,
         })
     }
 
@@ -105,7 +105,7 @@ fn start_function_type() -> Arc<Type> {
 /// type checked against `expected`.
 fn hook(
     option: &str,
-    hook: &Option<WasmFunction>,
+    hook: Option<&WasmFunction>,
     all_modules: &HashMap<EcoString, &TypedModule>,
     expected: &Arc<Type>,
 ) -> Result<Option<HookFunction>, Error> {

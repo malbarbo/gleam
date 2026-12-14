@@ -7,31 +7,38 @@
 use super::*;
 
 impl WasmInt {
-    pub(super) fn number(&self) -> WasmNumber {
+    pub(super) fn bits(self) -> i32 {
+        match self {
+            WasmInt::I32 => 32,
+            WasmInt::I64 => 64,
+        }
+    }
+
+    pub(super) fn number(self) -> WasmNumber {
         match self {
             WasmInt::I32 => WasmNumber::I32,
             WasmInt::I64 => WasmNumber::I64,
         }
     }
 
-    pub(super) fn val_type(&self) -> ValType {
+    pub(super) fn val_type(self) -> ValType {
         self.number().val_type()
     }
 
     /// The name of the type in the configuration.
-    pub(super) fn name(&self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         self.number().into()
     }
 
     /// Whether `value` is an `Int`.
-    pub(super) fn fits(&self, value: &BigInt) -> bool {
+    pub(super) fn fits(self, value: &BigInt) -> bool {
         match self {
             WasmInt::I32 => i32::try_from(value).is_ok(),
             WasmInt::I64 => i64::try_from(value).is_ok(),
         }
     }
 
-    pub(super) fn int_const(&self, value: &BigInt) -> ConstExpr {
+    pub(super) fn int_const(self, value: &BigInt) -> ConstExpr {
         match self {
             WasmInt::I32 => ConstExpr::Value(Value::I32(int_to_i32(value))),
             WasmInt::I64 => ConstExpr::Value(Value::I64(int_to_i64(value))),
@@ -260,10 +267,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// The number of bits of `Int`.
     pub(super) fn int_bits(&self) -> i32 {
-        match self.base.int {
-            WasmInt::I32 => 32,
-            WasmInt::I64 => 64,
-        }
+        self.base.int.bits()
     }
 
     int_op!(int_add, I32Add, I64Add);
@@ -286,25 +290,25 @@ impl<'a, 'b> Instructions<'a, 'b> {
 }
 
 impl WasmFloat {
-    pub(super) fn number(&self) -> WasmNumber {
+    pub(super) fn number(self) -> WasmNumber {
         match self {
             WasmFloat::F32 => WasmNumber::F32,
             WasmFloat::F64 => WasmNumber::F64,
         }
     }
 
-    pub(super) fn val_type(&self) -> ValType {
+    pub(super) fn val_type(self) -> ValType {
         self.number().val_type()
     }
 
     /// The name of the type in the configuration.
-    pub(super) fn name(&self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         self.number().into()
     }
 
     /// The value of the float literal `value` in this type, if it is finite, as
     /// an `f64`, which is exact for `F32`.
-    pub(super) fn literal(&self, value: &str) -> Option<f64> {
+    pub(super) fn literal(self, value: &str) -> Option<f64> {
         let value = value.replace("_", "");
         let value = match self {
             WasmFloat::F32 => f64::from(value.parse::<f32>().ok()?),
@@ -314,11 +318,11 @@ impl WasmFloat {
     }
 
     /// The one of a literal of a program, see `validate_numeric_literals`.
-    pub(super) fn literal_value(&self, value: &str) -> f64 {
+    pub(super) fn literal_value(self, value: &str) -> f64 {
         self.literal(value).expect("float literal to fit in Float")
     }
 
-    pub(super) fn float_const(&self, value: &str) -> ConstExpr {
+    pub(super) fn float_const(self, value: &str) -> ConstExpr {
         let value = self.literal_value(value);
         match self {
             WasmFloat::F32 => ConstExpr::Value(Value::F32(value as f32)),

@@ -92,7 +92,7 @@ impl<'a> Generator<'a> {
     ) {
         match expression {
             TypedExpr::Todo { message, .. } | TypedExpr::Panic { message, .. } => {
-                self.expression_todo_panic(instructions, scope, expression, message);
+                self.expression_todo_panic(instructions, scope, expression, message.as_deref());
             }
             TypedExpr::Int { int_value, .. } => {
                 let _ = instructions.int_const(int_value);
@@ -179,7 +179,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let operands = [left.as_ref(), right.as_ref()].map(Operand::Expression);
-                self.binary_operation(instructions, scope, operator, *location, operands);
+                self.binary_operation(instructions, scope, *operator, *location, operands);
             }
             TypedExpr::NegateInt {
                 location, value, ..
@@ -232,7 +232,7 @@ impl<'a> Generator<'a> {
                 body,
                 ..
             } => {
-                let (id, closure, captures) = self.function_literal(FunctionCode {
+                let (id, closure, captures) = self.function_literal(&FunctionCode {
                     location: *location,
                     type_,
                     arguments,
@@ -242,7 +242,7 @@ impl<'a> Generator<'a> {
                     let closure = self.closure_global(id, &closure);
                     let _ = instructions.global_get(closure);
                 } else {
-                    let locals = self.captures_locals(scope, &captures);
+                    let locals = scope.captures_locals(&captures);
                     self.push_new_closure(instructions, &closure, id, &captures, locals);
                 }
             }
@@ -367,7 +367,7 @@ impl<'a> Generator<'a> {
         let (id, tail) = match target {
             CallTarget::Literal(function) => {
                 let args = arguments.iter().map(|arg| &arg.value);
-                self.function_literal_call(instructions, scope, function, args, tail);
+                self.function_literal_call(instructions, scope, &function, args, tail);
                 return;
             }
             CallTarget::Dynamic => {
@@ -463,7 +463,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         expression: &TypedExpr,
-        message: &Option<Box<TypedExpr>>,
+        message: Option<&TypedExpr>,
     ) {
         let error = if expression.is_panic() {
             Failure::Panic
@@ -475,7 +475,7 @@ impl<'a> Generator<'a> {
             scope,
             error,
             expression.location().start,
-            message.as_deref(),
+            message,
         );
     }
 

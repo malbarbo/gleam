@@ -51,12 +51,12 @@ impl<'a> Generator<'a> {
     /// `code_function`.
     fn function_anonymous(
         &mut self,
-        name: EcoString,
-        function: FunctionCode<'_>,
+        name: &EcoString,
+        function: &FunctionCode<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
     ) -> FunctionId {
-        if let Some(id) = self.find_function(&name) {
+        if let Some(id) = self.find_function(name) {
             return id;
         }
         self.code_function(name, ANONYMOUS.into(), function, closure, captures)
@@ -66,14 +66,13 @@ impl<'a> Generator<'a> {
     /// type and their captures.
     pub(super) fn function_literal(
         &mut self,
-        function: FunctionCode<'_>,
+        function: &FunctionCode<'_>,
     ) -> (FunctionId, ClosureType, Vec<Capture>) {
         let name = self.function_literal_name(function.location, function.type_);
-        let captures =
-            self.function_literal_captures(function.location, function.arguments, function.body);
+        let captures = self.function_literal_captures(function);
         let (params, return_) = function.type_.fn_types().expect("function type");
         let closure = self.closure_type(params, return_);
-        let id = self.function_anonymous(name, function, Some(closure), &captures);
+        let id = self.function_anonymous(&name, function, Some(closure), &captures);
         (id, closure, captures)
     }
 
@@ -90,13 +89,12 @@ impl<'a> Generator<'a> {
     }
 
     /// The captures of a function literal.
-    fn function_literal_captures(
-        &self,
-        location: SrcSpan,
-        arguments: &[TypedArg],
-        body: &[TypedStatement],
-    ) -> Vec<Capture> {
-        self.expand_captures(captures::captures(location, arguments, body))
+    fn function_literal_captures(&self, function: &FunctionCode<'_>) -> Vec<Capture> {
+        self.expand_captures(captures::captures(
+            function.location,
+            function.arguments,
+            function.body,
+        ))
     }
 
     /// Replaces the captured local functions by their captures, named by
@@ -195,26 +193,20 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The locals of `scope` with the values of `captures`.
-    pub(super) fn captures_locals(&self, scope: &Scope, captures: &[Capture]) -> Vec<LocalId> {
-        scope.locals(captures.iter().map(|capture| capture.name.clone()))
-    }
-
     /// Calls the function literal `function` directly, without creating its
     /// closure: its captures are the first arguments.
     pub(super) fn function_literal_call<'e>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        function: FunctionCode<'_>,
+        function: &FunctionCode<'_>,
         arguments: impl IntoIterator<Item = &'e TypedExpr>,
         tail: bool,
     ) {
         let name = self.function_literal_name(function.location, function.type_) + "@direct";
-        let captures =
-            self.function_literal_captures(function.location, function.arguments, function.body);
-        let id = self.function_anonymous(name, function, None, &captures);
-        for local in self.captures_locals(scope, &captures) {
+        let captures = self.function_literal_captures(function);
+        let id = self.function_anonymous(&name, function, None, &captures);
+        for local in scope.captures_locals(&captures) {
             let _ = instructions.local_get(local);
         }
         let _ = instructions.expressions(self, scope, arguments);
@@ -241,7 +233,7 @@ impl<'a> Generator<'a> {
             arguments: &args,
             body: &body,
         };
-        let id = self.code_function(name, ANONYMOUS.into(), function, None, &captures);
+        let id = self.code_function(&name, ANONYMOUS.into(), &function, None, &captures);
         for location in nested_locations {
             let _ = self.context.local_functions.remove(&location);
         }

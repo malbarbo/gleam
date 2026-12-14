@@ -56,7 +56,7 @@ impl Generator<'_> {
         if self.checks_int_overflow() {
             self.push_failure_location(instructions, start);
             let name = operation.checked_name().into();
-            let function = self.function_once(name, |s| s.code_checked_int(operation));
+            let function = self.function_once(&name, |s| s.code_checked_int(operation));
             let _ = instructions.call(function);
             return;
         }
@@ -79,7 +79,7 @@ impl Generator<'_> {
         module: &EcoString,
     ) -> FunctionId {
         let name = ecow::eco_format!("{}_checked@{module}", builtin.name());
-        self.function_once(name.clone(), |s| {
+        self.function_once(&name, |s| {
             s.code_checked_float_to_int(&name, builtin, function, module)
         })
     }

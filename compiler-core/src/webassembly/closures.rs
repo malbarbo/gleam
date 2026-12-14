@@ -66,14 +66,14 @@ impl<'a> Generator<'a> {
     ) -> (EcoString, ClosureType) {
         let arguments = arguments.into_iter().collect_vec();
         let name = qualified_function_type_name(&arguments, &return_);
-        let closure = self.closure_type_by_name(name.clone(), arguments, return_);
+        let closure = self.closure_type_by_name(name.clone(), &arguments, return_);
         (name, closure)
     }
 
     fn closure_type_by_name(
         &mut self,
         name: EcoString,
-        arguments: Vec<Arc<Type>>,
+        arguments: &[Arc<Type>],
         return_: Arc<Type>,
     ) -> ClosureType {
         if let Some(type_id) = self.wasm_types.closure(&name) {

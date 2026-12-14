@@ -128,8 +128,8 @@ impl RustModule {
                     for type_ in reader.into_iter_err_on_gc_types() {
                         let type_ = type_.expect("valid builtins wasm");
                         rust.types.push(Signature {
-                            params: type_.params().iter().map(val_type).collect(),
-                            results: type_.results().iter().map(val_type).collect(),
+                            params: type_.params().iter().copied().map(val_type).collect(),
+                            results: type_.results().iter().copied().map(val_type).collect(),
                         });
                     }
                 }
@@ -234,7 +234,7 @@ impl RustModule {
                         .get(rust.functions.len())
                         .copied()
                         .expect("valid builtins wasm");
-                    rust.functions.push(RustFunction::parse(body, type_));
+                    rust.functions.push(RustFunction::parse(&body, type_));
                 }
                 Payload::CustomSection(section) => {
                     if CUSTOM_SECTIONS.contains(&section.name()) {
@@ -303,7 +303,7 @@ impl RustModule {
 }
 
 impl RustFunction {
-    fn parse(body: FunctionBody<'static>, type_: u32) -> Self {
+    fn parse(body: &FunctionBody<'static>, type_: u32) -> Self {
         let mut function = RustFunction {
             name: None,
             export: None,
@@ -383,7 +383,7 @@ fn addresses(body: &FunctionBody<'static>) -> impl Iterator<Item = u64> {
     })
 }
 
-fn val_type(type_: &wasmparser::ValType) -> ValType {
+fn val_type(type_: wasmparser::ValType) -> ValType {
     match type_ {
         wasmparser::ValType::I32 => ValType::I32,
         wasmparser::ValType::I64 => ValType::I64,
@@ -410,6 +410,16 @@ pub(super) struct Linker {
     /// The function that sets the stack pointer to its initial value, see
     /// `reset_stack_pointer`.
     reset_stack_pointer: Option<FunctionId>,
+}
+
+/// The type of the function `name` of the module `module` that
+/// builtins-wasm imports, if it imports one.
+pub(super) fn import_type(module: &str, name: &str) -> Option<&'static Signature> {
+    let rust = &*RUST_MODULE;
+    rust.imports
+        .iter()
+        .find(|import| import.module == module && import.name == name)
+        .map(|import| rust.type_(import.type_))
 }
 
 impl Linker {
@@ -452,16 +462,6 @@ impl Linker {
 
     pub(super) fn memory(&self) -> MemoryId {
         self.memory
-    }
-
-    /// The type of the function `name` of the module `module` that
-    /// builtins-wasm imports, if it imports one.
-    pub(super) fn import_type(&self, module: &str, name: &str) -> Option<&'static Signature> {
-        let rust = &*RUST_MODULE;
-        rust.imports
-            .iter()
-            .find(|import| import.module == module && import.name == name)
-            .map(|import| rust.type_(import.type_))
     }
 
     /// Exports the memory of `module`, which keeps it through the dead code

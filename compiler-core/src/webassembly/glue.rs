@@ -132,7 +132,7 @@ impl<'a> Generator<'a> {
         fn_type: &Arc<Type>,
     ) -> FunctionId {
         let glue_name: EcoString = format!("{name}@glue").into();
-        self.function_once(glue_name, |s| {
+        self.function_once(&glue_name, |s| {
             let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
             s.code_rust_glue(name, &params, &return_)
         })
@@ -151,7 +151,7 @@ impl<'a> Generator<'a> {
             return target;
         }
         let glue_name: EcoString = format!("{name}@glue").into();
-        self.function_once(glue_name.clone(), |s| {
+        self.function_once(&glue_name, |s| {
             s.code_environment_call(&glue_name, target, &params, &return_)
         })
     }
@@ -224,7 +224,7 @@ impl<'a> Generator<'a> {
     /// `_lower_string(s) -> (ptr, len)`: copies the bytes of `s` to the
     /// arena.
     pub(super) fn function_lower_string(&mut self) -> FunctionId {
-        self.function_once("_lower_string".into(), |s| s.code_lower_string())
+        self.function_once(&"_lower_string".into(), |s| s.code_lower_string())
     }
 
     /// `_lower_string(s) -> (ptr, len)`: copies the `len` UTF-8 bytes of `s`
@@ -272,7 +272,7 @@ impl<'a> Generator<'a> {
     /// `_lift_string(addr) -> String`: the string of the `(ptr, len)` pair at
     /// `addr`.
     fn function_lift_string_at(&mut self) -> FunctionId {
-        self.function_once("_lift_string".into(), |s| s.code_lift_string_at())
+        self.function_once(&"_lift_string".into(), |s| s.code_lift_string_at())
     }
 
     fn code_lift_string_at(&mut self) -> FunctionId {
@@ -295,7 +295,7 @@ impl<'a> Generator<'a> {
     fn function_lift_result_at(&mut self, ok: &Arc<Type>, error: &Arc<Type>) -> FunctionId {
         let result_type = type_::result(ok.clone(), error.clone());
         let name: EcoString = format!("_lift({})", self.type_pretty_name(&result_type)).into();
-        self.function_once(name.clone(), |s| {
+        self.function_once(&name, |s| {
             s.code_lift_result_at(&name, &result_type, ok, error)
         })
     }

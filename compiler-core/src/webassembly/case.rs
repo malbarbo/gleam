@@ -216,7 +216,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let operands = [left.as_ref(), right.as_ref()].map(Operand::Guard);
-                self.binary_operation(instructions, scope, operator, *location, operands);
+                self.binary_operation(instructions, scope, *operator, *location, operands);
             }
             ClauseGuard::Not { expression, .. } => {
                 let _ = instructions

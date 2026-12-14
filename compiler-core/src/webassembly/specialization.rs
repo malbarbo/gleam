@@ -206,7 +206,7 @@ impl<'a> Generator<'a> {
         let knowns = key.knowns.clone();
         let base_name = || instance_name(&callee.base_name, callee.function, &type_);
         let (name, specialization) = self.specializations.reserve(key, base_name)?;
-        let id = self.code_specialization(&callee, &type_, &knowns, name, specialization);
+        let id = self.code_specialization(&callee, &type_, &knowns, &name, specialization);
         Some(id)
     }
 
@@ -335,7 +335,7 @@ impl<'a> Generator<'a> {
                 // The same code that the literal creates its closure with. It
                 // is generated now, but the literal is generated next with the
                 // same state: its identity is only asked where it is a value.
-                let (id, ..) = self.function_literal(FunctionCode {
+                let (id, ..) = self.function_literal(&FunctionCode {
                     location: *location,
                     type_: &type_,
                     arguments,
@@ -530,7 +530,7 @@ impl<'a> Generator<'a> {
         callee: &Callee<'a>,
         type_: &Arc<Type>,
         knowns: &[Option<Known>],
-        name: EcoString,
+        name: &EcoString,
         specialization: SpecializationId,
     ) -> FunctionId {
         let known_arguments = callee

@@ -42,11 +42,11 @@ impl Operand<'_> {
     /// division `operator` by it gives the Gleam result: not 0, which gives 0
     /// instead of trapping (or an infinity), nor -1 for `/`, as `MIN / -1`
     /// wraps.
-    fn is_safe_divisor(self, operator: &BinOp) -> bool {
+    fn is_safe_divisor(self, operator: BinOp) -> bool {
         match self {
             Operand::Expression(TypedExpr::Int { int_value, .. })
             | Operand::Guard(ClauseGuard::Constant(Constant::Int { int_value, .. })) => {
-                *int_value != 0.into() && (*operator != BinOp::DivInt || *int_value != (-1).into())
+                *int_value != 0.into() && (operator != BinOp::DivInt || *int_value != (-1).into())
             }
             // Also not 0 as an `f32`.
             Operand::Expression(TypedExpr::Float { float_value, .. })
@@ -65,7 +65,7 @@ impl Generator<'_> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        operator: &BinOp,
+        operator: BinOp,
         location: SrcSpan,
         [left, right]: [Operand<'_>; 2],
     ) {
@@ -141,7 +141,7 @@ impl Generator<'_> {
     fn division_locals(
         &mut self,
         scope: &Scope,
-        operator: &BinOp,
+        operator: BinOp,
         left: Operand<'_>,
         right: Operand<'_>,
     ) -> Option<(LocalId, LocalId)> {

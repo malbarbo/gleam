@@ -231,7 +231,7 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         location: SrcSpan,
     ) -> Result<(), Error> {
-        let Some(expected) = self.linker.import_type(WASI_MODULE, name) else {
+        let Some(expected) = link::import_type(WASI_MODULE, name) else {
             return Ok(());
         };
         let got =
@@ -515,7 +515,9 @@ impl<'a> Generator<'a> {
         self.calls_host |= !self.program.is_runtime(module);
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
-        self.function_once(import_name, |s| s.code_host_call(&host_module, name, type_))
+        self.function_once(&import_name, |s| {
+            s.code_host_call(&host_module, name, type_)
+        })
     }
 }
 

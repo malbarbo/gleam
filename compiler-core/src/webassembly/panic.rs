@@ -185,7 +185,7 @@ impl<'a> Generator<'a> {
         if self.keeps_failures() {
             self.push_cause_values(instructions, scope, start, error);
         }
-        self.make_cause(instructions, names);
+        self.make_cause(instructions, &names);
         self.push_failure_location(instructions, start);
         match message {
             Some(message) => {
@@ -206,7 +206,7 @@ impl<'a> Generator<'a> {
 
     /// Makes the `Cause` of the failure with `names`, whose values are on the
     /// stack, or pushes its `Kind`, see `keeps_failures`.
-    fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, names: FailureNames) {
+    fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, names: &FailureNames) {
         let function = if self.keeps_failures() {
             self.function_failure_constructor("Cause", names.cause)
         } else {
@@ -323,7 +323,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         push_location: impl FnOnce(&mut Self, &mut Instructions<'_, '_>),
     ) {
-        self.make_cause(instructions, Failure::IntOverflow.names());
+        self.make_cause(instructions, &Failure::IntOverflow.names());
         push_location(self, instructions);
         self.push_no_message(instructions);
         self.call_panic(instructions);
@@ -725,7 +725,7 @@ impl<'a> Generator<'a> {
             },
         ]);
         self.wasm_module.types.get_mut(cell).name = Some("stack_overflow_try::cell".into());
-        let run_cell = self.code_run_cell(cell, run_vt, &run_closure);
+        let run_cell = self.code_run_cell(cell, &run_closure);
         let (module, name) = WASM_TRY;
         let wasm_try = self.function_import(module, name, &[FUNCREF, ANYREF], &[ValType::I32]);
         let arena_mark = self.function_rust(ARENA_MARK);
@@ -779,17 +779,12 @@ impl<'a> Generator<'a> {
 
     /// The function that `env.wasm_try` calls with a cell of
     /// `stack_overflow_try`. It calls the closure of the cell and puts its result in the cell.
-    fn code_run_cell(
-        &mut self,
-        cell: TypeId,
-        run_vt: ValType,
-        run_closure: &ClosureType,
-    ) -> FunctionId {
+    fn code_run_cell(&mut self, cell: TypeId, run_closure: &ClosureType) -> FunctionId {
         // params
         let value = self.wasm_local(ANYREF);
         // locals
         let cell_local = self.wasm_local(val_type_ref(cell));
-        let run = self.wasm_local(run_vt);
+        let run = self.wasm_local(val_type_ref(run_closure.type_id));
         let mut function = Function::new(self, "_run_cell", &[value], &[]);
         let _ = function
             .extend_instructions(self)

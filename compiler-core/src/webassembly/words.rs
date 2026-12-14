@@ -103,7 +103,7 @@ impl<'a> Generator<'a> {
     /// Pushes new words with `bytes` (see `WordsType`), which are put in a
     /// data segment: the bytes of each word in the reverse order, as an
     /// array of `i64` is read from it in little endian.
-    pub(super) fn push_words(&mut self, instructions: &mut Instructions<'_, '_>, bytes: Vec<u8>) {
+    pub(super) fn push_words(&mut self, instructions: &mut Instructions<'_, '_>, bytes: &[u8]) {
         let data: Vec<u8> = bytes
             .chunks(8)
             .flat_map(|chunk| {

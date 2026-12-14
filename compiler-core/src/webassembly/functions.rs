@@ -83,7 +83,7 @@ impl<'a> FunctionCode<'a> {
 impl<'a> Generator<'a> {
     /// Names the function `id` in `functions`. Two functions with the same
     /// name would be two functions where the program has one.
-    pub(super) fn register_function(&mut self, name: EcoString, id: FunctionId) {
+    pub(super) fn register_function(&mut self, name: &EcoString, id: FunctionId) {
         let previous = self.functions.insert(name.clone(), id);
         assert!(previous.is_none(), "two functions have the name {name}");
     }
@@ -96,10 +96,10 @@ impl<'a> Generator<'a> {
     /// The code does not call the function, which is registered after it.
     pub(super) fn function_once(
         &mut self,
-        name: EcoString,
+        name: &EcoString,
         code: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        if let Some(id) = self.find_function(&name) {
+        if let Some(id) = self.find_function(name) {
             return id;
         }
         let id = code(self);
@@ -203,13 +203,13 @@ impl<'a> Generator<'a> {
     /// lines of the calls, see `lines`.
     pub(super) fn code_function(
         &mut self,
-        name: EcoString,
+        name: &EcoString,
         shown_name: EcoString,
-        function: FunctionCode<'_>,
+        function: &FunctionCode<'_>,
         closure: Option<ClosureType>,
         captures: &[Capture],
     ) -> FunctionId {
-        let FunctionCode {
+        let &FunctionCode {
             location,
             type_,
             arguments,
@@ -228,8 +228,8 @@ impl<'a> Generator<'a> {
             .chain(self.val_types(gleam_params))
             .collect_vec();
         let results = self.val_types(iter::once(return_.clone()));
-        let id = self.allocate_placeholder_function(&name, &params, &results);
-        self.register_function(name.clone(), id);
+        let id = self.allocate_placeholder_function(name, &params, &results);
+        self.register_function(name, id);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
             return id;
@@ -238,7 +238,7 @@ impl<'a> Generator<'a> {
         let (param_ids, mut scope) = self.params(arguments);
         let first_locals = self.wasm_locals(&first_params);
         let all_param_ids = first_locals.iter().chain(&param_ids).copied().collect_vec();
-        let mut code = Function::new(self, &name, &all_param_ids, &results);
+        let mut code = Function::new(self, name, &all_param_ids, &results);
         let counts_stack_depth = self.counts_stack_depth();
         if counts_stack_depth {
             code.count_stack_depth(self.stack_depth().depth);
@@ -296,7 +296,7 @@ impl<'a> Generator<'a> {
             function,
             module,
             type_,
-            name.clone(),
+            &name,
             specialization,
             HashMap::new(),
         );
@@ -313,7 +313,7 @@ impl<'a> Generator<'a> {
         function: &TypedFunction,
         module: &EcoString,
         type_: &Arc<Type>,
-        name: EcoString,
+        name: &EcoString,
         specialization: SpecializationId,
         known_arguments: HashMap<SrcSpan, Known>,
     ) -> FunctionId {
@@ -341,7 +341,7 @@ impl<'a> Generator<'a> {
                 arguments: &function.arguments,
                 body: &function.body,
             };
-            s.code_function(name, function_name(&function).clone(), code, None, &[])
+            s.code_function(name, function_name(&function).clone(), &code, None, &[])
         })
     }
 
@@ -509,7 +509,7 @@ pub(super) fn constant_target(constant: &TypedConstant) -> Option<StaticTarget<'
             ..
         } => Some(StaticTarget::Constructor(record_constant_name(
             name,
-            record_constructor,
+            record_constructor.as_deref(),
         ))),
         Constant::Int { .. }
         | Constant::Float { .. }

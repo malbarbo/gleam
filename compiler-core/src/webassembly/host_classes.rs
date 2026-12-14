@@ -120,7 +120,7 @@ impl<'a> Generator<'a> {
                 let constructor = variant.constructor.clone();
                 (
                     constructor,
-                    self.code_variant_from_js(type_, index, variant),
+                    self.code_variant_from_js(type_, index, &variant),
                 )
             })
             .collect();
@@ -317,10 +317,10 @@ impl<'a> Generator<'a> {
         &mut self,
         type_: &Arc<Type>,
         index: usize,
-        variant: HostVariant,
+        variant: &HostVariant,
     ) -> FunctionId {
         let (module, name, _) = type_.named_type_information().expect("a named type");
-        let types = self.host_field_types(&variant);
+        let types = self.host_field_types(variant);
         let constructor = &variant.constructor;
         let getters: Vec<_> = types
             .iter()

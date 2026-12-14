@@ -739,7 +739,7 @@ impl<'a> Generator<'a> {
         results: &[ValType],
     ) -> FunctionId {
         let import_name = ecow::eco_format!("{module}#{name}{params:?}{results:?}");
-        self.function_once(import_name, |s| {
+        self.function_once(&import_name, |s| {
             let type_ = s.wasm_module.types.add(params, results);
             let (import, _) = s.wasm_module.add_import_func(module, name, type_);
             import

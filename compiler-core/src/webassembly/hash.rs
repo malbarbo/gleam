@@ -127,7 +127,7 @@ impl<'a> Generator<'a> {
             ValueKind::String => self.function_hash(&type_, Self::code_string_hash),
             ValueKind::Tuple(types) => self.function_hash(&type_, |s| {
                 let record = s.tuple_record(types);
-                s.code_record_hash(record)
+                s.code_record_hash(&record)
             }),
             ValueKind::Array(element) => {
                 self.function_hash(&type_, |s| s.code_array_hash(&element))
@@ -138,7 +138,7 @@ impl<'a> Generator<'a> {
                 let struct_type = type_.clone();
                 self.function_generated_when_constructed(generated, &type_, 0, move |s| {
                     let record = s.struct_record(&struct_type, &custom_type, &args);
-                    s.code_record_hash(record)
+                    s.code_record_hash(&record)
                 })
             }
             ValueKind::Union { .. } => self.function_hash(&type_, |s| s.code_union_hash(&type_)),
@@ -233,7 +233,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Combines the hashes of the fields in order.
-    fn code_record_hash(&mut self, record: Record) -> FunctionId {
+    fn code_record_hash(&mut self, record: &Record) -> FunctionId {
         let composite_vt = val_type_ref(record.type_id);
         let mix = self.function_hash_mix();
         // params

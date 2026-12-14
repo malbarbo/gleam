@@ -44,6 +44,11 @@ impl Scope {
     pub(super) fn locals(&self, names: impl IntoIterator<Item = EcoString>) -> Vec<LocalId> {
         names.into_iter().map(|name| self.local(&name)).collect()
     }
+
+    /// The locals with the values of `captures`.
+    pub(super) fn captures_locals(&self, captures: &[Capture]) -> Vec<LocalId> {
+        self.locals(captures.iter().map(|capture| capture.name.clone()))
+    }
 }
 
 impl Generator<'_> {

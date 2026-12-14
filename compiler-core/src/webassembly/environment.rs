@@ -32,7 +32,7 @@ impl<'a> Generator<'a> {
         // different types.
         let type_ = qualified_function_type_name(&params, &return_);
         let global_name = ecow::eco_format!("{module}#{name}:{type_}");
-        self.function_once(global_name.clone(), |s| {
+        self.function_once(&global_name, |s| {
             s.imports_environment = true;
             let signature = s.environment_signature(&params, &return_);
             let import = s.function_import(module, name, &signature.params, &signature.results);

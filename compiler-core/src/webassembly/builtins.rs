@@ -265,7 +265,7 @@ impl CompilerBuiltin {
     }
 
     /// The type of the params and of the result.
-    pub(super) fn type_(&self) -> (Vec<BuiltinType>, BuiltinType) {
+    pub(super) fn type_(self) -> (Vec<BuiltinType>, BuiltinType) {
         use CompilerBuiltin as B;
         use WasmExternal as W;
         use WasmNumber as N;

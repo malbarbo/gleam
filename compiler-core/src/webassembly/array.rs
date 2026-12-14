@@ -52,6 +52,7 @@ enum Shape {
 }
 
 /// Which numbers a function of `Array` accepts as a position.
+#[derive(Clone, Copy)]
 enum InRange {
     Index,
     IndexOrSize,

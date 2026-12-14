@@ -139,7 +139,7 @@ impl<'a> Generator<'a> {
                 record_constructor,
                 ..
             } => {
-                let name = record_constant_name(name, record_constructor);
+                let name = record_constant_name(name, record_constructor.as_deref());
                 let arguments = arguments.iter().flatten().map(|argument| &argument.value);
                 self.record_constant(const_name, type_, name, arguments)
             }
@@ -269,7 +269,7 @@ impl<'a> Generator<'a> {
                 record_constructor,
                 ..
             } => {
-                let name = record_constant_name(name, record_constructor);
+                let name = record_constant_name(name, record_constructor.as_deref());
                 if let Some(function) = self.constant_function(const_, type_) {
                     self.push_closure_of(instructions, function, type_);
                 } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
@@ -510,9 +510,7 @@ pub(super) fn const_expr_ref_null(type_id: TypeId) -> ConstExpr {
 /// The name of the constructor of the record constant written as `name`.
 pub(super) fn record_constant_name<'a>(
     name: &'a EcoString,
-    record_constructor: &'a Option<Box<ValueConstructor>>,
+    record_constructor: Option<&'a ValueConstructor>,
 ) -> &'a EcoString {
-    record_constructor
-        .as_deref()
-        .map_or(name, |constructor| constructor_name(name, constructor))
+    record_constructor.map_or(name, |constructor| constructor_name(name, constructor))
 }

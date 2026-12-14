@@ -43,28 +43,28 @@ struct Validator {
 }
 
 impl Validator {
-    fn int(&mut self, location: &SrcSpan, int_value: &BigInt) {
+    fn int(&mut self, location: SrcSpan, int_value: &BigInt) {
         if self.error.is_some() {
             return;
         }
         if !self.int.fits(int_value) {
             self.error = Some(Error::IntLiteralOutOfRange {
                 module: self.module.clone(),
-                location: *location,
+                location,
                 value: int_value.to_string().into(),
                 target: self.int.name().into(),
             });
         }
     }
 
-    fn float(&mut self, location: &SrcSpan, value: &EcoString) {
+    fn float(&mut self, location: SrcSpan, value: &EcoString) {
         if self.error.is_some() {
             return;
         }
         if self.float.literal(value).is_none() {
             self.error = Some(Error::FloatLiteralOutOfRange {
                 module: self.module.clone(),
-                location: *location,
+                location,
                 value: value.clone(),
                 target: self.float.name().into(),
             });
@@ -80,7 +80,7 @@ impl<'ast> Visit<'ast> for Validator {
         _value: &'ast EcoString,
         int_value: &'ast BigInt,
     ) {
-        self.int(location, int_value);
+        self.int(*location, int_value);
     }
 
     fn visit_typed_pattern_int(
@@ -89,7 +89,7 @@ impl<'ast> Visit<'ast> for Validator {
         _value: &'ast EcoString,
         int_value: &'ast BigInt,
     ) {
-        self.int(location, int_value);
+        self.int(*location, int_value);
     }
 
     fn visit_typed_constant_int(
@@ -98,7 +98,7 @@ impl<'ast> Visit<'ast> for Validator {
         _value: &'ast EcoString,
         int_value: &'ast BigInt,
     ) {
-        self.int(location, int_value);
+        self.int(*location, int_value);
     }
 
     fn visit_typed_pattern_bit_array(
@@ -131,7 +131,7 @@ impl<'ast> Visit<'ast> for Validator {
         _string_value: &'ast EcoString,
         int_value: &'ast BigInt,
     ) {
-        self.int(location, int_value);
+        self.int(*location, int_value);
     }
 
     fn visit_typed_expr_bit_array_segment(&mut self, segment: &'ast TypedExprBitArraySegment) {
@@ -168,11 +168,11 @@ impl<'ast> Visit<'ast> for Validator {
         _type_: &'ast Arc<Type>,
         value: &'ast EcoString,
     ) {
-        self.float(location, value);
+        self.float(*location, value);
     }
 
     fn visit_typed_pattern_float(&mut self, location: &'ast SrcSpan, value: &'ast EcoString) {
-        self.float(location, value);
+        self.float(*location, value);
     }
 
     fn visit_typed_constant_float(
@@ -181,6 +181,6 @@ impl<'ast> Visit<'ast> for Validator {
         value: &'ast EcoString,
         _float_value: &'ast LiteralFloatValue,
     ) {
-        self.float(location, value);
+        self.float(*location, value);
     }
 }
