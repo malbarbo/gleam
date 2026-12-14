@@ -310,6 +310,9 @@ something else, or that is named by a construct or a verb, such as
 - `register_x`: fills a table of `Generator`.
 - `generate_x`: generates functions and exports them.
 
+In `function_literal` and its `_name`, `_captures` and `_call`, "function literal"
+is the word of the language, not the prefix.
+
 The params are `instructions`, then `scope` or `match_`, then the rest, and
 `scope` is a `&Scope`. A name in `_id` is an id of `walrus`, and one in
 `_index` is a position.
