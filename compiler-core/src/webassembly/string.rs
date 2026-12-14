@@ -298,7 +298,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[bytes] -> [String]`: the string of all the bytes, which must not be
     /// changed afterwards.
     pub(super) fn string_from_bytes(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self.call(utf8.from_bytes),
             StringType::Js(js) => self.call(js.from_bytes),
         }
@@ -307,7 +307,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[bytes, off, len] -> [String]`: the string of the UTF-8 bytes
     /// `bytes[off..off + len]`, which must not be changed afterwards.
     pub(super) fn string_from_utf8(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self
                 .ref_null(HeapType::Concrete(utf8.cell))
                 .struct_new(utf8.type_id),
@@ -318,7 +318,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[s, i] -> [unit]`: the code unit `i` of `s`, a byte with UTF8 and a
     /// UTF-16 unit with JSString.
     pub(super) fn string_get(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self.call(utf8.byte_at),
             StringType::Js(js) => self.call(js.char_code_at),
         }
@@ -326,7 +326,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[s] -> [len]`: the number of code units of `s`.
     pub(super) fn string_len(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self.struct_get(utf8.type_id, 2),
             StringType::Js(js) => self.call(js.length),
         }
@@ -334,7 +334,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[s] -> [len]`: the number of UTF-8 bytes of `s`.
     pub(super) fn string_utf8_len(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(_) => self.string_len(),
             StringType::Js(js) => self.call(js.utf8_len),
         }
@@ -350,7 +350,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         off: LocalId,
         len: LocalId,
     ) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self
                 .local_get(s)
                 .struct_get(utf8.type_id, 0)
@@ -375,7 +375,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[s, start, len] -> [String]`: the `len` code units from `start`,
     /// sharing the bytes of `s` when the slice is big with UTF8.
     pub(super) fn string_slice(&mut self) -> &mut Self {
-        match self.repr.string {
+        match self.base.string {
             StringType::Utf8(utf8) => self.call(utf8.slice),
             StringType::Js(js) => self.call(js.slice),
         }
@@ -458,7 +458,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[] -> [rest]`: `s` without `prefix`, which it starts with.
     pub(super) fn string_drop_prefix(&mut self, s: LocalId, prefix: &str) -> &mut Self {
-        let prefix_len = match self.repr.string {
+        let prefix_len = match self.base.string {
             StringType::Utf8(_) => prefix.len(),
             StringType::Js(_) => prefix.encode_utf16().count(),
         } as i32;
@@ -473,24 +473,24 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[len] -> [bytes]`: a zeroed byte array to build a string.
     pub(super) fn bytes_new(&mut self) -> &mut Self {
-        self.array_new_default(self.repr.bytes.id)
+        self.array_new_default(self.base.bytes.id)
     }
 
     /// `[bytes, i, byte] -> []`.
     pub(super) fn bytes_set(&mut self) -> &mut Self {
-        self.array_set(self.repr.bytes.id)
+        self.array_set(self.base.bytes.id)
     }
 
     /// `[bytes, i] -> [byte]`.
     pub(super) fn bytes_get(&mut self) -> &mut Self {
-        self.array_get_u(self.repr.bytes.id)
+        self.array_get_u(self.base.bytes.id)
     }
 }
 
 impl<'a> Generator<'a> {
     /// Sets the globals of the string literals, see `string_global`.
     pub(super) fn set_string_globals(&mut self, instructions: &mut Instructions<'_, '_>) {
-        if let StringType::Js(_) = self.repr.string {
+        if let StringType::Js(_) = self.base.string {
             return;
         }
         for (string, global) in self.strings.clone() {
@@ -504,10 +504,10 @@ impl<'a> Generator<'a> {
         if let Some(id) = self.strings.get(string.as_str()) {
             return *id;
         }
-        let id = match self.repr.string {
+        let id = match self.base.string {
             StringType::Utf8(_) => {
-                let val_type = self.repr.string.val_type_nullable();
-                let init = self.repr.string.null_const();
+                let val_type = self.base.string.val_type_nullable();
+                let init = self.base.string.null_const();
                 self.wasm_module
                     .globals
                     .add_local(val_type, true, false, init)
@@ -533,7 +533,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0)
             .i32_const(length)
-            .array_new_data(self.repr.bytes.id, data);
+            .array_new_data(self.base.bytes.id, data);
     }
 }
 

@@ -270,8 +270,8 @@ impl<'a> Generator<'a> {
         match external {
             WasmExternal::Number(number) => number.val_type(),
             WasmExternal::AnyRef => ANYREF,
-            WasmExternal::Words => self.repr.words.val_type(),
-            WasmExternal::Cell => val_type_ref(self.repr.cell),
+            WasmExternal::Words => self.base.words.val_type(),
+            WasmExternal::Cell => val_type_ref(self.base.cell),
             WasmExternal::JsValue => EXTERNREF,
         }
     }

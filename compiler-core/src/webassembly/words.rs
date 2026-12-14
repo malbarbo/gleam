@@ -51,7 +51,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[] -> [word]`: the word of `words` that has the byte `i`.
     fn words_load(&mut self, words: LocalId, i: LocalId) -> &mut Self {
-        let words_id = self.repr.words.id;
+        let words_id = self.base.words.id;
         self.local_get(words)
             .local_get(i)
             .i32_const(3)
@@ -75,7 +75,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[words, i] -> [byte]`: the byte `i` of `words`, with the local `i`
     /// for `i`.
     pub(super) fn words_get_byte(&mut self, i: LocalId) -> &mut Self {
-        let words_id = self.repr.words.id;
+        let words_id = self.base.words.id;
         self.local_tee(i)
             .i32_const(3)
             .i32_shr_u()
@@ -90,7 +90,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[len] -> [words]`: zeroed words with room for `len` bytes, to build
     /// a bit array.
     pub(super) fn words_new(&mut self) -> &mut Self {
-        let words_id = self.repr.words.id;
+        let words_id = self.base.words.id;
         self.i32_const(7)
             .i32_add()
             .i32_const(3)
@@ -119,16 +119,16 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0)
             .i32_const(length)
-            .array_new_data(self.repr.words.id, data);
+            .array_new_data(self.base.words.id, data);
     }
 
     /// `string_to_bits(s)`: the bit array of the UTF-8 bytes of `s`.
     pub(super) fn code_string_to_bits(&mut self) -> FunctionId {
-        let s = self.wasm_local(self.repr.string.val_type());
-        let bytes = self.wasm_local(self.repr.bytes.val_type());
+        let s = self.wasm_local(self.base.string.val_type());
+        let bytes = self.wasm_local(self.base.bytes.val_type());
         let off = self.wasm_local(ValType::I32);
         let len = self.wasm_local(ValType::I32);
-        let words = self.wasm_local(self.repr.words.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
         let at = self.wasm_local(ValType::I32);
         let from_bytes = self.function_bit_array_from_bytes();
         let result = self.val_type(&type_::bit_array());
@@ -156,12 +156,12 @@ impl<'a> Generator<'a> {
     /// `words` from the byte `at`.
     pub(super) fn code_bytes_write_string(&mut self) -> FunctionId {
         // params
-        let words = self.wasm_local(self.repr.words.val_type());
-        let at_int = self.wasm_local(self.repr.int.val_type());
-        let s = self.wasm_local(self.repr.string.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
+        let at_int = self.wasm_local(self.base.int.val_type());
+        let s = self.wasm_local(self.base.string.val_type());
         // locals
         let at = self.wasm_local(ValType::I32);
-        let bytes = self.wasm_local(self.repr.bytes.val_type());
+        let bytes = self.wasm_local(self.base.bytes.val_type());
         let off = self.wasm_local(ValType::I32);
         let len = self.wasm_local(ValType::I32);
         let nil = self.val_type(&type_::nil());
@@ -202,14 +202,14 @@ impl<'a> Generator<'a> {
     /// bytes of `words` from `start`, which are UTF-8.
     pub(super) fn code_bytes_to_string(&mut self) -> FunctionId {
         // params
-        let words = self.wasm_local(self.repr.words.val_type());
-        let start_int = self.wasm_local(self.repr.int.val_type());
-        let size_int = self.wasm_local(self.repr.int.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
+        let start_int = self.wasm_local(self.base.int.val_type());
+        let size_int = self.wasm_local(self.base.int.val_type());
         // locals
         let start = self.wasm_local(ValType::I32);
         let size = self.wasm_local(ValType::I32);
-        let bytes = self.wasm_local(self.repr.bytes.val_type());
-        let result = self.repr.string.val_type();
+        let bytes = self.wasm_local(self.base.bytes.val_type());
+        let result = self.base.string.val_type();
         let mut function = Function::new(
             self,
             "_bytes_to_string",
@@ -254,9 +254,9 @@ impl<'a> Generator<'a> {
     /// and start a code point.
     pub(super) fn code_bytes_is_utf8(&mut self) -> FunctionId {
         // params
-        let words = self.wasm_local(self.repr.words.val_type());
-        let start_int = self.wasm_local(self.repr.int.val_type());
-        let size_int = self.wasm_local(self.repr.int.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
+        let start_int = self.wasm_local(self.base.int.val_type());
+        let size_int = self.wasm_local(self.base.int.val_type());
         // locals
         let i = self.wasm_local(ValType::I32);
         let end = self.wasm_local(ValType::I32);
@@ -383,10 +383,10 @@ impl<'a> Generator<'a> {
     /// `bytes_get(words, i)`: the byte `i` of `words`, to call it as a
     /// value: a call is emitted in place (see `expression_call`).
     pub(super) fn code_bytes_get(&mut self) -> FunctionId {
-        let words = self.wasm_local(self.repr.words.val_type());
-        let i_int = self.wasm_local(self.repr.int.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
+        let i_int = self.wasm_local(self.base.int.val_type());
         let i = self.wasm_local(ValType::I32);
-        let result = self.repr.int.val_type();
+        let result = self.base.int.val_type();
         let mut function = Function::new(self, "_bytes_get", &[words, i_int], &[result]);
         let _ = function
             .extend_instructions(self)
@@ -401,16 +401,16 @@ impl<'a> Generator<'a> {
     /// `bytes_set(words, i, byte)`: sets the byte `i` of `words`.
     pub(super) fn code_bytes_set(&mut self) -> FunctionId {
         // params
-        let words = self.wasm_local(self.repr.words.val_type());
-        let i_int = self.wasm_local(self.repr.int.val_type());
-        let byte = self.wasm_local(self.repr.int.val_type());
+        let words = self.wasm_local(self.base.words.val_type());
+        let i_int = self.wasm_local(self.base.int.val_type());
+        let byte = self.wasm_local(self.base.int.val_type());
         // locals
         let i = self.wasm_local(ValType::I32);
         let index = self.wasm_local(ValType::I32);
         let shift = self.wasm_local(ValType::I64);
         let nil = self.val_type(&type_::nil());
         let mut function = Function::new(self, "_bytes_set", &[words, i_int, byte], &[nil]);
-        let words_id = self.repr.words.id;
+        let words_id = self.base.words.id;
         #[rustfmt::skip]
         let _ = function
             .extend_instructions(self)
@@ -438,9 +438,9 @@ impl<'a> Generator<'a> {
     /// between them are copied, shifted when the bits are not in the same
     /// place of their words.
     pub(super) fn code_bits_copy(&mut self) -> FunctionId {
-        let words_vt = self.repr.words.val_type();
-        let int_vt = self.repr.int.val_type();
-        let words_id = self.repr.words.id;
+        let words_vt = self.base.words.val_type();
+        let int_vt = self.base.int.val_type();
+        let words_id = self.base.words.id;
         // params
         let dst = self.wasm_local(words_vt);
         let at_int = self.wasm_local(int_vt);
@@ -609,7 +609,7 @@ impl<'a> Generator<'a> {
         let word = self.wasm_local(ValType::I64);
         let index = self.wasm_local(ValType::I32);
         let kk = self.wasm_local(ValType::I32);
-        let words_id = self.repr.words.id;
+        let words_id = self.base.words.id;
         // `words[index] |= word`
         let or_word = |instructions: &mut Instructions<'_, '_>| {
             let _ = instructions

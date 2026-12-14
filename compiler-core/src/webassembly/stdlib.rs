@@ -77,9 +77,9 @@ impl Instructions<'_, '_> {
             B::Float32Byte => self.i32_shr_u().i32_const(0xFF).i32_and().i32_to_int(),
             B::Float64FromBits => self.i64_or().f64_reinterpret_i64().f64_to_float(),
             B::Float32FromBits => self.f32_reinterpret_i32().f32_to_float(),
-            B::CellNew => self.struct_new(self.repr.cell),
-            B::CellGet => self.struct_get(self.repr.cell, 0).i64_to_int(),
-            B::CellSet => self.struct_set(self.repr.cell, 0).i32_const(0),
+            B::CellNew => self.struct_new(self.base.cell),
+            B::CellGet => self.struct_get(self.base.cell, 0).i64_to_int(),
+            B::CellSet => self.struct_set(self.base.cell, 0).i32_const(0),
             B::MemoryLoadU32 => self.i32_load(mem_arg(0)),
             B::MemoryLoadI64 => self.i64_load(mem_arg(0)),
             B::MemoryStoreU32 => self.i32_store(mem_arg(0)).nil_const(),
@@ -146,7 +146,7 @@ impl Instructions<'_, '_> {
     /// of a negative number), unlike the wasm instructions that take the
     /// shift modulo the width.
     fn int_shift(&mut self, shift: Shift, x: LocalId, n: LocalId) -> &mut Self {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let bits = self.int_bits();
         // `n` is non negative or `MIN` (whose negation is itself);
         // compared unsigned, `MIN` is out of range like any big shift.
@@ -253,8 +253,8 @@ impl<'a> Generator<'a> {
         if let TypedExpr::Int { int_value, .. } = &n.value {
             let _ = instructions.int_shift_by(shift, int_value);
         } else {
-            let value = self.wasm_local(self.repr.int.val_type());
-            let amount = self.wasm_local(self.repr.int.val_type());
+            let value = self.wasm_local(self.base.int.val_type());
+            let amount = self.wasm_local(self.base.int.val_type());
             let _ = instructions
                 .local_set(value)
                 .expression(self, scope.clone(), &n.value)
@@ -287,7 +287,7 @@ impl<'a> Generator<'a> {
 
     /// Shifts by any amount, see `Instructions::int_shift`.
     pub(super) fn code_int_shift(&mut self, shift: Shift) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
         let x = self.wasm_local(int_vt); // Int
         let n = self.wasm_local(int_vt); // Int
@@ -301,8 +301,8 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_float_round(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
-        let x = self.wasm_local(self.repr.float.val_type());
+        let int_vt = self.base.int.val_type();
+        let x = self.wasm_local(self.base.float.val_type());
         let mut function = Function::new(self, "_float_round", &[x], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         self.push_float_rounded(&mut instructions, x);
@@ -319,7 +319,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         x: LocalId,
     ) {
-        let float_vt = self.repr.float.val_type();
+        let float_vt = self.base.float.val_type();
         let abs = self.wasm_local(float_vt);
         let t = self.wasm_local(float_vt);
         #[rustfmt::skip]

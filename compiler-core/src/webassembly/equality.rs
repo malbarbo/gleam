@@ -42,8 +42,8 @@ impl<'a> Generator<'a> {
     pub(super) fn eq_method(&mut self, type_: &Arc<Type>) -> EqMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return EqMethod::Number(self.repr.int.number()),
-            ValueKind::Float => return EqMethod::Number(self.repr.float.number()),
+            ValueKind::Int => return EqMethod::Number(self.base.int.number()),
+            ValueKind::Float => return EqMethod::Number(self.base.float.number()),
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => {
                 return EqMethod::Number(WasmNumber::I32);
             }

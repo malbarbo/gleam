@@ -38,7 +38,7 @@ impl<'a> Generator<'a> {
         // The message is computed before writing to the memory, which it
         // can use, like `inspect` does.
         let message = message.as_ref().map(|message| {
-            let local = self.wasm_local(self.repr.string.val_type());
+            let local = self.wasm_local(self.base.string.val_type());
             let _ = instructions
                 .expression(self, scope.clone(), message)
                 .local_set(local);

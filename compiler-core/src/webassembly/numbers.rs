@@ -50,7 +50,7 @@ fn int_to_i64(value: &BigInt) -> i64 {
 macro_rules! int_op {
     ($name:ident, $i32:ident, $i64:ident) => {
         pub(super) fn $name(&mut self) -> &mut Self {
-            let op = match self.repr.int {
+            let op = match self.base.int {
                 WasmInt::I32 => BinaryOp::$i32,
                 WasmInt::I64 => BinaryOp::$i64,
             };
@@ -62,7 +62,7 @@ macro_rules! int_op {
 
 impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn int_const(&mut self, value: &BigInt) -> &mut Self {
-        let _ = match self.repr.int {
+        let _ = match self.base.int {
             WasmInt::I32 => self.seq.as_mut().i32_const(int_to_i32(value)).id(),
             WasmInt::I64 => self.seq.as_mut().i64_const(int_to_i64(value)).id(),
         };
@@ -72,7 +72,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// Gleam division: `x / 0` is 0 and `MIN / -1` wraps to `MIN` instead of
     /// trapping like `div_s`.
     pub(super) fn int_div(&mut self, dividend: LocalId, divisor: LocalId) -> &mut Self {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         #[rustfmt::skip]
         let _ = self
             .local_set(divisor)
@@ -111,7 +111,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// Gleam remainder: `x % 0` is 0 instead of trapping like `rem_s`.
     pub(super) fn int_rem(&mut self, dividend: LocalId, divisor: LocalId) -> &mut Self {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         #[rustfmt::skip]
         let _ = self
             .local_set(divisor)
@@ -134,7 +134,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     pub(super) fn int_eqz(&mut self) -> &mut Self {
-        let op = match self.repr.int {
+        let op = match self.base.int {
             WasmInt::I32 => UnaryOp::I32Eqz,
             WasmInt::I64 => UnaryOp::I64Eqz,
         };
@@ -143,63 +143,63 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     pub(super) fn i32_to_int(&mut self) -> &mut Self {
-        if let WasmInt::I64 = self.repr.int {
+        if let WasmInt::I64 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I64ExtendSI32);
         }
         self
     }
 
     pub(super) fn int_to_i32(&mut self) -> &mut Self {
-        if let WasmInt::I64 = self.repr.int {
+        if let WasmInt::I64 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I32WrapI64);
         }
         self
     }
 
     pub(super) fn i64_to_int(&mut self) -> &mut Self {
-        if let WasmInt::I32 = self.repr.int {
+        if let WasmInt::I32 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I32WrapI64);
         }
         self
     }
 
     pub(super) fn int_to_i64(&mut self) -> &mut Self {
-        if let WasmInt::I32 = self.repr.int {
+        if let WasmInt::I32 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I64ExtendSI32);
         }
         self
     }
 
     pub(super) fn f32_to_float(&mut self) -> &mut Self {
-        if let WasmFloat::F64 = self.repr.float {
+        if let WasmFloat::F64 = self.base.float {
             let _ = self.seq.as_mut().unop(UnaryOp::F64PromoteF32);
         }
         self
     }
 
     pub(super) fn float_to_f32(&mut self) -> &mut Self {
-        if let WasmFloat::F64 = self.repr.float {
+        if let WasmFloat::F64 = self.base.float {
             let _ = self.seq.as_mut().unop(UnaryOp::F32DemoteF64);
         }
         self
     }
 
     pub(super) fn f64_to_float(&mut self) -> &mut Self {
-        if let WasmFloat::F32 = self.repr.float {
+        if let WasmFloat::F32 = self.base.float {
             let _ = self.seq.as_mut().unop(UnaryOp::F32DemoteF64);
         }
         self
     }
 
     pub(super) fn float_to_f64(&mut self) -> &mut Self {
-        if let WasmFloat::F32 = self.repr.float {
+        if let WasmFloat::F32 = self.base.float {
             let _ = self.seq.as_mut().unop(UnaryOp::F64PromoteF32);
         }
         self
     }
 
     pub(super) fn int_to_float(&mut self) -> &mut Self {
-        let op = match (self.repr.int, self.repr.float) {
+        let op = match (self.base.int, self.base.float) {
             (WasmInt::I32, WasmFloat::F32) => UnaryOp::F32ConvertSI32,
             (WasmInt::I32, WasmFloat::F64) => UnaryOp::F64ConvertSI32,
             (WasmInt::I64, WasmFloat::F32) => UnaryOp::F32ConvertSI64,
@@ -212,7 +212,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// Saturating conversion: NaN gives 0 and out of range values give the
     /// minimum or maximum `Int`.
     pub(super) fn float_to_int_sat(&mut self) -> &mut Self {
-        let op = match (self.repr.float, self.repr.int) {
+        let op = match (self.base.float, self.base.int) {
             (WasmFloat::F32, WasmInt::I32) => UnaryOp::I32TruncSSatF32,
             (WasmFloat::F64, WasmInt::I32) => UnaryOp::I32TruncSSatF64,
             (WasmFloat::F32, WasmInt::I64) => UnaryOp::I64TruncSSatF32,
@@ -250,7 +250,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[Float] -> [i32 or i64]`: the bits of a `Float`.
     pub(super) fn float_reinterpret(&mut self) -> &mut Self {
-        let op = match self.repr.float {
+        let op = match self.base.float {
             WasmFloat::F32 => UnaryOp::I32ReinterpretF32,
             WasmFloat::F64 => UnaryOp::I64ReinterpretF64,
         };
@@ -260,7 +260,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// The number of bits of `Int`.
     pub(super) fn int_bits(&self) -> i32 {
-        match self.repr.int {
+        match self.base.int {
             WasmInt::I32 => 32,
             WasmInt::I64 => 64,
         }
@@ -330,7 +330,7 @@ impl WasmFloat {
 macro_rules! float_op {
     ($name:ident, $f32:ident, $f64:ident) => {
         pub(super) fn $name(&mut self) -> &mut Self {
-            let op = match self.repr.float {
+            let op = match self.base.float {
                 WasmFloat::F32 => BinaryOp::$f32,
                 WasmFloat::F64 => BinaryOp::$f64,
             };
@@ -343,7 +343,7 @@ macro_rules! float_op {
 macro_rules! float_unop {
     ($name:ident, $f32:ident, $f64:ident) => {
         pub(super) fn $name(&mut self) -> &mut Self {
-            let op = match self.repr.float {
+            let op = match self.base.float {
                 WasmFloat::F32 => UnaryOp::$f32,
                 WasmFloat::F64 => UnaryOp::$f64,
             };
@@ -355,8 +355,8 @@ macro_rules! float_unop {
 
 impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn float_const(&mut self, value: &str) -> &mut Self {
-        let value = self.repr.float.literal_value(value);
-        let _ = match self.repr.float {
+        let value = self.base.float.literal_value(value);
+        let _ = match self.base.float {
             WasmFloat::F32 => self.seq.as_mut().f32_const(value as f32).id(),
             WasmFloat::F64 => self.seq.as_mut().f64_const(value).id(),
         };
@@ -364,7 +364,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     pub(super) fn float_div(&mut self, dividend: LocalId, divisor: LocalId) -> &mut Self {
-        let float_vt = self.repr.float.val_type();
+        let float_vt = self.base.float.val_type();
         self.local_set(divisor)
             .local_set(dividend)
             .local_get(divisor)

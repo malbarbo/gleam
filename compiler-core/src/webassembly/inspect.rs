@@ -30,7 +30,7 @@ impl<'a> Generator<'a> {
             let function = s.function_named(&hook.module, &hook.name, &hook.type_);
             let arg_vt = s.val_type(&arg_type);
             let value = s.wasm_local(arg_vt);
-            let string_vt = s.repr.string.val_type();
+            let string_vt = s.base.string.val_type();
             let mut code = Function::new(s, "_inspect", &[value], &[string_vt]);
             let _ = code
                 .extend_instructions(s)
@@ -47,7 +47,7 @@ impl<'a> Generator<'a> {
         let memory_to_string = self.function_compiler_builtin(CompilerBuiltin::MemoryToString);
 
         let arg_vt = self.val_type(arg_type);
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let value = self.wasm_local(arg_vt);
         // locals
@@ -73,10 +73,10 @@ impl<'a> Generator<'a> {
         let generated = GeneratedFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
         match kind {
             ValueKind::Int => self.function_generated(generated, |s| {
-                s.code_number_repr("_repr_int", s.repr.int.number())
+                s.code_number_repr("_repr_int", s.base.int.number())
             }),
             ValueKind::Float => self.function_generated(generated, |s| {
-                s.code_number_repr("_repr_float", s.repr.float.number())
+                s.code_number_repr("_repr_float", s.base.float.number())
             }),
             ValueKind::String => self.function_generated(generated, Self::code_string_repr),
             ValueKind::UtfCodepoint => {
@@ -166,12 +166,12 @@ impl<'a> Generator<'a> {
     }
 
     fn code_string_repr(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
-        let bytes = self.wasm_local(self.repr.bytes.val_type());
+        let bytes = self.wasm_local(self.base.bytes.val_type());
         let off = self.wasm_local(ValType::I32); // I32
         let len = self.wasm_local(ValType::I32); // I32
         let i = self.wasm_local(ValType::I32); // I32
@@ -230,7 +230,7 @@ impl<'a> Generator<'a> {
         let cabi_realloc = self.function_rust(CABI_REALLOC);
         let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let value_vt = self.val_type(type_);
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32);
@@ -264,7 +264,7 @@ impl<'a> Generator<'a> {
         let list_type = type_::list(type_::int());
         let cons = self.list_cons(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let prefix = b"charlist.from_string(\"";
         // params
         let list = self.wasm_local(cons.list_vt); // List(Int)
@@ -503,7 +503,7 @@ impl<'a> Generator<'a> {
         let ptr = self.wasm_local(ValType::I32);
         // return I32 - number of written bytes
         let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         let globals: Vec<GlobalId> = values.iter().map(|name| self.string_global(name)).collect();
         let mut function = Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);

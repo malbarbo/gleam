@@ -297,11 +297,11 @@ impl<'a> Generator<'a> {
         } else if type_.is_utf_codepoint() {
             ValType::I32
         } else if type_.is_int() {
-            self.repr.int.val_type()
+            self.base.int.val_type()
         } else if type_.is_float() {
-            self.repr.float.val_type()
+            self.base.float.val_type()
         } else if type_.is_string() {
-            self.repr.string.val_type()
+            self.base.string.val_type()
         } else if let Some(types) = type_.tuple_types() {
             val_type_ref(self.tuple_record(types).type_id)
         } else if let Some((params, return_)) = type_.fn_types() {

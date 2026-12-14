@@ -113,18 +113,18 @@ impl<'a> Generator<'a> {
         match &*module_constant.value {
             Constant::Int { int_value, .. } => self.add_global(
                 const_name,
-                self.repr.int.val_type(),
-                self.repr.int.int_const(int_value),
+                self.base.int.val_type(),
+                self.base.int.int_const(int_value),
                 false,
             ),
             Constant::Float { value, .. } => self.add_global(
                 const_name,
-                self.repr.float.val_type(),
-                self.repr.float.float_const(value),
+                self.base.float.val_type(),
+                self.base.float.float_const(value),
                 false,
             ),
             Constant::String { value, .. } => {
-                let dest = self.add_const_at_start(const_name, self.repr.string.val_type());
+                let dest = self.add_const_at_start(const_name, self.base.string.val_type());
                 let src = self.string_global(value);
                 self.consts.push(WasmConst::Global { dest, src });
                 dest
@@ -154,7 +154,7 @@ impl<'a> Generator<'a> {
                 let val_type = self.val_type(type_);
                 // A literal one is the global of its bits, and any other one
                 // is created by the start function.
-                match Bits::of_literal(segments, self.repr.float) {
+                match Bits::of_literal(segments, self.base.float) {
                     Some(bits) => {
                         let dest = self.add_const_at_start(const_name, val_type);
                         let src = self.bit_array_global(bits);

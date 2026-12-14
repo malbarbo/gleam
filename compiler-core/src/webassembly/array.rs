@@ -201,7 +201,7 @@ impl<'a> Generator<'a> {
         let mut val_type = |shape: &Shape| match shape {
             Shape::Array => val_type_ref(self.array_type_id(element)),
             Shape::Element => self.val_type(element),
-            Shape::Int => self.repr.int.val_type(),
+            Shape::Int => self.base.int.val_type(),
             Shape::List => self.val_type(&type_::list(element.clone())),
         };
         let generated = GeneratedFunction::Array {
@@ -241,7 +241,7 @@ impl<'a> Generator<'a> {
 
     fn code_array_size(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
         let array_vt = val_type_ref(self.array_type_id(element));
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let array = self.wasm_local(array_vt);
         let mut function = Function::new(self, name, &[array], &[int_vt]);
         let _ = function
@@ -256,7 +256,7 @@ impl<'a> Generator<'a> {
         let array_id = self.array_type_id(element);
         let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let array = self.wasm_local(array_vt);
         let index = self.wasm_local(int_vt);
         let mut function = Function::new(self, name, &[array, index], &[element_vt]);
@@ -276,7 +276,7 @@ impl<'a> Generator<'a> {
         let array_id = self.array_type_id(element);
         let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let array = self.wasm_local(array_vt);
         let index = self.wasm_local(int_vt);
         let value = self.wasm_local(element_vt);
@@ -314,7 +314,7 @@ impl<'a> Generator<'a> {
         let array_id = self.array_type_id(element);
         let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let array = self.wasm_local(array_vt);
         let index = self.wasm_local(int_vt);
         let value = self.wasm_local(element_vt);
@@ -363,7 +363,7 @@ impl<'a> Generator<'a> {
     fn code_array_remove(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
         let array_id = self.array_type_id(element);
         let array_vt = val_type_ref(array_id);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let array = self.wasm_local(array_vt);
         let index = self.wasm_local(int_vt);
         let at = self.wasm_local(ValType::I32);

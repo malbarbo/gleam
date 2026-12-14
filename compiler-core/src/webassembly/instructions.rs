@@ -46,7 +46,7 @@ impl Function {
         generator: &Generator<'_>,
     ) -> Instructions<'a, 'a> {
         Instructions {
-            repr: generator.repr,
+            base: generator.base,
             memory: generator.linker.memory(),
             calls: Calls {
                 stack_depth: self.stack_depth,
@@ -63,7 +63,7 @@ impl Function {
 }
 
 pub(super) struct Instructions<'a, 'b> {
-    pub(super) repr: Representations,
+    pub(super) base: BaseTypes,
     /// The memory of builtins-wasm.
     pub(super) memory: MemoryId,
     calls: Calls,
@@ -79,10 +79,10 @@ struct Calls {
     lines: Option<Rc<lines::CallLines>>,
 }
 
-/// How the values are represented in the module, fixed before its functions
-/// are generated.
+/// The wasm types of the values of the base types, fixed before the functions
+/// of the module are generated.
 #[derive(Clone, Copy)]
-pub(super) struct Representations {
+pub(super) struct BaseTypes {
     pub(super) int: WasmInt,
     pub(super) float: WasmFloat,
     pub(super) bytes: BytesType,
@@ -303,8 +303,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         let _ = self.seq.as_mut().if_else(
             ty,
-            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, then),
-            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, else_),
+            |seq| sub_seq(self.base, self.memory, &self.calls, seq, then),
+            |seq| sub_seq(self.base, self.memory, &self.calls, seq, else_),
         );
         self
     }
@@ -315,7 +315,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         make_block: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
         let _ = self.seq.as_mut().block(ty, |seq| {
-            sub_seq(self.repr, self.memory, &self.calls, seq, make_block)
+            sub_seq(self.base, self.memory, &self.calls, seq, make_block)
         });
         self
     }
@@ -330,7 +330,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         let seq = self.seq.as_mut();
         let mut body = seq.dangling_instr_seq(ty);
-        sub_seq(self.repr, self.memory, &self.calls, &mut body, make_body);
+        sub_seq(self.base, self.memory, &self.calls, &mut body, make_body);
         let body = body.id();
         let _ = seq.instr(walrus::ir::TryTable { seq: body, catches });
         self
@@ -342,7 +342,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         make_loop: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
         let _ = self.seq.as_mut().loop_(ty, |seq| {
-            sub_seq(self.repr, self.memory, &self.calls, seq, make_loop)
+            sub_seq(self.base, self.memory, &self.calls, seq, make_loop)
         });
         self
     }
@@ -355,8 +355,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         loop_until(
             self.seq.as_mut(),
-            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, done),
-            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, body),
+            |seq| sub_seq(self.base, self.memory, &self.calls, seq, done),
+            |seq| sub_seq(self.base, self.memory, &self.calls, seq, body),
         );
         self
     }
@@ -402,14 +402,14 @@ pub(super) fn loop_until(
 }
 
 fn sub_seq(
-    repr: Representations,
+    base: BaseTypes,
     memory: MemoryId,
     calls: &Calls,
     seq: &mut InstrSeqBuilder<'_>,
     f: impl FnOnce(&mut Instructions<'_, '_>),
 ) {
     let mut s = Instructions {
-        repr,
+        base,
         memory,
         calls: calls.clone(),
         seq: SeqRef::Borrowed(seq),

@@ -230,8 +230,8 @@ impl<'a> Generator<'a> {
     /// `_lower_string(s) -> (ptr, len)`: copies the `len` UTF-8 bytes of `s`
     /// to the arena, converting a JSString only once.
     fn code_lower_string(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
-        let bytes_vt = self.repr.bytes.val_type();
+        let string_vt = self.base.string.val_type();
+        let bytes_vt = self.base.bytes.val_type();
         let cabi_realloc = self.function_rust(CABI_REALLOC);
         // params
         let s = self.wasm_local(string_vt); // String
@@ -276,7 +276,7 @@ impl<'a> Generator<'a> {
     }
 
     fn code_lift_string_at(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         let memory_to_string = self.function_compiler_builtin(CompilerBuiltin::MemoryToString);
         // params
         let addr = self.wasm_local(ValType::I32);

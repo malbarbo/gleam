@@ -480,7 +480,7 @@ impl Generator<'_> {
         segments: &[BitArraySegment<V, Arc<Type>>],
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) {
-        if let Some(bits) = Bits::of_literal(segments, self.repr.float) {
+        if let Some(bits) = Bits::of_literal(segments, self.base.float) {
             let global = self.bit_array_global(bits);
             let _ = instructions.global_as_non_null(global);
             return;
@@ -526,7 +526,7 @@ impl Generator<'_> {
         let first = segments.first()?;
         if !first.type_.is_bit_array()
             || first.size().is_some()
-            || first.value.literal(self.repr.float).is_some()
+            || first.value.literal(self.base.float).is_some()
         {
             return None;
         }
@@ -548,7 +548,7 @@ impl Generator<'_> {
         let mut literal = Bits::default();
         let mut parts = vec![];
         for segment in segments {
-            if literal.push_literal(segment, self.repr.float) {
+            if literal.push_literal(segment, self.base.float) {
                 continue;
             }
             if literal.size > 0 {
@@ -566,7 +566,7 @@ impl Generator<'_> {
 
     /// Replaces the size of `parts` on the stack by a new bit array with them.
     fn new_bit_array(&mut self, instructions: &mut Instructions<'_, '_>, parts: Vec<Segment>) {
-        let bytes = self.wasm_local(self.repr.words.val_type());
+        let bytes = self.wasm_local(self.base.words.val_type());
         let _ = instructions
             .int_const(&7.into())
             .int_add()
@@ -590,8 +590,8 @@ impl Generator<'_> {
         first: LocalId,
         parts: Vec<Segment>,
     ) {
-        let bytes = self.wasm_local(self.repr.words.val_type());
-        let size = self.wasm_local(self.repr.int.val_type());
+        let bytes = self.wasm_local(self.base.words.val_type());
+        let size = self.wasm_local(self.base.int.val_type());
         let val_type = self.val_type(&type_::bit_array());
         let result = self.wasm_local(val_type);
         let extend = self.function_runtime(
@@ -777,7 +777,7 @@ impl Generator<'_> {
                 self.push_runtime_segment_size(instructions, "bit_array_utf32_size", value, &size);
             }
         }
-        let local = self.wasm_local(self.repr.int.val_type());
+        let local = self.wasm_local(self.base.int.val_type());
         let _ = instructions.local_set(local);
         Some(Segment {
             value: SegmentValue::Local(value),
@@ -794,10 +794,10 @@ impl Generator<'_> {
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) -> Option<SizeOption> {
         let size = segment.size()?;
-        if let Some(LiteralValue::Int(size)) = size.literal(self.repr.float) {
+        if let Some(LiteralValue::Int(size)) = size.literal(self.base.float) {
             return Some(SizeOption::Literal(size * segment.unit()));
         }
-        let local = self.wasm_local(self.repr.int.val_type());
+        let local = self.wasm_local(self.base.int.val_type());
         evaluate(self, instructions, size);
         self.multiply_by_unit(instructions, segment.unit(), segment.location.start);
         let _ = instructions.local_set(local);

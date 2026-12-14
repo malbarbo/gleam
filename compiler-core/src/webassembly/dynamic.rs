@@ -314,14 +314,14 @@ impl<'a> Generator<'a> {
             ),
             (
                 self.function_generated(
-                    GeneratedFunction::DynamicHash(self.repr.int.val_type(), key.clone()),
+                    GeneratedFunction::DynamicHash(self.base.int.val_type(), key.clone()),
                     |s| s.code_dynamic_hash(type_),
                 ),
                 type_::fn_(vec![any_ref.clone()], type_::int()),
             ),
             (
                 self.function_generated(
-                    GeneratedFunction::DynamicInspect(self.repr.string.val_type(), key.clone()),
+                    GeneratedFunction::DynamicInspect(self.base.string.val_type(), key.clone()),
                     |s| s.code_dynamic_inspect(type_),
                 ),
                 type_::fn_(vec![any_ref.clone()], type_::string()),
@@ -416,7 +416,7 @@ impl<'a> Generator<'a> {
     /// `(anyref) -> Int`: the hash of a boxed value of type `T`.
     fn code_dynamic_hash(&mut self, type_: &Arc<Type>) -> FunctionId {
         let hash = self.hash_method(type_);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
         let value = self.wasm_local(ANYREF);
         let mut function = Function::new(self, "_dynamic_hash", &[value], &[int_vt]);
@@ -431,7 +431,7 @@ impl<'a> Generator<'a> {
     /// `(anyref) -> String`: the text of a boxed value of type `T`.
     fn code_dynamic_inspect(&mut self, type_: &Arc<Type>) -> FunctionId {
         let inspect = self.function_inspect(&type_::fn_(vec![type_.clone()], type_::string()));
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let value = self.wasm_local(ANYREF);
         let mut function = Function::new(self, "_dynamic_inspect", &[value], &[string_vt]);

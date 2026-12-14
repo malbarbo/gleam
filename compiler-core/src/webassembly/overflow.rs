@@ -91,8 +91,8 @@ impl Generator<'_> {
         function: &TypedFunction,
         module: &EcoString,
     ) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
-        let float_vt = self.repr.float.val_type();
+        let int_vt = self.base.int.val_type();
+        let float_vt = self.base.float.val_type();
         let x = self.wasm_local(float_vt);
         let result = self.wasm_local(float_vt);
         let mut code = Function::new(self, name, &[x], &[int_vt]);
@@ -121,7 +121,7 @@ impl Generator<'_> {
 
     /// `checked_name(a, b, location..)`, with the values of `push_failure_location`.
     fn code_checked_int(&mut self, operation: IntOperation) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
         let location = self.failure_location_locals();
@@ -163,7 +163,7 @@ impl Generator<'_> {
                     .int_lt();
                 fail(self, &mut instructions);
             }
-            IntOperation::Mul => match self.repr.int {
+            IntOperation::Mul => match self.base.int {
                 WasmInt::I32 => {
                     let product = self.wasm_local(ValType::I64);
                     let _ = instructions

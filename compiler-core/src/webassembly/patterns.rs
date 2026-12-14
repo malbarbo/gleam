@@ -410,7 +410,7 @@ impl<'a> Generator<'a> {
             .br_if(match_.fail_target);
 
         if let Some(name) = prefix_name {
-            let local = self.wasm_local(self.repr.string.val_type());
+            let local = self.wasm_local(self.base.string.val_type());
             match_.bind(name, local);
             let _ = instructions
                 .global_as_non_null(prefix_global)
@@ -418,7 +418,7 @@ impl<'a> Generator<'a> {
         }
 
         if let Some(name) = rest_name {
-            let rest_local = self.wasm_local(self.repr.string.val_type());
+            let rest_local = self.wasm_local(self.base.string.val_type());
             match_.bind(name, rest_local);
             let _ = instructions
                 .string_drop_prefix(subject, &convert_string_escape_chars(prefix))

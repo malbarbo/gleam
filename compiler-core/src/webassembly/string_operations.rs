@@ -71,7 +71,7 @@ impl Instructions<'_, '_> {
 impl<'a> Generator<'a> {
     /// The function of `<>`.
     pub(super) fn function_string_concat(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         self.function_generated(GeneratedFunction::StringConcat(string_vt), |s| {
             s.code_string_concat()
         })
@@ -81,11 +81,11 @@ impl<'a> Generator<'a> {
     /// written and they have room, and otherwise in new bytes, with room for
     /// as many bytes more when `a` has a `Cell` (see `Utf8String`).
     fn code_string_concat(&mut self) -> FunctionId {
-        let utf8 = match self.repr.string {
+        let utf8 = match self.base.string {
             StringType::Utf8(utf8) => utf8,
             StringType::Js(js) => return self.code_js_string_concat(js),
         };
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         let cell_vt = val_type_ref_nullable(utf8.cell);
         // params
         let a = self.wasm_local(string_vt); // String
@@ -95,10 +95,10 @@ impl<'a> Generator<'a> {
         let len_b = self.wasm_local(ValType::I32); // I32
         let end = self.wasm_local(ValType::I32); // I32: where a ends
         let written = self.wasm_local(cell_vt); // the Cell of a
-        let bytes = self.wasm_local(self.repr.bytes.val_type()); // the bytes of a
+        let bytes = self.wasm_local(self.base.bytes.val_type()); // the bytes of a
         let len = self.wasm_local(ValType::I32); // I32: len_a + len_b
         // result bytes
-        let r = self.wasm_local(self.repr.bytes.val_type());
+        let r = self.wasm_local(self.base.bytes.val_type());
         let mut function = Function::new(self, "_string_concat", &[a, b], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
@@ -217,10 +217,10 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_string_eq(&mut self) -> FunctionId {
-        if let StringType::Js(js) = self.repr.string {
+        if let StringType::Js(js) = self.base.string {
             return self.code_js_string_eq(js);
         }
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let a = self.wasm_local(string_vt); // String
         let b = self.wasm_local(string_vt); // String
@@ -252,7 +252,7 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_string_starts_with(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let a = self.wasm_local(string_vt); // String
         let b = self.wasm_local(string_vt); // String
@@ -281,8 +281,8 @@ impl<'a> Generator<'a> {
     /// otherwise the result is not specified. A view over `s` unless the slice
     /// is small.
     pub(super) fn code_string_codeunit_slice(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
-        let int_vt = self.repr.int.val_type();
+        let string_vt = self.base.string.val_type();
+        let int_vt = self.base.int.val_type();
         // params
         let s = self.wasm_local(string_vt); // String
         let start = self.wasm_local(int_vt); // Int
@@ -307,9 +307,9 @@ impl<'a> Generator<'a> {
     /// `string_codeunit_at(s, index)`: the code unit at `index`, or -1 when it
     /// is out of range.
     pub(super) fn code_string_codeunit_at(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
-        let s = self.wasm_local(self.repr.string.val_type()); // String
+        let s = self.wasm_local(self.base.string.val_type()); // String
         let index = self.wasm_local(int_vt); // Int
         let mut function = Function::new(self, "string_codeunit_at", &[s, index], &[int_vt]);
         let _ = function
@@ -327,14 +327,14 @@ impl<'a> Generator<'a> {
     /// unit `index`, or -1 when it is out of range. A lone surrogate, and a
     /// byte in the middle of a code point, give U+FFFD.
     pub(super) fn code_string_codepoint_at(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
-        let s = self.wasm_local(self.repr.string.val_type()); // String
+        let s = self.wasm_local(self.base.string.val_type()); // String
         let index = self.wasm_local(int_vt); // Int
         // locals
         let i = self.wasm_local(ValType::I32);
         let c = self.wasm_local(ValType::I32);
-        let string = self.repr.string;
+        let string = self.base.string;
         let mut function = Function::new(self, "string_codepoint_at", &[s, index], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions
@@ -365,19 +365,19 @@ impl<'a> Generator<'a> {
     /// `string_codepoint_start(s, end)`: the index of the code point that ends
     /// before the code unit `end`, or -1 when there is none.
     pub(super) fn code_string_codepoint_start(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
-        let s = self.wasm_local(self.repr.string.val_type()); // String
+        let s = self.wasm_local(self.base.string.val_type()); // String
         let end = self.wasm_local(int_vt); // Int
         // locals
         let i = self.wasm_local(ValType::I32);
         // The units after the first one of a code point: the bytes 10xxxxxx,
         // and the low surrogates.
-        let (mask, value) = match self.repr.string {
+        let (mask, value) = match self.base.string {
             StringType::Utf8(_) => (0xC0, 0x80),
             StringType::Js(_) => (0xFC00, 0xDC00),
         };
-        let string = self.repr.string;
+        let string = self.base.string;
         let mut function = Function::new(self, "string_codepoint_start", &[s, end], &[int_vt]);
         let _ = function
             .extend_instructions(self)
@@ -431,9 +431,9 @@ impl<'a> Generator<'a> {
     /// `string_codepoint_size(codepoint)`: the number of code units of a code
     /// point, 0 for the -1 that `string_codepoint_at` gives out of range.
     pub(super) fn code_string_codepoint_size(&mut self) -> FunctionId {
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         let codepoint = self.wasm_local(int_vt); // Int
-        let limits: &[i32] = match self.repr.string {
+        let limits: &[i32] = match self.base.string {
             StringType::Utf8(_) => &[0x80, 0x800, 0x10000],
             StringType::Js(_) => &[0x10000],
         };
@@ -460,8 +460,8 @@ impl<'a> Generator<'a> {
     /// the start of a code point, so comparing code units is enough. The
     /// caller guarantees that `from` is in the bounds.
     pub(super) fn code_string_find(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
-        let int_vt = self.repr.int.val_type();
+        let string_vt = self.base.string.val_type();
+        let int_vt = self.base.int.val_type();
         // params
         let haystack = self.wasm_local(string_vt); // String
         let needle = self.wasm_local(string_vt); // String
@@ -550,7 +550,7 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn code_string_ends_with(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         // params
         let a = self.wasm_local(string_vt); // String
         let b = self.wasm_local(string_vt); // String
@@ -582,8 +582,8 @@ impl<'a> Generator<'a> {
     /// first different units are a surrogate and a unit from 0xE000, which
     /// comes first as a code point.
     pub(super) fn code_string_less_than(&mut self) -> FunctionId {
-        let utf16 = matches!(self.repr.string, StringType::Js(_));
-        let string_vt = self.repr.string.val_type();
+        let utf16 = matches!(self.base.string, StringType::Js(_));
+        let string_vt = self.base.string.val_type();
         // params
         let a = self.wasm_local(string_vt); // String
         let b = self.wasm_local(string_vt); // String
@@ -675,11 +675,11 @@ impl<'a> Generator<'a> {
     /// another to copy, so the cost is linear in the total size instead of
     /// quadratic as with repeated `<>`.
     pub(super) fn code_string_join(&mut self) -> FunctionId {
-        let utf8 = match self.repr.string {
+        let utf8 = match self.base.string {
             StringType::Utf8(utf8) => utf8,
             StringType::Js(js) => return self.code_js_string_join(js),
         };
-        let string_vt = self.repr.string.val_type();
+        let string_vt = self.base.string.val_type();
         let list_type = type_::list(type_::string());
         let cons = self.list_cons(&list_type);
         // params
@@ -691,7 +691,7 @@ impl<'a> Generator<'a> {
         let total = self.wasm_local(ValType::I32); // I32
         let pos = self.wasm_local(ValType::I32); // I32
         let seen = self.wasm_local(ValType::I32); // Bool
-        let r = self.wasm_local(self.repr.bytes.val_type());
+        let r = self.wasm_local(self.base.bytes.val_type());
         let mut function = Function::new(self, "_string_join", &[strings, separator], &[string_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions

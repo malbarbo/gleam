@@ -392,7 +392,7 @@ struct Generator<'a> {
     program: &'a Program<'a>,
     config: &'a WebAssemblyConfig,
     wasm_module: walrus::Module,
-    repr: Representations,
+    base: BaseTypes,
     /// Links the functions of builtins-wasm into the module.
     linker: link::Linker,
     wasm_types: WasmTypes,
@@ -468,7 +468,7 @@ impl<'a> Generator<'a> {
             program,
             config,
             wasm_module,
-            repr: Representations {
+            base: BaseTypes {
                 int: config.int,
                 float: config.float,
                 bytes,
@@ -519,7 +519,7 @@ impl<'a> Generator<'a> {
     fn compile(mut self) -> Result<Option<Vec<u8>>, Error> {
         let start = self.generate()?;
         if self.javascript_host
-            && !matches!(self.repr.string, StringType::Js(_))
+            && !matches!(self.base.string, StringType::Js(_))
             && !self.calls_host
         {
             return Ok(None);

@@ -471,14 +471,14 @@ impl<'a> Generator<'a> {
             }
             GeneratedFunction::Inspect(val_type, _)
             | GeneratedFunction::InspectHook(val_type, _) => {
-                (vec![*val_type], vec![self.repr.string.val_type()])
+                (vec![*val_type], vec![self.base.string.val_type()])
             }
             GeneratedFunction::Hash(val_type, _) => (vec![*val_type], vec![ValType::I32]),
             GeneratedFunction::HashInto(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
             GeneratedFunction::HashExternal(val_type, _) => {
-                (vec![*val_type], vec![self.repr.int.val_type()])
+                (vec![*val_type], vec![self.base.int.val_type()])
             }
             GeneratedFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
             GeneratedFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),

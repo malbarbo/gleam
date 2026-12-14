@@ -50,7 +50,7 @@ impl<'a> Generator<'a> {
     fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let hash = self.hash_method(arg_type);
         let arg_vt = self.val_type(arg_type);
-        let int_vt = self.repr.int.val_type();
+        let int_vt = self.base.int.val_type();
         // params
         let value = self.wasm_local(arg_vt);
         let mut function = Function::new(self, "_hash", &[value], &[int_vt]);
@@ -89,7 +89,7 @@ impl<'a> Generator<'a> {
             HashMethod::Call(function) => instructions.call(function),
             HashMethod::Hook(function) => {
                 let _ = instructions.call(function);
-                match self.repr.int {
+                match self.base.int {
                     WasmInt::I32 => instructions,
                     WasmInt::I64 => {
                         let fold = self.function_fold_i64();
@@ -114,8 +114,8 @@ impl<'a> Generator<'a> {
     pub(super) fn hash_method(&mut self, type_: &Arc<Type>) -> HashMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return HashMethod::Number(self.repr.int.number()),
-            ValueKind::Float => return HashMethod::Number(self.repr.float.number()),
+            ValueKind::Int => return HashMethod::Number(self.base.int.number()),
+            ValueKind::Float => return HashMethod::Number(self.base.float.number()),
             ValueKind::Number(number) => return HashMethod::Number(number),
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => {
                 return HashMethod::Number(WasmNumber::I32);
@@ -194,8 +194,8 @@ impl<'a> Generator<'a> {
     /// with UTF8, and over the UTF-16 units with JSString, which are not
     /// converted.
     fn code_string_hash(&mut self) -> FunctionId {
-        let string_vt = self.repr.string.val_type();
-        let bytes_vt = self.repr.bytes.val_type();
+        let string_vt = self.base.string.val_type();
+        let bytes_vt = self.base.bytes.val_type();
         let mix = self.function_hash_mix();
         // params
         let s = self.wasm_local(string_vt);
@@ -204,7 +204,7 @@ impl<'a> Generator<'a> {
         let i = self.wasm_local(ValType::I32);
         let end = self.wasm_local(ValType::I32);
         let h = self.wasm_local(ValType::I32);
-        let utf8 = matches!(self.repr.string, StringType::Utf8(_));
+        let utf8 = matches!(self.base.string, StringType::Utf8(_));
         let mut function = Function::new(self, "_hash_string", &[s], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.i32_const(0x811c_9dc5_u32 as i32).local_set(h);
