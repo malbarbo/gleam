@@ -5,7 +5,7 @@
 
 # Names and params
 
-Status: reviewed
+Status: in progress, from da974e83a
 
 Reviewed on 2026-12-13 by three subagents, against 4bd405460. One did the
 methods of `Generator`: it found the `function_x` that generate on each call,
@@ -14,8 +14,9 @@ renames with no gain. One did the types, the ids and the params: it added the
 params that clippy does not see, moved `memory` out of the base types and took
 `export` out of the constants. One did the findings, the runtime in Gleam and
 the configuration: it refused F195, showed that the first check did not prove
-that nothing changes, and corrected the cost of F223. The user has not approved
-it yet.
+that nothing changes, and corrected the cost of F223. The user approved the
+plan on 2026-12-13, with the new values of `gleam.toml`, also in
+`gleam-stdlib` and `gleam-libs`.
 
 The fifth and last front of the review of the backend: the names of the
 functions, the types and the params, and the functions that ask for more than
@@ -305,7 +306,7 @@ different, so a call left behind does not compile.
     with the constants next to `fnv`, after the two `panic`s of the file, whose
     lines are in the programs; F196, with a comment that points to the clauses
     of `index/2` of `gleam_stdlib.erl`; F194, see "Checks".
-13. The values of `gleam.toml`, if the open decision says so.
+13. The values of `gleam.toml`, here, in `gleam-stdlib` and in `gleam-libs`.
 14. The scheme in `AGENTS.md`. `PENDING.md` names `_constant`,
     `constant_value` and `closure_adapter`: these change in the commits of
     their renames, 3 and 4.
@@ -364,9 +365,9 @@ At the end, the suites of `AGENTS.md`, `/code-review medium` and `/simplify`.
   proposed. Almost all the callers have just matched the type and hold the
   three, so it would search the definition again in some 25 calls.
 
-## Open decision
+## The values of `gleam.toml`
 
-F223: the values of `int`, `float` and `string` in `gleam.toml` are `"I32"`,
+F223, approved by the user: the values of `int`, `float` and `string` in `gleam.toml` are `"I32"`,
 `"I64"`, `"F32"`, `"F64"`, `"UTF8"` and `"JSString"`. Each other closed set of
 values in the file is in lower case: `"fail"` and `"exception"` in the same
 section, `"erlang"`, `"nodejs"`, `"github"`. The proposal is `"i32"`, `"i64"`,
