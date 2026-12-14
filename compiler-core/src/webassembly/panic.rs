@@ -333,14 +333,8 @@ impl<'a> Generator<'a> {
     /// `builtins/failure` of the runtime.
     fn function_failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
         let type_ = runtime_named_type(FAILURE_MODULE, type_, vec![]);
-        let (custom_type, _) = self.definition_expect(&type_);
-        let index = constructor_position(&custom_type, constructor);
-        let params = constructor_at(&custom_type, index)
-            .arguments
-            .iter()
-            .map(|argument| argument.type_.clone())
-            .collect();
-        self.function_variant_constructor(params, type_, index)
+        let index = self.constructor_index(&type_, constructor);
+        self.function_variant_constructor(&type_, index)
     }
 
     /// Pushes the values of the `Cause` of `error`, at `start`.

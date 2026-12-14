@@ -339,7 +339,7 @@ impl<'a> Generator<'a> {
         let new = variant
             .value
             .record()
-            .map(|_| self.function_variant_constructor(types, type_.clone(), index));
+            .map(|_| self.function_variant_constructor(type_, index));
         // params
         let value = self.wasm_local(EXTERNREF);
         let result_vt = self.val_type(type_);

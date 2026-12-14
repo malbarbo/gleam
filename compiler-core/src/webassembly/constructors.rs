@@ -35,32 +35,35 @@ pub(super) struct Constructors<'a> {
 }
 
 impl<'a> Generator<'a> {
-    /// The function of the constructor at `index` of `return_`, whose fields
-    /// have the types `params`.
+    /// The function of the constructor at `index` of `type_`, which takes its
+    /// fields in the order of the definition.
     pub(super) fn function_variant_constructor(
         &mut self,
-        params: Vec<Arc<Type>>,
-        return_: Arc<Type>,
+        type_: &Arc<Type>,
         index: usize,
     ) -> FunctionId {
-        let (custom_type, _) = self.custom_type_expect(&return_);
-        let key = match &custom_type {
+        let (custom_type, args) = self.custom_type_expect(type_);
+        let (definition, key) = match custom_type {
             CustomType::Union { custom_type } => {
-                TypeKey::variant(&return_, &constructor_at(custom_type, index).name)
+                let name = &constructor_at(&custom_type, index).name;
+                let key = TypeKey::variant(type_, name);
+                (custom_type, key)
             }
+            CustomType::Struct { custom_type } => (custom_type, TypeKey::new(type_)),
             CustomType::External(_)
             | CustomType::Enum { .. }
-            | CustomType::Struct { .. }
             | CustomType::Runtime { .. }
-            | CustomType::Array => TypeKey::new(&return_),
+            | CustomType::Array => panic!("a type of constructors with fields: {type_:?}"),
         };
+        let constructor = constructor_at(&definition, index);
+        let params = Monomorphizer::variant_constructor(&definition, constructor, &args);
         let generated = GeneratedFunction::VariantConstructor(
-            self.val_types(params.iter().cloned()),
-            self.val_type(&return_),
+            self.val_types(params),
+            self.val_type(type_),
             key,
         );
 
-        self.function_generated(generated, |s| s.code_variant_constructor(&return_, index))
+        self.function_generated(generated, |s| s.code_variant_constructor(type_, index))
     }
 
     pub(super) fn function_ok_variant_constructor(
@@ -68,9 +71,9 @@ impl<'a> Generator<'a> {
         ok: Arc<Type>,
         error: Arc<Type>,
     ) -> FunctionId {
-        let result = type_::result(ok.clone(), error);
+        let result = type_::result(ok, error);
         let index = self.constructor_index(&result, "Ok");
-        self.function_variant_constructor(vec![ok], result, index)
+        self.function_variant_constructor(&result, index)
     }
 
     pub(super) fn function_error_variant_constructor(
@@ -78,21 +81,15 @@ impl<'a> Generator<'a> {
         ok: Arc<Type>,
         error: Arc<Type>,
     ) -> FunctionId {
-        let result = type_::result(ok, error.clone());
+        let result = type_::result(ok, error);
         let index = self.constructor_index(&result, "Error");
-        self.function_variant_constructor(vec![error], result, index)
+        self.function_variant_constructor(&result, index)
     }
 
     /// The constructor of the lists of type `list_type` that are not empty:
     /// `fn(rest, first) -> List(a)`.
     pub(super) fn function_cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {
-        let (_, args) = self.definition_expect(list_type);
-        let item_type = args.first().expect("list item type").clone();
-        self.function_variant_constructor(
-            vec![type_::list(item_type.clone()), item_type],
-            list_type.clone(),
-            CONS_INDEX,
-        )
+        self.function_variant_constructor(list_type, CONS_INDEX)
     }
 
     /// What the value of the constructor at `index` of `type_` is, and its record.

@@ -277,15 +277,7 @@ impl<'a> Generator<'a> {
                     let _ = instructions.i32_const(value as i32);
                 } else {
                     let index = self.constructor_index(type_, name);
-                    let id = self.function_variant_constructor(
-                        arguments
-                            .iter()
-                            .flatten()
-                            .map(|arg| arg.value.type_())
-                            .collect(),
-                        type_.clone(),
-                        index,
-                    );
+                    let id = self.function_variant_constructor(type_, index);
                     let _ = instructions
                         .constants(
                             self,

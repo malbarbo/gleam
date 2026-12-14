@@ -118,12 +118,12 @@ impl<'a> Generator<'a> {
         match message {
             Some(message) => {
                 let index = self.constructor_index(&option, "Some");
-                let some = self.function_variant_constructor(vec![type_::string()], option, index);
+                let some = self.function_variant_constructor(&option, index);
                 let _ = instructions.expression(self, scope, message).call(some);
             }
             None => {
                 let index = self.constructor_index(&option, "None");
-                let none = self.function_variant_constructor(vec![], option, index);
+                let none = self.function_variant_constructor(&option, index);
                 let _ = instructions.call(none);
             }
         }

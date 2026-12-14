@@ -166,9 +166,9 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         type_: &Arc<Type>,
     ) -> FunctionId {
-        let (params, return_) = type_.fn_types().unwrap_or_else(|| (vec![], type_.clone()));
+        let return_ = type_.return_type().unwrap_or_else(|| type_.clone());
         let index = self.constructor_index(&return_, name);
-        self.function_variant_constructor(params, return_, index)
+        self.function_variant_constructor(&return_, index)
     }
 
     pub(super) fn allocate_placeholder_function(
