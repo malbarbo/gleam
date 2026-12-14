@@ -5,7 +5,7 @@
 
 # Names and params
 
-Status: in progress, from da974e83a
+Status: done on 2026-12-13, from da974e83a to fa8235fcf
 
 Reviewed on 2026-12-13 by three subagents, against 4bd405460. One did the
 methods of `Generator`: it found the `function_x` that generate on each call,
@@ -393,3 +393,39 @@ the code of Gleam, stay. What changes:
 
 The branch was pushed before, but the 260 commits after that were not, so to
 change it now costs less than later.
+
+## What landed
+
+The 14 steps, from da974e83a. The programs that the tests of the backend
+compile, 1024 outputs, have the same bytes after step 11, with the name section.
+After step 12, without it, only two errors changed: their position in the source
+of a test, which has a new declaration. The fixes of the reviews changed
+no output of 1025, again without the name section.
+
+At the end, `cargo test -p gleam-core` (4359 and 2), `make -C test/language
+webassembly` (497), the tests of `builtins-wasm` (14) and the ones of
+`gleam-stdlib` on wasm (1563) pass.
+
+Closed: the findings of the section "Names and params", which left
+`plans/review-findings.md`.
+
+Different from the plan:
+
+- `function_ok_variant_constructor`, `function_error_variant_constructor` and
+  `expression_todo_panic` went away. Without the types of the params, the first
+  two did the same as `function_constructor_named`.
+- The names of functions go by reference too, such as in `function_once`: the
+  lints asked for it once `register_function` took a reference.
+- The errors keep "does not fit in I32", the name of the external type.
+- The snapshot of `test-commands` had an old `[webassembly]`, without six keys,
+  and was regenerated.
+- `combine_loop` lost its flag with no loss of time, in the best of two runs of
+  `benchmark/webassembly`: 108.5 us before and after with the bigger dict
+  first, 107.5 and 107.6 us with the smaller first.
+- In `gleam-libs`, 1581 lines of 1520 files changed, and the script and the two
+  documents that write the values.
+
+`/code-review medium` found nothing. `/simplify` gave the six commits after
+45f96242f. One proposal was refused: a struct for what a nested sequence
+inherits from `Instructions`, as `self.base` is read in many files and the gain
+is one argument in seven calls of one file.
