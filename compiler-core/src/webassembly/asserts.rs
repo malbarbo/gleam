@@ -407,7 +407,7 @@ impl<'a> Generator<'a> {
                         (argument_var, asserted(&argument.value, value))
                     })
                     .unzip();
-                self.expression_call(scope, instructions, fun, &arguments_vars, false);
+                self.expression_call(instructions, scope, fun, &arguments_vars, false);
                 AssertKind::FunctionCall(values)
             }
             TypedExpr::Int { .. }

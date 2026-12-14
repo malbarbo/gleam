@@ -223,8 +223,8 @@ impl<'a> Generator<'a> {
 
     pub(super) fn push_constant(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         const_: &TypedConstant,
     ) {
         match const_ {
@@ -311,7 +311,7 @@ impl<'a> Generator<'a> {
                 {
                     // In a guard, a variable of its clause or of the function.
                     Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
-                        self.push_local_variable(scope, instructions, name, *location);
+                        self.push_local_variable(instructions, scope, name, *location);
                     }
                     Some(ValueConstructorVariant::ModuleConstant {
                         literal, module, ..
@@ -334,7 +334,7 @@ impl<'a> Generator<'a> {
                 }
             }
             Constant::BitArray { segments, .. } => {
-                self.constant_bit_array(scope, instructions, segments);
+                self.constant_bit_array(instructions, scope, segments);
             }
             Constant::RecordUpdate { .. } => {
                 panic!("record update constants should not reach code generation")
@@ -386,9 +386,9 @@ impl<'a> Generator<'a> {
     ) {
         if is_generic_type(&constant.type_()) {
             let constant = Monomorphizer::with_bound(&constant.type_(), type_).constant(constant);
-            self.push_constant(&Scope::default(), instructions, &constant);
+            self.push_constant(instructions, &Scope::default(), &constant);
         } else {
-            self.push_constant(&Scope::default(), instructions, constant);
+            self.push_constant(instructions, &Scope::default(), constant);
         }
     }
 

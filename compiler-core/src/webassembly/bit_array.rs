@@ -446,8 +446,8 @@ impl Generator<'_> {
     /// after it, to the bytes of `bit_array_extend(v1, s2 + s3)`.
     pub(super) fn expression_bit_array(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         segments: &[TypedExprBitArraySegment],
     ) {
         self.push_bit_array(
@@ -463,8 +463,8 @@ impl Generator<'_> {
     /// `expression_bit_array` does.
     pub(super) fn constant_bit_array(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         segments: &[TypedConstantBitArraySegment],
     ) {
         self.push_bit_array(

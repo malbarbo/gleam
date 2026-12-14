@@ -32,25 +32,25 @@ impl<'a> Generator<'a> {
                         scope = scope.insert_local(info.hidden_name(&capture.name), local);
                     }
                     if info.is_value && !captures.is_empty() {
-                        self.push_local_function_value(&scope, instructions, &info);
+                        self.push_local_function_value(instructions, &scope, &info);
                         let val_type = self.val_type(&info.type_());
                         let local = self.wasm_local(val_type);
                         let _ = instructions.local_set(local);
                         scope = scope.insert_local(info.closure_name(), local);
                     }
                     if rest.is_empty() {
-                        self.push_local_function_value(&scope, instructions, &info);
+                        self.push_local_function_value(instructions, &scope, &info);
                     }
                 }
                 Statement::Assignment(assignment)
                     if matches!(assignment.kind, AssignmentKind::Assert { .. })
                         || self.pattern_can_fail(&assignment.pattern) =>
                 {
-                    self.assignment_assert(scope, instructions, assignment, rest, tail);
+                    self.assignment_assert(instructions, scope, assignment, rest, tail);
                     break;
                 }
                 Statement::Assignment(assignment) => {
-                    scope = self.assignment(scope, instructions, assignment, rest.is_empty());
+                    scope = self.assignment(instructions, scope, assignment, rest.is_empty());
                 }
                 Statement::Expression(expression) => {
                     let tail = tail && rest.is_empty();
@@ -72,26 +72,26 @@ impl<'a> Generator<'a> {
 
     pub(super) fn push_expression(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         expression: &TypedExpr,
         tail: bool,
     ) {
         let line = self.set_call_line(Some(expression.location().start));
-        self.push_expression_without_line(scope, instructions, expression, tail);
+        self.push_expression_without_line(instructions, scope, expression, tail);
         self.restore_call_line(line);
     }
 
     fn push_expression_without_line(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         expression: &TypedExpr,
         tail: bool,
     ) {
         match expression {
             TypedExpr::Todo { message, .. } | TypedExpr::Panic { message, .. } => {
-                self.expression_todo_panic(scope, instructions, expression, message);
+                self.expression_todo_panic(instructions, scope, expression, message);
             }
             TypedExpr::Int { int_value, .. } => {
                 let _ = instructions.int_const(int_value);
@@ -178,7 +178,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let operands = [left.as_ref(), right.as_ref()].map(Operand::Expression);
-                self.binary_operation(&scope, instructions, operator, *location, operands);
+                self.binary_operation(instructions, &scope, operator, *location, operands);
             }
             TypedExpr::NegateInt {
                 location, value, ..
@@ -209,7 +209,7 @@ impl<'a> Generator<'a> {
                 name, constructor, ..
             } => match &constructor.variant {
                 ValueConstructorVariant::LocalVariable { location, .. } => {
-                    self.push_local_variable(&scope, instructions, name, *location);
+                    self.push_local_variable(instructions, &scope, name, *location);
                 }
                 ValueConstructorVariant::ModuleConstant { literal, .. } => {
                     self.push_constant_as(instructions, literal, &expression.type_());
@@ -222,7 +222,7 @@ impl<'a> Generator<'a> {
                 }
             },
             TypedExpr::Call { fun, arguments, .. } => {
-                self.expression_call(scope, instructions, fun, arguments, tail);
+                self.expression_call(instructions, scope, fun, arguments, tail);
             }
             TypedExpr::Fn {
                 location,
@@ -251,10 +251,10 @@ impl<'a> Generator<'a> {
                 clauses,
                 ..
             } => {
-                let subjects = self.case_subjects(&scope, instructions, subjects);
+                let subjects = self.case_subjects(instructions, &scope, subjects);
                 let case_type = self.val_type(type_);
                 let _ = instructions.block_(case_type, |case_b| {
-                    self.case_clauses(scope, case_b, &subjects, clauses, tail);
+                    self.case_clauses(case_b, scope, &subjects, clauses, tail);
                 });
             }
             echo @ TypedExpr::Echo {
@@ -262,7 +262,7 @@ impl<'a> Generator<'a> {
                 message,
                 ..
             } => {
-                self.expression_echo(&scope, instructions, echo, expression, message);
+                self.expression_echo(instructions, &scope, echo, expression, message);
             }
             TypedExpr::RecordAccess { index, record, .. }
             | TypedExpr::PositionalAccess { index, record, .. } => {
@@ -286,7 +286,7 @@ impl<'a> Generator<'a> {
                     .call(id);
             }
             TypedExpr::BitArray { segments, .. } => {
-                self.expression_bit_array(scope, instructions, segments);
+                self.expression_bit_array(instructions, scope, segments);
             }
             TypedExpr::ModuleSelect {
                 constructor,
@@ -350,8 +350,8 @@ impl<'a> Generator<'a> {
     /// The call of `fun` with `arguments`.
     pub(super) fn expression_call(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         fun: &TypedExpr,
         arguments: &[TypedCallArg],
         tail: bool,
@@ -459,8 +459,8 @@ impl<'a> Generator<'a> {
 
     fn expression_todo_panic(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         expression: &TypedExpr,
         message: &Option<Box<TypedExpr>>,
     ) {
@@ -481,8 +481,8 @@ impl<'a> Generator<'a> {
     /// The value of the local variable `name`, defined at `definition`.
     pub(super) fn push_local_variable(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         name: &EcoString,
         definition: SrcSpan,
     ) {
@@ -491,7 +491,7 @@ impl<'a> Generator<'a> {
                 info.is_value,
                 "local function {name} used as a value is not marked as one"
             );
-            self.push_local_function_value(scope, instructions, &info);
+            self.push_local_function_value(instructions, scope, &info);
         } else {
             let _ = instructions.local_get(scope.local(name));
         }
@@ -530,8 +530,8 @@ impl<'a> Generator<'a> {
 
     fn assignment(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         assignment: &TypedAssignment,
         result: bool,
     ) -> Scope {

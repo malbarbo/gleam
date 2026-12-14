@@ -63,15 +63,15 @@ impl Generator<'_> {
     /// `||`.
     pub(super) fn binary_operation(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         operator: &BinOp,
         location: SrcSpan,
         [left, right]: [Operand<'_>; 2],
     ) {
         let division = self.division_locals(scope, operator, left, right);
-        self.operand(scope, instructions, left);
-        self.operand(scope, instructions, right);
+        self.operand(instructions, scope, left);
+        self.operand(instructions, scope, right);
         let start = location.start;
         let _ = match operator {
             BinOp::And | BinOp::Or => {
@@ -125,8 +125,8 @@ impl Generator<'_> {
 
     fn operand(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         operand: Operand<'_>,
     ) {
         let _ = match operand {

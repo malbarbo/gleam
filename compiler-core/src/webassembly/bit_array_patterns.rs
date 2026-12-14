@@ -34,8 +34,8 @@ impl Generator<'_> {
     /// other one checks that the bit array has its bits before reading them.
     pub(super) fn match_bit_array(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         pattern: &TypedPattern,
         segments: &[TypedPatternBitArraySegment],
     ) {
@@ -183,7 +183,7 @@ impl Generator<'_> {
             if let Pattern::Float { value, .. } = value {
                 self.match_float_bits(instructions, matching, value);
             } else {
-                self.match_pattern(matching.match_, instructions, value);
+                self.match_pattern(instructions, matching.match_, value);
             }
         }
         if !last {
@@ -357,7 +357,7 @@ impl Generator<'_> {
         }
         if !segment.value.is_discard() {
             let _ = instructions.local_get(codepoint).int_to_i32();
-            self.match_pattern(matching.match_, instructions, &segment.value);
+            self.match_pattern(instructions, matching.match_, &segment.value);
         }
         if !last {
             self.advance(instructions, matching, size);
@@ -388,7 +388,7 @@ impl Generator<'_> {
             };
         }
         let local = self.wasm_local(self.base.int.val_type());
-        self.push_bit_array_size(&matching.match_.scope, instructions, size);
+        self.push_bit_array_size(instructions, &matching.match_.scope, size);
         self.multiply_by_unit(instructions, unit, size.location().start);
         let _ = instructions
             .local_tee(local)
@@ -401,8 +401,8 @@ impl Generator<'_> {
     /// The value of `size`, with the operators of `Int`.
     fn push_bit_array_size(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         size: &TypedBitArraySize,
     ) {
         match size {
@@ -420,7 +420,7 @@ impl Generator<'_> {
                     self.push_constant_as(instructions, literal, &type_::int());
                 }
                 Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
-                    self.push_local_variable(scope, instructions, name, *location);
+                    self.push_local_variable(instructions, scope, name, *location);
                 }
                 Some(
                     ValueConstructorVariant::ModuleFn { .. }
@@ -429,7 +429,7 @@ impl Generator<'_> {
                 | None => panic!("the size {name} should be a constant or a local variable"),
             },
             BitArraySize::Block { inner, .. } => {
-                self.push_bit_array_size(scope, instructions, inner)
+                self.push_bit_array_size(instructions, scope, inner)
             }
             BitArraySize::BinaryOperator {
                 operator,
@@ -437,8 +437,8 @@ impl Generator<'_> {
                 right,
                 location,
             } => {
-                self.push_bit_array_size(scope, instructions, left);
-                self.push_bit_array_size(scope, instructions, right);
+                self.push_bit_array_size(instructions, scope, left);
+                self.push_bit_array_size(instructions, scope, right);
                 let _ = match operator {
                     IntOperator::Add => {
                         return self.int_operation(instructions, IntOperation::Add, location.start);

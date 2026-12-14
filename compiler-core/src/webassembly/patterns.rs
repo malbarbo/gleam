@@ -84,8 +84,8 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn assignment_assert(
         &mut self,
-        scope: Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: Scope,
         assignment: &TypedAssignment,
         remaining: &[TypedStatement],
         tail: bool,
@@ -155,8 +155,8 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn match_pattern(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         pattern: &TypedPattern,
     ) {
         match pattern {
@@ -186,7 +186,7 @@ impl<'a> Generator<'a> {
             }
             Pattern::List { elements, tail, .. } => {
                 let tail = tail.as_ref().map(|tail| &tail.pattern);
-                self.match_list(match_, instructions, pattern, elements, tail);
+                self.match_list(instructions, match_, pattern, elements, tail);
             }
             Pattern::Tuple { elements, .. } => {
                 let types = elements.iter().map(|e| e.type_()).collect_vec();
@@ -210,7 +210,7 @@ impl<'a> Generator<'a> {
             } => {
                 // The name as written can be an alias of an imported constructor.
                 let name = &constructor.expect_ref("inferred pattern constructor").name;
-                self.match_constructor(match_, instructions, pattern, name, arguments);
+                self.match_constructor(instructions, match_, pattern, name, arguments);
             }
             Pattern::Variable { name, .. } => {
                 let right = self.named_local(&pattern.type_(), name, pattern.location());
@@ -229,8 +229,8 @@ impl<'a> Generator<'a> {
                     AssignName::Discard(_) => None,
                 };
                 self.match_string_prefix(
-                    match_,
                     instructions,
+                    match_,
                     pattern,
                     left_side_string,
                     prefix,
@@ -238,7 +238,7 @@ impl<'a> Generator<'a> {
                 );
             }
             Pattern::BitArray { segments, .. } => {
-                self.match_bit_array(match_, instructions, pattern, segments);
+                self.match_bit_array(instructions, match_, pattern, segments);
             }
             Pattern::BitArraySize(_) => {
                 panic!("bit array sizes are matched with their segments")
@@ -251,7 +251,7 @@ impl<'a> Generator<'a> {
                 let right = self.pattern_local(pattern);
                 match_.bind(name, right);
                 let _ = instructions.local_tee(right);
-                self.match_pattern(match_, instructions, inner);
+                self.match_pattern(instructions, match_, inner);
             }
             Pattern::Invalid { .. } => {
                 panic!("invalid patterns should not reach code generation")
@@ -262,8 +262,8 @@ impl<'a> Generator<'a> {
     /// Matches the list on the stack with the list `pattern`.
     fn match_list(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         pattern: &TypedPattern,
         elements: &[TypedPattern],
         tail: Option<&TypedPattern>,
@@ -280,7 +280,7 @@ impl<'a> Generator<'a> {
                 .br_if(match_.fail_target);
             if !element.is_discard() {
                 let _ = instructions.list_first(cons, right);
-                self.match_pattern(match_, instructions, element);
+                self.match_pattern(instructions, match_, element);
             }
             if rest || i + 1 < elements.len() {
                 let _ = instructions.list_rest(cons, right).local_set(right);
@@ -289,7 +289,7 @@ impl<'a> Generator<'a> {
         if let Some(tail) = tail {
             if !tail.is_discard() {
                 let _ = instructions.local_get(right);
-                self.match_pattern(match_, instructions, tail);
+                self.match_pattern(instructions, match_, tail);
             }
         } else {
             let _ = instructions
@@ -303,8 +303,8 @@ impl<'a> Generator<'a> {
     /// Matches the value on the stack with `pattern`, of the constructor `name`.
     fn match_constructor(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         pattern: &TypedPattern,
         name: &EcoString,
         arguments: &[CallArg<TypedPattern>],
@@ -391,8 +391,8 @@ impl<'a> Generator<'a> {
     /// a rest, and binds them to `prefix_name` and `rest_name`.
     fn match_string_prefix(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         pattern: &TypedPattern,
         prefix: &EcoString,
         prefix_name: Option<&EcoString>,
@@ -428,8 +428,8 @@ impl<'a> Generator<'a> {
 
     pub(super) fn match_patterns<'b>(
         &mut self,
-        match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
+        match_: &mut Match,
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'b Pattern<Arc<Type>>>,
     ) {
@@ -456,7 +456,7 @@ impl<'a> Generator<'a> {
                     };
                 }
             }
-            self.match_pattern(match_, instructions, element);
+            self.match_pattern(instructions, match_, element);
         }
     }
 }

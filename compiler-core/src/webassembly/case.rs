@@ -9,8 +9,8 @@ impl<'a> Generator<'a> {
     /// Returns the locals holding the values of the case `subjects`.
     pub(super) fn case_subjects(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         subjects: &[TypedExpr],
     ) -> Vec<LocalId> {
         let mut subjects_locals = vec![];
@@ -51,8 +51,8 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn case_clauses(
         &mut self,
-        scope: Scope,
         case_b: &mut Instructions<'_, '_>,
+        scope: Scope,
         subjects_locals: &[LocalId],
         clauses: &[TypedClause],
         tail: bool,
@@ -63,9 +63,9 @@ impl<'a> Generator<'a> {
                 let scope = if clause.alternative_patterns.is_empty() {
                     let patterns = &clause.pattern;
                     let guard = clause.guard.as_ref();
-                    self.clause_patterns(&scope, clause_b, subjects_locals, patterns, guard)
+                    self.clause_patterns(clause_b, &scope, subjects_locals, patterns, guard)
                 } else {
-                    self.clause_alternatives(&scope, clause_b, subjects_locals, clause)
+                    self.clause_alternatives(clause_b, &scope, subjects_locals, clause)
                 };
                 let _ = clause_b
                     .tail_expression(self, scope, &clause.then, tail)
@@ -82,8 +82,8 @@ impl<'a> Generator<'a> {
     /// variables of the patterns.
     fn clause_patterns(
         &mut self,
-        scope: &Scope,
         block_b: &mut Instructions<'_, '_>,
+        scope: &Scope,
         subjects_locals: &[LocalId],
         patterns: &[TypedPattern],
         guard: Option<&TypedClauseGuard>,
@@ -98,7 +98,7 @@ impl<'a> Generator<'a> {
             .filter(|(pattern, _)| !pattern.is_discard())
         {
             let _ = block_b.local_get(*subject_local);
-            self.match_pattern(&mut match_, block_b, pattern);
+            self.match_pattern(block_b, &mut match_, pattern);
         }
         // All patterns matched — check guard if present
         if let Some(guard) = guard {
@@ -130,8 +130,8 @@ impl<'a> Generator<'a> {
     /// ```
     fn clause_alternatives(
         &mut self,
-        scope: &Scope,
         clause_b: &mut Instructions<'_, '_>,
+        scope: &Scope,
         subjects_locals: &[LocalId],
         clause: &TypedClause,
     ) -> Scope {
@@ -151,7 +151,7 @@ impl<'a> Generator<'a> {
                 let _ = matched_b.block_(InstrSeqType::Simple(None), |alt_b| {
                     let guard = clause.guard.as_ref();
                     let scope =
-                        self.clause_patterns(scope, alt_b, subjects_locals, patterns, guard);
+                        self.clause_patterns(alt_b, scope, subjects_locals, patterns, guard);
                     for (name, _) in &variables {
                         let _ = alt_b.local_get(scope.local(name));
                     }
@@ -171,8 +171,8 @@ impl<'a> Generator<'a> {
 
     pub(super) fn push_clause_guard(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         guard: &TypedClauseGuard,
     ) {
         match guard {
@@ -216,7 +216,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let operands = [left.as_ref(), right.as_ref()].map(Operand::Guard);
-                self.binary_operation(scope, instructions, operator, *location, operands);
+                self.binary_operation(instructions, scope, operator, *location, operands);
             }
             ClauseGuard::Not { expression, .. } => {
                 let _ = instructions
@@ -234,7 +234,7 @@ impl<'a> Generator<'a> {
                 definition_location,
                 ..
             } => {
-                self.push_local_variable(scope, instructions, name, *definition_location);
+                self.push_local_variable(instructions, scope, name, *definition_location);
             }
             ClauseGuard::TupleIndex { tuple, index, .. } => {
                 let types = tuple.type_().tuple_types().expect("tuple type");

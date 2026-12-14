@@ -9,8 +9,8 @@ use super::*;
 impl<'a> Generator<'a> {
     pub(super) fn expression_echo(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         echo: &TypedExpr,
         expression: &Option<Box<TypedExpr>>,
         message: &Option<Box<TypedExpr>>,
@@ -20,7 +20,7 @@ impl<'a> Generator<'a> {
         if let Some(hook) = &self.program.hooks.echo
             && hook.module != self.context.module
         {
-            return self.expression_echo_hook(scope, instructions, echo, expression, message, hook);
+            return self.expression_echo_hook(instructions, scope, echo, expression, message, hook);
         }
         let print = self.function_rust(PRINT);
         let arena_mark = self.function_rust(ARENA_MARK);
@@ -34,7 +34,7 @@ impl<'a> Generator<'a> {
 
         // The end of what is written to the memory.
         let dest = self.wasm_local(ValType::I32);
-        let expr = self.echo_value(scope, instructions, echo, expression);
+        let expr = self.echo_value(instructions, scope, echo, expression);
         // The message is computed before writing to the memory, which it
         // can use, like `inspect` does.
         let message = message.as_ref().map(|message| {
@@ -96,8 +96,8 @@ impl<'a> Generator<'a> {
     #[allow(clippy::too_many_arguments)]
     fn expression_echo_hook(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         echo: &TypedExpr,
         expression: &Option<Box<TypedExpr>>,
         message: &Option<Box<TypedExpr>>,
@@ -106,7 +106,7 @@ impl<'a> Generator<'a> {
         let (module, line) = self.source_location(echo.location().start);
         let file = self.string_global(&self.program.source_file(&module));
         let type_ = echo.type_();
-        let expr = self.echo_value(scope, instructions, echo, expression);
+        let expr = self.echo_value(instructions, scope, echo, expression);
         let _ = instructions
             .global_as_non_null(file)
             .int_const(&BigInt::from(line));
@@ -143,8 +143,8 @@ impl<'a> Generator<'a> {
     /// `|> echo`, the one of the previous step.
     fn echo_value(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         echo: &TypedExpr,
         expression: &Option<Box<TypedExpr>>,
     ) -> LocalId {

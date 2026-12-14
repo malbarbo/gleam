@@ -173,8 +173,8 @@ impl<'a> Generator<'a> {
     /// it.
     pub(super) fn push_local_function_value(
         &mut self,
-        scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
+        scope: &Scope,
         info: &LocalFunction,
     ) {
         if let Some(local) = scope.find_local(&info.closure_name()) {
