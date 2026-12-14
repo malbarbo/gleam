@@ -80,26 +80,26 @@ fn empty_node() -> Node(k, v) {
 
 /// Returns the argument. Used for the transient operations of `Dict`, which
 /// are persistent on WebAssembly.
-pub fn dict_identity(champ: Dict(k, v)) -> Dict(k, v) {
-  champ
+pub fn dict_identity(dict: Dict(k, v)) -> Dict(k, v) {
+  dict
 }
 
-pub fn dict_size(champ: Dict(k, v)) -> Int {
-  champ.size
+pub fn dict_size(dict: Dict(k, v)) -> Int {
+  dict.size
 }
 
-pub fn dict_get(champ: Dict(k, v), key: k) -> Result(v, Nil) {
-  dict_get_with_hash(champ, key, hash_key(key))
+pub fn dict_get(dict: Dict(k, v), key: k) -> Result(v, Nil) {
+  dict_get_with_hash(dict, key, hash_key(key))
 }
 
 /// `get` with an explicit hash, for testing collisions.
 @internal
 pub fn dict_get_with_hash(
-  champ: Dict(k, v),
+  dict: Dict(k, v),
   key: k,
   hash: Int,
 ) -> Result(v, Nil) {
-  lookup(champ.root, key, hash, 0)
+  lookup(dict.root, key, hash, 0)
 }
 
 fn lookup(node: Node(k, v), key: k, hash: Int, shift: Int) -> Result(v, Nil) {
@@ -139,22 +139,22 @@ fn find_entry(entries: List(Entry(k, v)), key: k) -> Result(v, Nil) {
 
 // -- Insertion ----------------------------------------------------------------
 
-pub fn dict_insert(champ: Dict(k, v), key: k, value: v) -> Dict(k, v) {
-  dict_insert_with_hash(champ, key, value, hash_key(key))
+pub fn dict_insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v) {
+  dict_insert_with_hash(dict, key, value, hash_key(key))
 }
 
 /// `insert` with an explicit hash, for testing collisions.
 @internal
 pub fn dict_insert_with_hash(
-  champ: Dict(k, v),
+  dict: Dict(k, v),
   key: k,
   value: v,
   hash: Int,
 ) -> Dict(k, v) {
-  let #(root, added) = insert_node(champ.root, Entry(hash, key, value), 0)
+  let #(root, added) = insert_node(dict.root, Entry(hash, key, value), 0)
   case added {
-    True -> Dict(champ.size + 1, root)
-    False -> Dict(champ.size, root)
+    True -> Dict(dict.size + 1, root)
+    False -> Dict(dict.size, root)
   }
 }
 
@@ -272,21 +272,21 @@ fn collision_insert(
 
 // -- Deletion -----------------------------------------------------------------
 
-pub fn dict_delete(champ: Dict(k, v), key: k) -> Dict(k, v) {
-  dict_delete_with_hash(champ, key, hash_key(key))
+pub fn dict_delete(dict: Dict(k, v), key: k) -> Dict(k, v) {
+  dict_delete_with_hash(dict, key, hash_key(key))
 }
 
 /// `delete` with an explicit hash, for testing collisions.
 @internal
 pub fn dict_delete_with_hash(
-  champ: Dict(k, v),
+  dict: Dict(k, v),
   key: k,
   hash: Int,
 ) -> Dict(k, v) {
-  let #(root, removed) = delete_node(champ.root, key, hash, 0)
+  let #(root, removed) = delete_node(dict.root, key, hash, 0)
   case removed {
-    True -> Dict(champ.size - 1, root)
-    False -> champ
+    True -> Dict(dict.size - 1, root)
+    False -> dict
   }
 }
 
@@ -388,11 +388,11 @@ fn collision_delete(
 /// Folds over the entries in trie order. The recursion over the children is
 /// at most as deep as the trie, 8 levels.
 pub fn dict_fold(
-  over champ: Dict(k, v),
+  over dict: Dict(k, v),
   from initial: acc,
   with fun: fn(acc, k, v) -> acc,
 ) -> acc {
-  fold_node(champ.root, initial, fun)
+  fold_node(dict.root, initial, fun)
 }
 
 fn fold_node(node: Node(k, v), acc: acc, fun: fn(acc, k, v) -> acc) -> acc {
@@ -447,8 +447,8 @@ fn fold_list(
 
 /// All the entries, in reverse trie order. Without closures, so the other
 /// traversals are simple loops over this list.
-fn entries_of(champ: Dict(k, v)) -> List(Entry(k, v)) {
-  entries_node(champ.root, [])
+fn entries_of(dict: Dict(k, v)) -> List(Entry(k, v)) {
+  entries_node(dict.root, [])
 }
 
 fn entries_node(node: Node(k, v), acc: List(Entry(k, v))) -> List(Entry(k, v)) {
@@ -487,11 +487,11 @@ fn entries_children(
   }
 }
 
-/// The first entry in trie order, or `Error(Nil)` when `champ` is empty. A
+/// The first entry in trie order, or `Error(Nil)` when `dict` is empty. A
 /// node gives its entries before the entries of its children, so the order
 /// is not the order of the hashes.
-pub fn dict_first(champ: Dict(k, v)) -> Result(#(k, v), Nil) {
-  first_node(champ.root)
+pub fn dict_first(dict: Dict(k, v)) -> Result(#(k, v), Nil) {
+  first_node(dict.root)
 }
 
 fn first_node(node: Node(k, v)) -> Result(#(k, v), Nil) {
@@ -510,19 +510,19 @@ fn first_node(node: Node(k, v)) -> Result(#(k, v), Nil) {
   }
 }
 
-/// The first entry of `champ` and `champ` without it, or `Error(Nil)` when
-/// `champ` is empty.
-pub fn dict_pop_first(champ: Dict(k, v)) -> Result(#(k, v, Dict(k, v)), Nil) {
-  case dict_first(champ) {
+/// The first entry of `dict` and `dict` without it, or `Error(Nil)` when
+/// `dict` is empty.
+pub fn dict_pop_first(dict: Dict(k, v)) -> Result(#(k, v, Dict(k, v)), Nil) {
+  case dict_first(dict) {
     Error(Nil) -> Error(Nil)
     Ok(#(key, value)) -> {
-      let rest = dict_delete(champ, key)
-      case rest.size < champ.size {
+      let rest = dict_delete(dict, key)
+      case rest.size < dict.size {
         True -> Ok(#(key, value, rest))
         // `delete` does not find a key that is not equal to itself, like a
         // NaN, so the rest is made of the other entries.
         False ->
-          case to_list(champ) {
+          case to_list(dict) {
             [#(key, value), ..entries] -> Ok(#(key, value, from_list(entries)))
             [] -> Error(Nil)
           }
@@ -531,8 +531,8 @@ pub fn dict_pop_first(champ: Dict(k, v)) -> Result(#(k, v, Dict(k, v)), Nil) {
   }
 }
 
-fn to_list(champ: Dict(k, v)) -> List(#(k, v)) {
-  to_list_loop(entries_of(champ), [])
+fn to_list(dict: Dict(k, v)) -> List(#(k, v)) {
+  to_list_loop(entries_of(dict), [])
 }
 
 fn to_list_loop(
@@ -550,17 +550,17 @@ fn from_list(list: List(#(k, v))) -> Dict(k, v) {
   from_list_loop(list, dict_new())
 }
 
-fn from_list_loop(list: List(#(k, v)), champ: Dict(k, v)) -> Dict(k, v) {
+fn from_list_loop(list: List(#(k, v)), dict: Dict(k, v)) -> Dict(k, v) {
   case list {
-    [] -> champ
+    [] -> dict
     [#(key, value), ..rest] ->
-      from_list_loop(rest, dict_insert(champ, key, value))
+      from_list_loop(rest, dict_insert(dict, key, value))
   }
 }
 
 /// Keeps the shape of the trie and replaces each value.
-pub fn dict_map_values(champ: Dict(k, v), fun: fn(k, v) -> a) -> Dict(k, a) {
-  Dict(champ.size, map_node(champ.root, fun))
+pub fn dict_map_values(dict: Dict(k, v), fun: fn(k, v) -> a) -> Dict(k, a) {
+  Dict(dict.size, map_node(dict.root, fun))
 }
 
 fn map_node(node: Node(k, v), fun: fn(k, v) -> a) -> Node(k, a) {
@@ -628,10 +628,10 @@ fn map_children(
 }
 
 pub fn dict_filter(
-  champ: Dict(k, v),
+  dict: Dict(k, v),
   predicate: fn(k, v) -> Bool,
 ) -> Dict(k, v) {
-  filter_loop(entries_of(champ), predicate, champ)
+  filter_loop(entries_of(dict), predicate, dict)
 }
 
 fn filter_loop(
@@ -748,8 +748,8 @@ fn all_list_in(entries: List(Entry(k, v)), other: Dict(k, v)) -> Bool {
 
 /// Hash of a map, independent of the order of the entries: the sum of a mix
 /// of the hash of each key with the hash of its value.
-pub fn dict_hash(champ: Dict(k, v)) -> Int {
-  hash_loop(entries_of(champ), champ.size)
+pub fn dict_hash(dict: Dict(k, v)) -> Int {
+  hash_loop(entries_of(dict), dict.size)
 }
 
 fn hash_loop(entries: List(Entry(k, v)), acc: Int) -> Int {
@@ -770,9 +770,9 @@ fn hash_loop(entries: List(Entry(k, v)), acc: Int) -> Int {
 /// `dict.from_list([#(key, value), ...])`.
 /// The entries are sorted by the text of their keys, so the text doesn't
 /// depend on the order of insertion.
-pub fn dict_inspect(champ: Dict(k, v)) -> String {
+pub fn dict_inspect(dict: Dict(k, v)) -> String {
   let entries =
-    entries_of(champ)
+    entries_of(dict)
     |> texts([])
     |> sort_texts
   concat_strings(["dict.from_list([", ..inspect_parts(entries)])
@@ -856,9 +856,9 @@ fn string_less_than(a: String, b: String) -> Bool
 /// below the last level, with equal hashes that have the prefix of their
 /// position.
 @internal
-pub fn dict_check_invariants(champ: Dict(k, v)) -> Bool {
-  case check_node(champ.root, 0, 0, True) {
-    Ok(count) -> count == champ.size
+pub fn dict_check_invariants(dict: Dict(k, v)) -> Bool {
+  case check_node(dict.root, 0, 0, True) {
+    Ok(count) -> count == dict.size
     Error(_) -> False
   }
 }

@@ -23,32 +23,32 @@ import builtins/base.{
 
 pub opaque type StringTree {
   Leaf(size: Int, string: String)
-  Many(size: Int, ropes: List(StringTree))
+  Many(size: Int, trees: List(StringTree))
 }
 
 pub fn string_tree_from_string(string: String) -> StringTree {
   Leaf(string_byte_size(string), string)
 }
 
-pub fn string_tree_concat(ropes: List(StringTree)) -> StringTree {
-  Many(sum_sizes(ropes, 0), ropes)
+pub fn string_tree_concat(trees: List(StringTree)) -> StringTree {
+  Many(sum_sizes(trees, 0), trees)
 }
 
-fn sum_sizes(ropes: List(StringTree), acc: Int) -> Int {
-  case ropes {
+fn sum_sizes(trees: List(StringTree), acc: Int) -> Int {
+  case trees {
     [] -> acc
-    [rope, ..rest] -> sum_sizes(rest, acc + rope.size)
+    [tree, ..rest] -> sum_sizes(rest, acc + tree.size)
   }
 }
 
-pub fn string_tree_byte_size(rope: StringTree) -> Int {
-  rope.size
+pub fn string_tree_byte_size(tree: StringTree) -> Int {
+  tree.size
 }
 
-pub fn string_tree_to_string(rope: StringTree) -> String {
-  case rope {
+pub fn string_tree_to_string(tree: StringTree) -> String {
+  case tree {
     Leaf(string:, ..) -> string
-    _ -> concat_strings(leaves([rope], []))
+    _ -> concat_strings(leaves([tree], []))
   }
 }
 
@@ -58,8 +58,8 @@ fn leaves(stack: List(StringTree), acc: List(String)) -> List(String) {
   case stack {
     [] -> acc
     [Leaf(string:, ..), ..stack] -> leaves(stack, [string, ..acc])
-    [Many(ropes:, ..), ..stack] ->
-      leaves(reverse_and_prepend(ropes, stack), acc)
+    [Many(trees:, ..), ..stack] ->
+      leaves(reverse_and_prepend(trees, stack), acc)
   }
 }
 
@@ -70,11 +70,11 @@ pub fn string_tree_is_equal(a: StringTree, b: StringTree) -> Bool {
 // -- Type hooks ---------------------------------------------------------------
 
 /// The hash of the content, consistent with `string_tree_is_equal`.
-pub fn string_tree_hash(rope: StringTree) -> Int {
-  hash(string_tree_to_string(rope))
+pub fn string_tree_hash(tree: StringTree) -> Int {
+  hash(string_tree_to_string(tree))
 }
 
 /// The text of the content, as `string.inspect` shows a `String`.
-pub fn string_tree_inspect(rope: StringTree) -> String {
-  inspect(string_tree_to_string(rope))
+pub fn string_tree_inspect(tree: StringTree) -> String {
+  inspect(string_tree_to_string(tree))
 }
