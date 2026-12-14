@@ -11,10 +11,10 @@ What is open, one line each, with where its detail lives.
 
 - **Review of the backend**, in five fronts, each with a plan of its own: the
   interface to the outside, the split into files, the types and the state of
-  `Generator`, the repeated decisions, and the names and params. The first three
+  `Generator`, the repeated decisions, and the names and params. The first four
   are done, in `plans/done/003-builtins-interface.md`,
-  `plans/done/004-split-files.md` and `plans/done/005-types-and-state.md`. The
-  fourth is in `plans/006-repeated-decisions.md`, and the last has no plan yet.
+  `plans/done/004-split-files.md`, `plans/done/005-types-and-state.md` and
+  `plans/done/006-repeated-decisions.md`. The last has no plan yet.
   The findings of the review of 2026-10-29 that still hold are the input, in
   `plans/review-findings.md`.
 - **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
@@ -29,6 +29,17 @@ What is open, one line each, with where its detail lives.
 - **The glue of a function of numbers**, such as `grapheme_break`, calls
   `arena_mark` and `arena_release` with nothing to copy. With the arena used
   only when a `String` crosses, `RustNumbers` and `Rust` would be one kind.
+- **The decision tree of the analyser** for `case`: each clause is tested in
+  order, and the tests that two clauses share run again. JavaScript generates
+  from `CompiledCase`, in 2567 lines. For speed, so it starts with a
+  measurement.
+- **A builtin that counts bits**: `dict.gleam` has a loop where wasm has
+  `i32.popcnt` and `i64.popcnt`. Measure the operations of `Dict` before and
+  after.
+- **The struct of a record constant** is made in two places: `record_constant`
+  for the one of a module, and `_constant` for one inside another value. To
+  send the first through `add_evaluated_const` would leave one, but changes the
+  code of the programs.
 
 ## Bugs
 
@@ -67,10 +78,8 @@ What is open, one line each, with where its detail lives.
 - **The CI never runs on this branch** (F204 of `plans/review-findings.md`):
   it runs on a pull request or a push to `main`, so a failure of `smoke.mjs`
   of `builtins-wasm` went unseen for a month.
-- **`#![allow]` on a whole module**: `clippy::todo` in `webassembly.rs`, and
-  `clippy::wildcard_enum_match_arm` in `webassembly/link.rs` and
-  `webassembly/liveness.rs`.
-
+- **`#![allow]` on a whole module**: `clippy::wildcard_enum_match_arm` in
+  `webassembly/link.rs`.
 - **A build of `builtins-wasm` by hand changes the compiler**: `build.rs` of
   `compiler-core` embeds
   `builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm`,

@@ -5,7 +5,7 @@
 
 # Repeated decisions and long functions
 
-Status: in progress, from 893855d59
+Status: done on 2026-12-13, last commit 593ff96fc
 
 Reviewed on 2026-12-13 by three subagents, against 67d3a452c, each with a
 prototype in a worktree and the bytes of the programs that the tests of the
@@ -376,3 +376,40 @@ F138, F164, F166, F172, F181, F183, F198, F203 and F230.
   candidate of a search.
 - **The decision tree of the analyser now**, before splitting `_pattern`. The
   split is small, and a plan for the tree needs a measurement first.
+
+## What landed
+
+The 26 steps, from 893855d59. The programs that the tests compile were compared
+before and after each commit that can change them, with three configurations for
+each one, 2652 outputs at the end. At the end, `cargo test -p gleam-core` (4357
+and 2), `make -C test/language webassembly` (497) and the tests of
+`builtins-wasm` (14) pass.
+
+Closed: the findings that the steps name, the ones that decision 9 refuses, and
+the 18 closed before the plan. All left `plans/review-findings.md`. F116 went to
+the section of the fifth front, and F248 and F191 to `PENDING.md`.
+
+Different from the plan:
+
+- Step 5 changed the order and the names of the types in 172 programs.
+- Only `constructed_value` records that a constructor has values, and
+  `constructed` is private. The plan had two places for it.
+- Waves 2 and 3 had one review.
+
+The size of the programs and their time:
+
+- The literal `[]`, and what only reads a value, no longer make a constructor
+  count as used (step 14): 166 outputs changed, 33,259 bytes less in all.
+- The helpers of `js.gleam` (step 24) add some 137 bytes to a program with
+  `JSString`, almost all in the section of the names: without it, the two
+  programs looked at grow 3 and 48 bytes.
+- `benchmark/webassembly`, 150 times, from before step 24 to the end: the median
+  of after over before is 1.00 with `I32`, in four runs, and 0.96 with `I64`,
+  in two. No time is slower in all the runs by more than the noise.
+- The walk of step 22: 4.57 ms before and 4.46 after for `liveness.rs`, and 1.73
+  in both for the link, with the modules of `test/language`.
+
+The reviews found a bug older than the plan (e8b4304e9): a value that only
+constants name was not recorded as constructed, so the functions that read it
+trapped. The struct of a record constant is still made in two places, which is
+in `PENDING.md`.
