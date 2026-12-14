@@ -48,7 +48,7 @@ impl Monomorphizer {
 
     pub(super) fn with_bound(from: &Arc<Type>, to: &Arc<Type>) -> Monomorphizer {
         let mut mono = Monomorphizer::new();
-        let _ = mono.bound(from, to);
+        mono.bind(from, to);
         mono
     }
 
@@ -69,7 +69,7 @@ impl Monomorphizer {
         let mut mono = Monomorphizer::new();
 
         for (from, to) in custom_type.typed_parameters.iter().zip(args) {
-            let _ = mono.bound(from, to);
+            mono.bind(from, to);
         }
 
         constructor
@@ -79,14 +79,15 @@ impl Monomorphizer {
             .collect()
     }
 
-    fn bound(&mut self, from: &Arc<Type>, to: &Arc<Type>) -> &mut Self {
+    /// Binds each type variable of `from` to the type at its place in `to`.
+    fn bind(&mut self, from: &Arc<Type>, to: &Arc<Type>) {
         match (from.as_ref(), to.as_ref()) {
             (Type::Var { type_ }, _) => match &*type_.borrow() {
                 TypeVar::Unbound { id } | TypeVar::Generic { id } => {
                     let _ = self.map.insert(*id, to.clone());
                 }
                 TypeVar::Link { type_ } => {
-                    let _ = self.bound(type_, to);
+                    self.bind(type_, to);
                 }
             },
             (
@@ -96,12 +97,12 @@ impl Monomorphizer {
                 Type::Named { arguments: to, .. },
             ) => {
                 for (from, to) in from.iter().zip(to) {
-                    let _ = self.bound(from, to);
+                    self.bind(from, to);
                 }
             }
             (Type::Tuple { elements: from }, Type::Tuple { elements: to }) => {
                 for (from, to) in from.iter().zip(to) {
-                    let _ = self.bound(from, to);
+                    self.bind(from, to);
                 }
             }
             (
@@ -114,14 +115,13 @@ impl Monomorphizer {
                     return_: to_return,
                 },
             ) => {
-                let _ = self.bound(from_return, to_return);
+                self.bind(from_return, to_return);
                 for (from, to) in from_args.iter().zip(to_args) {
-                    let _ = self.bound(from, to);
+                    self.bind(from, to);
                 }
             }
-            (from, to) => panic!("unexpected type pair in monomorphizer bound: {from:?}, {to:?}"),
+            (from, to) => panic!("unexpected type pair in monomorphizer bind: {from:?}, {to:?}"),
         }
-        self
     }
 
     /// Binds the type variables of each variable bound by a pattern in
@@ -204,7 +204,7 @@ impl Monomorphizer {
         };
         let single = uses.iter().all(|other| self.type_(other).same_as(&first));
         if single {
-            let _ = self.bound(type_, &first);
+            self.bind(type_, &first);
         }
         single
     }
