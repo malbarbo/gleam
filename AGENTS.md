@@ -297,6 +297,23 @@ before closing a plan.
 
 A file starts with the SPDX header of the upstream.
 
+The prefix of a method of `Generator` is a promise. A method that does
+something else, or that is named by a construct or a verb, such as
+`statements`, has none.
+
+- `function_x`: finds the function `x`, generates it on the first use, and
+  gives its `FunctionId`.
+- `code_x`: generates a function on each call, and gives its `FunctionId`.
+- `push_x`: writes the instructions that leave `x` on the stack.
+- `match_x`: writes the test of a pattern, which takes the value, binds the
+  variables and branches on failure.
+- `register_x`: fills a table of `Generator`.
+- `generate_x`: generates functions and exports them.
+
+The params are `instructions`, then `scope` or `match_`, then the rest, and
+`scope` is a `&Scope`. A name in `_id` is an id of `walrus`, and one in
+`_index` is a position.
+
 ### Commits
 
 `wasm:` for the backend and its runtime, `plans:` for a commit that changes
