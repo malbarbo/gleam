@@ -365,6 +365,7 @@ impl<'a> Generator<'a> {
             }
         }
 
+        // The backend reads the type of a field, not how it is written.
         fn ast_var(name: &str) -> TypeAst {
             TypeAst::Var(TypeAstVar {
                 location: SrcSpan::default(),
@@ -442,8 +443,8 @@ impl<'a> Generator<'a> {
                 record_constructor(
                     "Cons",
                     vec![
-                        record_constructor_arg(ast_var("rest"), type_::list(type_item.clone())),
-                        record_constructor_arg(ast_var("first"), type_item.clone()),
+                        record_constructor_arg(ast_var("a"), type_::list(type_item.clone())),
+                        record_constructor_arg(ast_var("a"), type_item.clone()),
                     ],
                 ),
             ],

@@ -215,7 +215,7 @@ impl<'a> Generator<'a> {
                 .collect_vec(),
             function_type.results().to_vec(),
         );
-        let name = format!(
+        let adapter_name = format!(
             "{}@closure",
             self.wasm_module
                 .funcs
@@ -229,7 +229,7 @@ impl<'a> Generator<'a> {
         let all_params = iter::once(closure_param)
             .chain(params.iter().copied())
             .collect_vec();
-        let mut adapter = Function::new(self, &name, &all_params, &results);
+        let mut adapter = Function::new(self, &adapter_name, &all_params, &results);
         let mut instructions = adapter.extend_instructions(self);
         self.closure_environment_values(&mut instructions, &closure, closure_param, captures);
         for param in params {

@@ -415,7 +415,7 @@ impl<'a> Generator<'a> {
         available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let params = function_params_types(function);
-        let Some(expected) = rust_signature(&params, &function.return_type) else {
+        let Some(declared) = rust_signature(&params, &function.return_type) else {
             return Err(Error::UnsupportedFeature {
                 location: function.location,
                 feature: format!(
@@ -425,18 +425,18 @@ impl<'a> Generator<'a> {
                 .into(),
             });
         };
-        let Some(got) = available.get(name) else {
+        let Some(exported) = available.get(name) else {
             return Err(Error::UnknownBuiltinFunction {
                 location: function.location,
                 name: name.clone(),
             });
         };
-        if expected != **got {
+        if declared != **exported {
             return Err(Error::WrongBuiltinFunctionSignature {
                 location: function.location,
                 name: name.clone(),
-                expected: wasm_signature(got),
-                got: wasm_signature(&expected),
+                expected: wasm_signature(exported),
+                got: wasm_signature(&declared),
             });
         }
         Ok(())

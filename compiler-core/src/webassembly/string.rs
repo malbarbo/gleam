@@ -544,9 +544,6 @@ impl<'a> Generator<'a> {
 fn string_tag(s: &str) -> String {
     s.chars()
         .take(16)
-        .map(|c| match c.is_ascii_alphanumeric() {
-            true => c,
-            false => '_',
-        })
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()
 }

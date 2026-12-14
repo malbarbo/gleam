@@ -18,7 +18,8 @@ pub(super) const HASH: &str = "hash";
 pub(super) enum Hash {
     /// The bits of a float.
     Number(WasmNumber),
-    /// Functions can't be compared, so they all hash the same.
+    /// A function is equal only to the same closure, which has no stable value
+    /// to hash, so they all hash the same.
     Constant,
     Call(FunctionId),
     /// A hook of the runtime, which returns an `Int`.

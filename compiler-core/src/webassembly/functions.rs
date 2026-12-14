@@ -141,7 +141,7 @@ impl<'a> Generator<'a> {
             if generic || function.external_webassembly.is_some() {
                 let _ = self.wasm_module.exports.add(&base_name, id);
             }
-            if is_main_funtion(function) {
+            if is_main_function(function) {
                 self.entry = Some(self.entry(id, &type_));
             }
         }
@@ -435,13 +435,8 @@ pub(super) fn replace_function_body(
     module.funcs.delete(src);
 }
 
-fn is_main_funtion(function: &TypedFunction) -> bool {
-    function
-        .name
-        .as_ref()
-        .map(|name| name.1 == MAIN)
-        .unwrap_or(false)
-        && function.arguments.is_empty()
+fn is_main_function(function: &TypedFunction) -> bool {
+    function.name.as_ref().is_some_and(|(_, name)| name == MAIN) && function.arguments.is_empty()
 }
 
 /// The name in the WebAssembly module of `function`, whose `Generator::base_name`
@@ -460,10 +455,10 @@ pub(super) fn instance_name(
 
 pub(super) fn mangle(name: &EcoString, type_: &Arc<Type>) -> EcoString {
     let type_name = qualified_type_name(type_);
-    if type_.fn_types().is_some() {
-        name.clone() + &type_name[2..]
-    } else {
-        name.clone() + "::" + type_name.replace(" ", "")
+    // Only the name of a function type starts with `fn(`.
+    match type_name.strip_prefix("fn(") {
+        Some(signature) => ecow::eco_format!("{name}({signature}"),
+        None => ecow::eco_format!("{name}::{}", type_name.replace(" ", "")),
     }
 }
 
