@@ -109,7 +109,7 @@ impl RuntimeType {
                 inspect: "dict_inspect",
             },
             RuntimeType::StringTree => Hooks {
-                equal: "string_tree_is_equal",
+                equal: "string_tree_equal",
                 hash: "string_tree_hash",
                 inspect: "string_tree_inspect",
             },

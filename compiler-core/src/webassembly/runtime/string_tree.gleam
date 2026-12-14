@@ -63,13 +63,13 @@ fn leaves(stack: List(StringTree), acc: List(String)) -> List(String) {
   }
 }
 
-pub fn string_tree_is_equal(a: StringTree, b: StringTree) -> Bool {
+pub fn string_tree_equal(a: StringTree, b: StringTree) -> Bool {
   a.size == b.size && string_tree_to_string(a) == string_tree_to_string(b)
 }
 
 // -- Type hooks ---------------------------------------------------------------
 
-/// The hash of the content, consistent with `string_tree_is_equal`.
+/// The hash of the content, consistent with `string_tree_equal`.
 pub fn string_tree_hash(tree: StringTree) -> Int {
   hash(string_tree_to_string(tree))
 }
