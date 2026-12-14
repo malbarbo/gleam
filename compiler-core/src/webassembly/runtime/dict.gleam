@@ -658,33 +658,31 @@ pub fn dict_combine(
   fun: fn(v, v) -> v,
 ) -> Dict(k, v) {
   case left.size >= right.size {
-    True -> combine_loop(entries_of(right), fun, True, left)
-    False -> combine_loop(entries_of(left), fun, False, right)
+    True -> combine_loop(entries_of(right), fun, left)
+    False ->
+      combine_loop(
+        entries_of(left),
+        fn(existing, value) { fun(value, existing) },
+        right,
+      )
   }
 }
 
-/// Inserts the entries of the smaller map into `acc`, the bigger one.
-/// `small_is_right` tells the order of the arguments of `fun`.
+/// Inserts `entries` into `acc`. For a key in both, the value is
+/// `fun(existing, value)`, with the one of `acc` first.
 fn combine_loop(
   entries: List(Entry(k, v)),
   fun: fn(v, v) -> v,
-  small_is_right: Bool,
   acc: Dict(k, v),
 ) -> Dict(k, v) {
   case entries {
     [] -> acc
     [Entry(hash:, key:, value:), ..rest] -> {
-      let value = case dict_get_with_hash(acc, key, hash), small_is_right {
-        Ok(existing), True -> fun(existing, value)
-        Ok(existing), False -> fun(value, existing)
-        Error(_), _ -> value
+      let value = case dict_get_with_hash(acc, key, hash) {
+        Ok(existing) -> fun(existing, value)
+        Error(_) -> value
       }
-      combine_loop(
-        rest,
-        fun,
-        small_is_right,
-        dict_insert_with_hash(acc, key, value, hash),
-      )
+      combine_loop(rest, fun, dict_insert_with_hash(acc, key, value, hash))
     }
   }
 }
