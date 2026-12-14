@@ -41,7 +41,7 @@ impl<'a> Generator<'a> {
     }
 
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {
-        let repr_index = self.function_repr(arg_type);
+        let repr = self.function_repr(arg_type);
         let arena_mark = self.function_rust(ARENA_MARK);
         let memory_to_string =
             self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
@@ -61,7 +61,7 @@ impl<'a> Generator<'a> {
             .local_get(ptr)
             .local_get(value)
             .local_get(ptr)
-            .call(repr_index)
+            .call(repr)
             .call(memory_to_string);
         function.finish(self)
     }
@@ -409,7 +409,7 @@ impl<'a> Generator<'a> {
     fn code_tuple_repr(&mut self, types: Vec<Arc<Type>>) -> FunctionId {
         let record = self.tuple_record(types);
         if record.fields.is_empty() {
-            let value_vt = val_type_ref(record.type_index);
+            let value_vt = val_type_ref(record.type_id);
             return self.code_constant_repr(value_vt, "#()");
         }
         self.code_record_repr(&"#".into(), &[], record)
@@ -441,7 +441,7 @@ impl<'a> Generator<'a> {
         labels: &[Option<EcoString>],
         record: Record,
     ) -> FunctionId {
-        let value_vt = val_type_ref(record.type_index);
+        let value_vt = val_type_ref(record.type_id);
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32); // I32
@@ -468,16 +468,16 @@ impl<'a> Generator<'a> {
                 let _ = instructions.write_byte(dest, b',').write_byte(dest, b' ');
             }
             if let Some(Some(label)) = labels.get(position) {
-                let label_index = self.string_global(&ecow::eco_format!("{label}: "));
+                let label_global = self.string_global(&ecow::eco_format!("{label}: "));
                 let _ = instructions
-                    .global_as_non_null(label_index)
+                    .global_as_non_null(label_global)
                     .local_get(dest)
                     .call(string_to_memory)
                     .advance(dest);
             }
             let _ = instructions
                 .local_get(value)
-                .field_get(record.type_index, field.index)
+                .field_get(record.type_id, field.index)
                 .local_get(dest)
                 .call(repr)
                 .advance(dest);
@@ -508,15 +508,14 @@ impl<'a> Generator<'a> {
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let string_vt = self.repr.string.val_type();
-        let string_indices: Vec<GlobalId> =
-            values.iter().map(|name| self.string_global(name)).collect();
+        let globals: Vec<GlobalId> = values.iter().map(|name| self.string_global(name)).collect();
         let mut function = Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
         let _ = instructions
             .block_(InstrSeqType::Simple(Some(string_vt)), |block_b| {
                 let block_id = block_b.id();
-                for (enum_value, string_global) in string_indices.iter().enumerate() {
+                for (enum_value, string_global) in globals.iter().enumerate() {
                     let _ = block_b
                         .local_get(value)
                         .i32_const(enum_value as i32)
@@ -577,7 +576,7 @@ impl<'a> Generator<'a> {
         let functions =
             self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::Repr(val_type_ref(record.type_index), key);
+                let builtin = BuiltinFunction::Repr(val_type_ref(record.type_id), key);
                 let constructor = constructor.clone();
                 s.get_function_constructor(builtin, type_, index, move |s| {
                     s.code_record_repr(&constructor.name, &labels(&constructor), record)

@@ -241,7 +241,7 @@ impl<'a> Generator<'a> {
                 let record = self.tuple_record(types);
                 let _ = instructions
                     .clause_guard(self, scope, tuple)
-                    .field_get(record.type_index, record.field(*index as usize).index);
+                    .field_get(record.type_id, record.field(*index as usize).index);
             }
             ClauseGuard::FieldAccess {
                 index, container, ..

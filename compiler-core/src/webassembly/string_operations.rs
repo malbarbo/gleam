@@ -127,15 +127,15 @@ impl<'a> Generator<'a> {
             .local_set(len)
             // bytes = a.bytes; end = a.off + len_a; written = a.written
             .local_get(a)
-            .struct_get(utf8.type_index, 0)
+            .struct_get(utf8.type_id, 0)
             .local_set(bytes)
             .local_get(a)
-            .struct_get(utf8.type_index, 1)
+            .struct_get(utf8.type_id, 1)
             .local_get(len_a)
             .i32_add()
             .local_set(end)
             .local_get(a)
-            .struct_get(utf8.type_index, 3)
+            .struct_get(utf8.type_id, 3)
             .local_tee(written)
             .ref_is_null()
             .i32_eqz()
@@ -174,10 +174,10 @@ impl<'a> Generator<'a> {
                             // return { bytes, a.off, len, written }
                             .local_get(bytes)
                             .local_get(a)
-                            .struct_get(utf8.type_index, 1)
+                            .struct_get(utf8.type_id, 1)
                             .local_get(len)
                             .local_get(written)
-                            .struct_new(utf8.type_index)
+                            .struct_new(utf8.type_id)
                             .return_();
                     });
             })
@@ -212,7 +212,7 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .i64_extend_i32_u()
             .struct_new(utf8.cell)
-            .struct_new(utf8.type_index);
+            .struct_new(utf8.type_id);
         function.finish(self)
     }
 

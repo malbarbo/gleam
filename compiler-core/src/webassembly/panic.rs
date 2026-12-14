@@ -247,8 +247,8 @@ impl<'a> Generator<'a> {
             strings.extend([module.clone(), function]);
         }
         for string in strings {
-            let index = self.string_global(&string);
-            let _ = instructions.global_as_non_null(index);
+            let global = self.string_global(&string);
+            let _ = instructions.global_as_non_null(global);
         }
         let _ = instructions.int_const(&line.into());
     }
@@ -396,7 +396,7 @@ impl<'a> Generator<'a> {
                     self.push_asserted(instructions, scope, argument);
                 }
                 let asserted = runtime_named_type(FAILURE_MODULE, "Asserted", vec![]);
-                let array = self.array_type_index(&asserted);
+                let array = self.array_type_id(&asserted);
                 let _ = instructions.array_new_fixed(array, size);
                 "FunctionCall"
             }

@@ -11,12 +11,12 @@ pub(super) enum WasmConst {
     /// which the start function creates, or the one of another constant.
     Global { dest: GlobalId, src: GlobalId },
     Constant {
-        global_index: GlobalId,
+        global_id: GlobalId,
         value: Box<TypedConstant>,
     },
     Struct {
-        global_index: GlobalId,
-        type_index: TypeId,
+        global_id: GlobalId,
+        type_id: TypeId,
         tag: Option<i32>,
         elements: Vec<TypedConstant>,
     },
@@ -211,8 +211,8 @@ impl<'a> Generator<'a> {
         match value {
             ConstructedValue::Null => self.add_global(
                 const_name,
-                val_type_ref_nullable(record.type_index),
-                const_expr_ref_null(record.type_index),
+                val_type_ref_nullable(record.type_id),
+                const_expr_ref_null(record.type_id),
                 false,
             ),
             ConstructedValue::Struct { tag } => {
@@ -235,8 +235,8 @@ impl<'a> Generator<'a> {
                 let _ = instructions.float_const(value);
             }
             Constant::String { value, .. } => {
-                let index = self.string_global(value);
-                let _ = instructions.global_as_non_null(index);
+                let global = self.string_global(value);
+                let _ = instructions.global_as_non_null(global);
             }
             Constant::List {
                 elements,
@@ -260,7 +260,7 @@ impl<'a> Generator<'a> {
                 let record = self.tuple_record(types);
                 let _ = instructions
                     .constants(self, scope, record.stored(elements))
-                    .struct_new(record.type_index);
+                    .struct_new(record.type_id);
             }
             Constant::Record {
                 name,
@@ -408,26 +408,26 @@ impl<'a> Generator<'a> {
         tag: Option<i32>,
         values: impl Iterator<Item = &'c TypedConstant>,
     ) -> GlobalId {
-        let type_index = record.type_index;
-        let global_index = self.add_const_at_start(name, val_type_ref(type_index));
+        let type_id = record.type_id;
+        let global_id = self.add_const_at_start(name, val_type_ref(type_id));
         self.consts.push(WasmConst::Struct {
-            global_index,
-            type_index,
+            global_id,
+            type_id,
             tag,
             elements: record.stored(values).cloned().collect(),
         });
-        global_index
+        global_id
     }
 
     /// The global of `module_constant`, whose value the start function evaluates.
     fn add_evaluated_const(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
         let val_type = self.val_type(&module_constant.type_);
-        let global_index = self.add_const_at_start(&module_constant.name, val_type);
+        let global_id = self.add_const_at_start(&module_constant.name, val_type);
         self.consts.push(WasmConst::Constant {
-            global_index,
+            global_id,
             value: module_constant.value.clone(),
         });
-        global_index
+        global_id
     }
 
     pub(super) fn add_global(
@@ -458,17 +458,14 @@ impl<'a> Generator<'a> {
                 WasmConst::Global { dest, src } => {
                     let _ = instructions.global_get(src).global_set(dest);
                 }
-                WasmConst::Constant {
-                    global_index,
-                    value,
-                } => {
+                WasmConst::Constant { global_id, value } => {
                     let _ = instructions
                         .constant(self, &Scope::default(), &value)
-                        .global_set(global_index);
+                        .global_set(global_id);
                 }
                 WasmConst::Struct {
-                    global_index,
-                    type_index,
+                    global_id,
+                    type_id,
                     tag,
                     elements,
                 } => {
@@ -477,8 +474,8 @@ impl<'a> Generator<'a> {
                     }
                     let _ = instructions
                         .constants(self, &Scope::default(), &elements)
-                        .struct_new(type_index)
-                        .global_set(global_index);
+                        .struct_new(type_id)
+                        .global_set(global_id);
                 }
             }
         }
@@ -506,8 +503,8 @@ fn const_expr_zero(val_type: ValType) -> (ConstExpr, ValType) {
     (ConstExpr::Value(value), val_type)
 }
 
-pub(super) fn const_expr_ref_null(type_index: TypeId) -> ConstExpr {
-    ConstExpr::RefNull(ref_type_nullable(type_index))
+pub(super) fn const_expr_ref_null(type_id: TypeId) -> ConstExpr {
+    ConstExpr::RefNull(ref_type_nullable(type_id))
 }
 
 /// The name of the constructor of the record constant written as `name`.

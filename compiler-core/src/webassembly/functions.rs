@@ -219,7 +219,7 @@ impl<'a> Generator<'a> {
         let captures_val_types =
             self.val_types(captures.iter().map(|capture| capture.type_.clone()));
         let first_params = match &closure {
-            Some(closure) => vec![val_type_ref(closure.type_index)],
+            Some(closure) => vec![val_type_ref(closure.type_id)],
             None => captures_val_types.clone(),
         };
         let params = first_params
@@ -228,11 +228,11 @@ impl<'a> Generator<'a> {
             .chain(self.val_types(gleam_params))
             .collect_vec();
         let results = self.val_types(iter::once(return_.clone()));
-        let index = self.allocate_placeholder_function(&name, &params, &results);
-        self.register_function(name.clone(), index);
+        let id = self.allocate_placeholder_function(&name, &params, &results);
+        self.register_function(name.clone(), id);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
-            return index;
+            return id;
         }
         let local_names = std::mem::take(&mut self.context.local_names);
         let (param_ids, mut scope) = self.params(arguments);
@@ -269,13 +269,13 @@ impl<'a> Generator<'a> {
         self.statements(&mut instructions, scope, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();
-        self.record_return(index, &return_, body);
+        self.record_return(id, &return_, body);
 
         self.context.local_names = local_names;
         let real_id = code.finish(self);
-        replace_function_body(&mut self.wasm_module, index, real_id);
-        self.record_call_lines_function(index, shown_name);
-        index
+        replace_function_body(&mut self.wasm_module, id, real_id);
+        self.record_call_lines_function(id, shown_name);
+        id
     }
 
     /// The function `function` of the module `module` used with type `type_`.

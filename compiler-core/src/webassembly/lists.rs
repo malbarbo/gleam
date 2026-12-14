@@ -10,7 +10,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct ListCons {
     pub(super) list_vt: ValType,
-    type_index: TypeId,
+    type_id: TypeId,
     rest: u32,
     /// Not stored when the items are of a unit type.
     first: Option<u32>,
@@ -21,13 +21,13 @@ impl Instructions<'_, '_> {
     /// empty.
     pub(super) fn list_first(&mut self, cons: ListCons, list: LocalId) -> &mut Self {
         self.local_get(list)
-            .variant_field_get(cons.type_index, cons.first)
+            .variant_field_get(cons.type_id, cons.first)
     }
 
     /// Pushes the rest of the list in the local `list`, which is not empty.
     pub(super) fn list_rest(&mut self, cons: ListCons, list: LocalId) -> &mut Self {
         self.local_get(list)
-            .variant_field_get(cons.type_index, Some(cons.rest))
+            .variant_field_get(cons.type_id, Some(cons.rest))
     }
 
     /// Runs `body` with each non empty rest of the list in the local `list`,
@@ -61,7 +61,7 @@ impl Generator<'_> {
         };
         ListCons {
             list_vt: self.val_type(list_type),
-            type_index: record.type_index,
+            type_id: record.type_id,
             rest: rest.index.expect("the rest of a list to be stored"),
             first: first.index,
         }
@@ -77,7 +77,7 @@ impl Generator<'_> {
         tail: Option<&V>,
         mut push: impl FnMut(&mut Self, &mut Instructions<'_, '_>, &V),
     ) {
-        let list = self.type_index(list_type);
+        let list = self.type_id(list_type);
         match tail {
             Some(tail) => push(self, instructions, tail),
             None => {

@@ -56,14 +56,14 @@ enum Conversion {
     /// A tuple to a JavaScript array, made by `js_array_new` and
     /// `js_array_push`.
     TupleToJs {
-        type_index: TypeId,
+        type_id: TypeId,
         elements: Vec<ConvertedElement>,
         new: FunctionId,
         push: FunctionId,
     },
     /// A JavaScript array to a tuple, read by `js_array_get`.
     TupleFromJs {
-        type_index: TypeId,
+        type_id: TypeId,
         elements: Vec<ConvertedElement>,
         get: FunctionId,
     },
@@ -267,7 +267,7 @@ impl<'a> Generator<'a> {
                 .local_get(value)
                 .call_with_closures(function, closures),
             Conversion::TupleToJs {
-                type_index,
+                type_id,
                 elements,
                 new,
                 push,
@@ -278,14 +278,14 @@ impl<'a> Generator<'a> {
                     let _ = instructions
                         .local_get(array)
                         .local_get(value)
-                        .field_get(type_index, field)
+                        .field_get(type_id, field)
                         .call_optional(conversion);
                     let _ = instructions.call(push).drop();
                 }
                 instructions.local_get(array)
             }
             Conversion::TupleFromJs {
-                type_index,
+                type_id,
                 elements,
                 get,
             } => {
@@ -301,7 +301,7 @@ impl<'a> Generator<'a> {
                         let _ = instructions.drop();
                     }
                 }
-                instructions.struct_new(type_index)
+                instructions.struct_new(type_id)
             }
             Conversion::JsString(to_string) => instructions
                 .local_get(value)
@@ -425,7 +425,7 @@ impl<'a> Generator<'a> {
         } else if let Some((ok, error)) = type_.result_types() {
             self.conversion_with(type_, "js_result", &[], &[ok, error], direction)
         } else if let Some(elements) = type_.tuple_types() {
-            let Record { type_index, fields } = self.tuple_record(elements);
+            let Record { type_id, fields } = self.tuple_record(elements);
             let elements = fields
                 .iter()
                 .map(|field| ConvertedElement {
@@ -435,7 +435,7 @@ impl<'a> Generator<'a> {
                 .collect();
             match direction {
                 Direction::ToJs => Conversion::TupleToJs {
-                    type_index,
+                    type_id,
                     elements,
                     new: self.function_runtime(JS_MODULE, "js_array_new", vec![], js_value.clone()),
                     push: self.function_runtime(
@@ -446,7 +446,7 @@ impl<'a> Generator<'a> {
                     ),
                 },
                 Direction::FromJs => Conversion::TupleFromJs {
-                    type_index,
+                    type_id,
                     elements,
                     get: self.function_runtime(
                         JS_MODULE,
@@ -527,7 +527,7 @@ impl<'a> Generator<'a> {
         let index = constructor_position(&custom_type, "DOther");
         let record = self.variant_record(&dynamic, &custom_type, index, &args);
         let field = record.field(0).index.expect("the field value");
-        (record.type_index, field)
+        (record.type_id, field)
     }
 
     /// `Conversion::DynamicToJs`.
@@ -808,7 +808,7 @@ impl<'a> Generator<'a> {
                             let _ = else_
                                 .local_get(found)
                                 .any_convert_extern()
-                                .ref_cast_non_null(HeapType::Concrete(closure.type_index));
+                                .ref_cast_non_null(HeapType::Concrete(closure.type_id));
                         },
                     );
                 function.finish(self)
@@ -834,14 +834,14 @@ impl<'a> Generator<'a> {
             // params
             let js_params = s.wasm_locals(&js_params);
             // locals
-            let closure_local = s.wasm_local(val_type_ref(closure.type_index));
+            let closure_local = s.wasm_local(val_type_ref(closure.type_id));
             let mut function = Function::new(s, "_js_trampoline", &js_params, &[js_result]);
             let mut instructions = function.extend_instructions(s);
             let (value, arguments) = js_params.split_first().expect("the closure");
             let _ = instructions
                 .local_get(*value)
                 .any_convert_extern()
-                .ref_cast_non_null(HeapType::Concrete(closure.type_index))
+                .ref_cast_non_null(HeapType::Concrete(closure.type_id))
                 .local_tee(closure_local)
                 .converted(arguments, from_js)
                 .local_get(closure_local)
@@ -857,7 +857,7 @@ impl<'a> Generator<'a> {
     fn function_js_call(&mut self, type_: &Arc<Type>) -> FunctionId {
         let (params, return_) = type_.fn_types().expect("a function type");
         let closure = self.closure_type(params.clone(), return_.clone());
-        let param_vts: Vec<_> = iter::once(val_type_ref(closure.type_index))
+        let param_vts: Vec<_> = iter::once(val_type_ref(closure.type_id))
             .chain(self.val_types(params.iter().cloned()))
             .collect();
         let result_vt = self.val_type(&return_);

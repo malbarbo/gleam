@@ -95,12 +95,12 @@ impl<'a> Generator<'a> {
     /// doesn't grow the stack.
     fn code_record_eq(&mut self, record: Record, parent: Option<&Arc<Type>>) -> FunctionId {
         // The fields of unit types are not stored, and are always equal.
-        let Record { type_index, fields } = record;
+        let Record { type_id, fields } = record;
         let fields = fields
             .iter()
             .filter_map(|field| Some((&field.type_, field.index?)))
             .collect_vec();
-        let composite_vt = val_type_ref(type_index);
+        let composite_vt = val_type_ref(type_id);
         // params
         let a = self.wasm_local(composite_vt); // composite
         let b = self.wasm_local(composite_vt); // composite
@@ -126,9 +126,9 @@ impl<'a> Generator<'a> {
             let eq = self.eq_method(type_);
             let _ = instructions
                 .local_get(a)
-                .struct_get(type_index, field_index)
+                .struct_get(type_id, field_index)
                 .local_get(b)
-                .struct_get(type_index, field_index);
+                .struct_get(type_id, field_index);
             if Some(index) == last {
                 let _ = instructions.eq_tail(eq);
                 return function.finish(self);
@@ -152,7 +152,7 @@ impl<'a> Generator<'a> {
         let functions =
             self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::Equal(val_type_ref(record.type_index), key);
+                let builtin = BuiltinFunction::Equal(val_type_ref(record.type_id), key);
                 let parent = type_.clone();
                 s.get_function_constructor(builtin, type_, index, move |s| {
                     s.code_record_eq(record, Some(&parent))

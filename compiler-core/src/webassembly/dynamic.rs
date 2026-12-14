@@ -36,14 +36,11 @@ enum Cast {
     /// Puts the cast elements of a tuple in an array of `Dynamic`. Each
     /// element has its field and its cast.
     Tuple {
-        type_index: TypeId,
+        type_id: TypeId,
         casts: Vec<(Option<u32>, FunctionId)>,
     },
     /// Puts the cast elements of an `Array` in an array of `Dynamic`.
-    Array {
-        type_index: TypeId,
-        cast: FunctionId,
-    },
+    Array { type_id: TypeId, cast: FunctionId },
     /// Boxes the value with `function`, which takes the name of its type and the
     /// table of functions for it, `closures`.
     Other {
@@ -149,25 +146,25 @@ impl<'a> Generator<'a> {
             Cast::With { function, closures } => instructions
                 .local_get(value)
                 .call_with_closures(function, closures),
-            Cast::Tuple { type_index, casts } => {
-                let dynamics_index = self.array_type_index(&dynamic_type());
+            Cast::Tuple { type_id, casts } => {
+                let dynamics_id = self.array_type_id(&dynamic_type());
                 let from_array = self.function_dynamic_from_array();
                 let size = casts.len() as u32;
                 for (field, cast) in casts {
                     let _ = instructions
                         .local_get(value)
-                        .field_get(type_index, field)
+                        .field_get(type_id, field)
                         .call(cast);
                 }
                 instructions
-                    .array_new_fixed(dynamics_index, size)
+                    .array_new_fixed(dynamics_id, size)
                     .call(from_array)
             }
-            Cast::Array { type_index, cast } => {
-                let dynamics_index = self.array_type_index(&dynamic_type());
+            Cast::Array { type_id, cast } => {
+                let dynamics_id = self.array_type_id(&dynamic_type());
                 let from_array = self.function_dynamic_from_array();
                 // locals
-                let dynamics_vt = val_type_ref(dynamics_index);
+                let dynamics_vt = val_type_ref(dynamics_id);
                 let dynamics = self.wasm_local(dynamics_vt);
                 let size = self.wasm_local(ValType::I32);
                 let i = self.wasm_local(ValType::I32);
@@ -181,16 +178,16 @@ impl<'a> Generator<'a> {
                     .i32_eqz()
                     .if_(|then| {
                         let _ = then
-                            .array_new_fixed(dynamics_index, 0)
+                            .array_new_fixed(dynamics_id, 0)
                             .call(from_array)
                             .return_();
                     })
                     .local_get(value)
                     .i32_const(0)
-                    .array_get(type_index)
+                    .array_get(type_id)
                     .call(cast)
                     .local_get(size)
-                    .array_new(dynamics_index)
+                    .array_new(dynamics_id)
                     .local_set(dynamics)
                     .i32_const(1)
                     .local_set(i)
@@ -200,9 +197,9 @@ impl<'a> Generator<'a> {
                             .local_get(i)
                             .local_get(value)
                             .local_get(i)
-                            .array_get(type_index)
+                            .array_get(type_id)
                             .call(cast)
-                            .array_set(dynamics_index);
+                            .array_set(dynamics_id);
                     });
                 instructions.local_get(dynamics).call(from_array)
             }
@@ -255,16 +252,16 @@ impl<'a> Generator<'a> {
                     self.dynamic_cast_items("dynamic_list", type_, &[item])
                 } else if let Some(element) = self.array_element(type_) {
                     Cast::Array {
-                        type_index: self.array_type_index(&element),
+                        type_id: self.array_type_id(&element),
                         cast: self.function_dynamic_cast(&element),
                     }
                 } else if let Some(elements) = type_.tuple_types() {
-                    let Record { type_index, fields } = self.tuple_record(elements);
+                    let Record { type_id, fields } = self.tuple_record(elements);
                     let casts = fields
                         .iter()
                         .map(|field| (field.index, self.function_dynamic_cast(&field.type_)))
                         .collect();
-                    Cast::Tuple { type_index, casts }
+                    Cast::Tuple { type_id, casts }
                 } else {
                     self.dynamic_cast_other(type_)
                 }
@@ -591,7 +588,7 @@ impl<'a> Generator<'a> {
         record: Record,
     ) -> FunctionId {
         let builtin = BuiltinFunction::ConstructorView(
-            val_type_ref(record.type_index),
+            val_type_ref(record.type_id),
             self.val_type(&reflection_type()),
             TypeKey::variant(type_, &constructor.name),
         );
@@ -609,7 +606,7 @@ impl<'a> Generator<'a> {
         record: Record,
     ) -> FunctionId {
         let reflection_vt = self.val_type(&reflection_type());
-        let value_vt = val_type_ref(record.type_index);
+        let value_vt = val_type_ref(record.type_id);
         // params
         let value = self.wasm_local(value_vt);
         let mut function = Function::new(self, "_view", &[value], &[reflection_vt]);
@@ -624,7 +621,7 @@ impl<'a> Generator<'a> {
             let cast = self.function_dynamic_cast(&field.type_);
             let _ = instructions
                 .local_get(value)
-                .field_get(record.type_index, field.index)
+                .field_get(record.type_id, field.index)
                 .call(cast);
         }
         self.view_record_end(&mut instructions, type_, record.fields.len());
@@ -651,7 +648,7 @@ impl<'a> Generator<'a> {
             .iter()
             .map(|label| self.string_global(&label.clone().unwrap_or_default()))
             .collect_vec();
-        let strings_index = self.array_type_index(&type_::string());
+        let strings_id = self.array_type_id(&type_::string());
         let _ = instructions
             .global_as_non_null(module)
             .global_as_non_null(name)
@@ -659,7 +656,7 @@ impl<'a> Generator<'a> {
         for label in &labels {
             let _ = instructions.global_as_non_null(*label);
         }
-        let _ = instructions.array_new_fixed(strings_index, labels.len() as u32);
+        let _ = instructions.array_new_fixed(strings_id, labels.len() as u32);
     }
 
     /// `[String, String, String, Array(String), Dynamic...] -> [Reflection]`:
@@ -670,7 +667,7 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         size: usize,
     ) {
-        let dynamics_index = self.array_type_index(&dynamic_type());
+        let dynamics_id = self.array_type_id(&dynamic_type());
         let opaque = self.types.is_opaque(type_);
         let arguments = vec![
             type_::string(),
@@ -687,7 +684,7 @@ impl<'a> Generator<'a> {
             reflection_type(),
         );
         let _ = instructions
-            .array_new_fixed(dynamics_index, size as u32)
+            .array_new_fixed(dynamics_id, size as u32)
             .i32_const(i32::from(opaque))
             .call(record);
     }

@@ -481,8 +481,8 @@ impl Generator<'_> {
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) {
         if let Some(bits) = Bits::of_literal(segments, self.repr.float) {
-            let index = self.bit_array_global(bits);
-            let _ = instructions.global_as_non_null(index);
+            let global = self.bit_array_global(bits);
+            let _ = instructions.global_as_non_null(global);
             return;
         }
         if let [segment] = segments
@@ -686,7 +686,7 @@ impl Generator<'_> {
             .iter()
             .position(|argument| matches!(&argument.label, Some((_, l)) if l == label))
             .expect("Bits to have the field");
-        let _ = instructions.field_get(record.type_index, record.field(index).index);
+        let _ = instructions.field_get(record.type_id, record.field(index).index);
     }
 
     fn literal_segment(&mut self, bits: Bits) -> Segment {
@@ -851,7 +851,7 @@ impl Generator<'_> {
         // Asked now, as the start function is generated after the
         // functions.
         let _ = self.function_bit_array_from_bytes();
-        let type_index = self.type_index(&type_::bit_array());
+        let type_id = self.type_id(&type_::bit_array());
         let name = format!(
             "bit_array@{}<{} bits>",
             self.bit_arrays.globals.len(),
@@ -859,8 +859,8 @@ impl Generator<'_> {
         );
         let id = self.add_global(
             &name,
-            val_type_ref_nullable(type_index),
-            const_expr_ref_null(type_index),
+            val_type_ref_nullable(type_id),
+            const_expr_ref_null(type_id),
             true,
         );
         let _ = self.bit_arrays.globals.insert(bits, id);
@@ -872,12 +872,12 @@ impl Generator<'_> {
         let Some(from_bytes) = self.bit_arrays.from_bytes else {
             return;
         };
-        for (bits, index) in self.bit_arrays.globals.clone() {
+        for (bits, global) in self.bit_arrays.globals.clone() {
             self.push_words(instructions, bits.bytes);
             let _ = instructions
                 .int_const(&bits.size.into())
                 .call(from_bytes)
-                .global_set(index);
+                .global_set(global);
         }
     }
 }

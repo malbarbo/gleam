@@ -100,8 +100,8 @@ impl<'a> Generator<'a> {
                 let _ = instructions.float_const(value);
             }
             TypedExpr::String { value, .. } => {
-                let index = self.string_global(value);
-                let _ = instructions.global_as_non_null(index);
+                let global = self.string_global(value);
+                let _ = instructions.global_as_non_null(global);
             }
             TypedExpr::List {
                 type_,
@@ -129,14 +129,14 @@ impl<'a> Generator<'a> {
                         let _ = instructions.drop();
                     }
                 }
-                let _ = instructions.struct_new(record.type_index);
+                let _ = instructions.struct_new(record.type_id);
             }
             TypedExpr::TupleIndex { index, tuple, .. } => {
                 let types = tuple.type_().tuple_types().expect("tuple type");
                 let record = self.tuple_record(types);
                 let _ = instructions
                     .expression(self, scope.clone(), tuple)
-                    .field_get(record.type_index, record.field(*index as usize).index);
+                    .field_get(record.type_id, record.field(*index as usize).index);
             }
             TypedExpr::BinOp {
                 operator: BinOp::And,

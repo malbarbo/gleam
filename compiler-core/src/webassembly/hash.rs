@@ -233,7 +233,7 @@ impl<'a> Generator<'a> {
 
     /// Combines the hashes of the fields in order.
     fn code_record_hash(&mut self, record: Record) -> FunctionId {
-        let composite_vt = val_type_ref(record.type_index);
+        let composite_vt = val_type_ref(record.type_id);
         let mix = self.function_hash_mix();
         // params
         let value = self.wasm_local(composite_vt);
@@ -251,7 +251,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.hash_combine(h, |instructions| {
                 let _ = instructions
                     .local_get(value)
-                    .field_get(record.type_index, field);
+                    .field_get(record.type_id, field);
                 self.push_hash(instructions, hash);
             });
         }
@@ -294,7 +294,7 @@ impl<'a> Generator<'a> {
             &args,
             |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::HashInto(val_type_ref(record.type_index), key);
+                let builtin = BuiltinFunction::HashInto(val_type_ref(record.type_id), key);
                 let parent = type_.clone();
                 s.get_function_constructor(builtin, type_, index, move |s| {
                     s.code_variant_hash_into(record, index as i32, &parent)
@@ -344,8 +344,8 @@ impl<'a> Generator<'a> {
         tag: i32,
         parent: &Arc<Type>,
     ) -> FunctionId {
-        let Record { type_index, fields } = record;
-        let variant_vt = val_type_ref(type_index);
+        let Record { type_id, fields } = record;
+        let variant_vt = val_type_ref(type_id);
         // params
         let value = self.wasm_local(variant_vt);
         let h = self.wasm_local(ValType::I32);
@@ -363,7 +363,7 @@ impl<'a> Generator<'a> {
         });
         for (field, hash) in hashes {
             let _ = instructions.hash_combine(h, |instructions| {
-                let _ = instructions.local_get(value).field_get(type_index, field);
+                let _ = instructions.local_get(value).field_get(type_id, field);
                 self.push_hash(instructions, hash);
             });
         }
@@ -371,7 +371,7 @@ impl<'a> Generator<'a> {
             let hash_into = self.function_union_hash_into(parent);
             let _ = instructions
                 .local_get(value)
-                .field_get(type_index, last.index)
+                .field_get(type_id, last.index)
                 .local_get(h)
                 .return_call(hash_into);
         } else {

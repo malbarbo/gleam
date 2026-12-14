@@ -41,7 +41,7 @@ impl HostValue {
     fn cast(&self) -> Option<TypeId> {
         match self {
             HostValue::Enum | HostValue::Struct(_) | HostValue::Null(_) => None,
-            HostValue::Variant(record) => Some(record.type_index),
+            HostValue::Variant(record) => Some(record.type_id),
         }
     }
 }
@@ -94,8 +94,8 @@ impl<'a> Generator<'a> {
                 .i32_eq()
                 .if_(|then| {
                     let _ = then.local_get(value);
-                    if let Some(type_index) = cast {
-                        let _ = then.ref_cast_non_null(HeapType::Concrete(type_index));
+                    if let Some(type_id) = cast {
+                        let _ = then.ref_cast_non_null(HeapType::Concrete(type_id));
                     }
                     let _ = then.return_call(conversion);
                 });
@@ -218,7 +218,7 @@ impl<'a> Generator<'a> {
             }
         };
         let layout = self.union_layout(type_);
-        let supertype = self.mono_union_supertype_index(type_, &custom_type);
+        let supertype = self.union_type_id(type_, &custom_type);
         let not_null = |instructions: &mut Instructions<'_, '_>| match layout.tag {
             UnionTag::Tagged { .. } => {
                 let _ = instructions
@@ -272,9 +272,7 @@ impl<'a> Generator<'a> {
         let val_type = match &value {
             HostValue::Enum => ValType::I32,
             HostValue::Null(_) => self.val_type(type_),
-            HostValue::Struct(record) | HostValue::Variant(record) => {
-                val_type_ref(record.type_index)
-            }
+            HostValue::Struct(record) | HostValue::Variant(record) => val_type_ref(record.type_id),
         };
         let js_vts = self.js_val_types(&types, Direction::ToJs);
         let new = self.function_class(
@@ -292,11 +290,11 @@ impl<'a> Generator<'a> {
             let value = s.wasm_local(val_type);
             let mut function = Function::new(s, "_to_js", &[value], &[EXTERNREF]);
             let mut instructions = function.extend_instructions(s);
-            if let Some(Record { type_index, fields }) = record {
+            if let Some(Record { type_id, fields }) = record {
                 for (field, conversion) in fields.iter().zip_eq(conversions) {
                     let _ = instructions
                         .local_get(value)
-                        .field_get(*type_index, field.index)
+                        .field_get(*type_id, field.index)
                         .call_optional(conversion);
                 }
             }

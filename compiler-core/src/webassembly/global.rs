@@ -46,11 +46,11 @@ impl Generator<'_> {
         if let Some(global) = self.state_global {
             return global;
         }
-        let type_index = self.type_index(&dynamic_type());
+        let type_id = self.type_id(&dynamic_type());
         let global = self.add_global(
             "_global",
-            val_type_ref_nullable(type_index),
-            const_expr_ref_null(type_index),
+            val_type_ref_nullable(type_id),
+            const_expr_ref_null(type_id),
             true,
         );
         self.state_global = Some(global);

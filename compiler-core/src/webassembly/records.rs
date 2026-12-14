@@ -9,7 +9,7 @@ use super::*;
 /// The struct of a tuple, of a record or of a variant.
 #[derive(Debug, Clone)]
 pub(super) struct Record {
-    pub(super) type_index: TypeId,
+    pub(super) type_id: TypeId,
     /// In the order of the definition.
     pub(super) fields: Vec<RecordField>,
 }
@@ -69,12 +69,12 @@ impl Generator<'_> {
         let names = (0..types.len()).map(|position| position.to_string().into());
         let fields = self.fields_in_order(types);
         let stored = self.stored_types(&fields, names);
-        let type_index = self.declare_type(WasmType::Struct {
+        let type_id = self.declare_type(WasmType::Struct {
             name,
             fields: stored,
             kind: StructKind::Final,
         });
-        Record { type_index, fields }
+        Record { type_id, fields }
     }
 
     /// The name, from `names`, and the wasm type of each field of `fields` that
@@ -96,9 +96,9 @@ impl Generator<'_> {
         custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> Record {
-        let type_index = self.struct_type_index(type_, custom_type, args);
+        let type_id = self.struct_type_id(type_, custom_type, args);
         let fields = self.struct_fields(custom_type, args);
-        Record { type_index, fields }
+        Record { type_id, fields }
     }
 
     /// The fields of the only constructor of `custom_type`.
@@ -130,12 +130,12 @@ impl Generator<'_> {
         let constructor = constructor_at(custom_type, index);
         let types = Monomorphizer::variant_constructor(custom_type, constructor, args);
         let fields = record_fields(types, layout.fields(index).to_vec());
-        let type_index = if layout.null() == Some(index) {
-            self.mono_union_supertype_index(type_, custom_type)
+        let type_id = if layout.null() == Some(index) {
+            self.union_type_id(type_, custom_type)
         } else {
-            self.union_subtype_index(type_, custom_type, constructor, &fields, &layout)
+            self.variant_type_id(type_, custom_type, constructor, &fields, &layout)
         };
-        Record { type_index, fields }
+        Record { type_id, fields }
     }
 
     /// The fields `types` of a tuple or a record, which are in its struct in this

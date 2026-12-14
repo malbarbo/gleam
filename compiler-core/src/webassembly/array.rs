@@ -199,7 +199,7 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let (shapes, return_shape) = array_function.shape();
         let mut val_type = |shape: &Shape| match shape {
-            Shape::Array => val_type_ref(self.array_type_index(element)),
+            Shape::Array => val_type_ref(self.array_type_id(element)),
             Shape::Element => self.val_type(element),
             Shape::Int => self.repr.int.val_type(),
             Shape::List => self.val_type(&type_::list(element.clone())),
@@ -217,7 +217,7 @@ impl<'a> Generator<'a> {
     /// The type of the wasm array of `element`. The elements are mutable,
     /// so the copies can be filled, but an array is not changed after it is
     /// built.
-    pub(super) fn array_type_index(&mut self, element: &Arc<Type>) -> TypeId {
+    pub(super) fn array_type_id(&mut self, element: &Arc<Type>) -> TypeId {
         let element_vt = self.val_type(element);
         let id = self.declare_type(WasmType::Array(StorageType::Val(element_vt)));
         if self.wasm_module.types.get(id).name.is_none() {
@@ -240,7 +240,7 @@ impl<'a> Generator<'a> {
     }
 
     fn code_array_size(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
-        let array_vt = val_type_ref(self.array_type_index(element));
+        let array_vt = val_type_ref(self.array_type_id(element));
         let int_vt = self.repr.int.val_type();
         let array = self.wasm_local(array_vt);
         let mut function = Function::new(self, name, &[array], &[int_vt]);
@@ -253,8 +253,8 @@ impl<'a> Generator<'a> {
     }
 
     fn code_array_get(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
         let int_vt = self.repr.int.val_type();
         let array = self.wasm_local(array_vt);
@@ -268,13 +268,13 @@ impl<'a> Generator<'a> {
             .local_get(array)
             .local_get(index)
             .int_to_i32()
-            .array_get(array_index);
+            .array_get(array_id);
         function.finish(self)
     }
 
     fn code_array_set(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
         let int_vt = self.repr.int.val_type();
         let array = self.wasm_local(array_vt);
@@ -292,27 +292,27 @@ impl<'a> Generator<'a> {
             .local_get(value)
             .local_get(array)
             .array_len()
-            .array_new(array_index)
+            .array_new(array_id)
             .local_tee(result)
             .i32_const(0)
             .local_get(array)
             .i32_const(0)
             .local_get(array)
             .array_len()
-            .array_copy(array_index, array_index)
+            .array_copy(array_id, array_id)
             // result[index] = value
             .local_get(result)
             .local_get(index)
             .int_to_i32()
             .local_get(value)
-            .array_set(array_index)
+            .array_set(array_id)
             .local_get(result);
         function.finish(self)
     }
 
     fn code_array_insert(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let element_vt = self.val_type(element);
         let int_vt = self.repr.int.val_type();
         let array = self.wasm_local(array_vt);
@@ -336,14 +336,14 @@ impl<'a> Generator<'a> {
             .array_len()
             .i32_const(1)
             .i32_add()
-            .array_new(array_index)
+            .array_new(array_id)
             // result[0..at] = array[0..at]
             .local_tee(result)
             .i32_const(0)
             .local_get(array)
             .i32_const(0)
             .local_get(at)
-            .array_copy(array_index, array_index)
+            .array_copy(array_id, array_id)
             // result[at + 1..] = array[at..]
             .local_get(result)
             .local_get(at)
@@ -355,14 +355,14 @@ impl<'a> Generator<'a> {
             .array_len()
             .local_get(at)
             .i32_sub()
-            .array_copy(array_index, array_index)
+            .array_copy(array_id, array_id)
             .local_get(result);
         function.finish(self)
     }
 
     fn code_array_remove(&mut self, name: &str, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let int_vt = self.repr.int.val_type();
         let array = self.wasm_local(array_vt);
         let index = self.wasm_local(int_vt);
@@ -388,16 +388,16 @@ impl<'a> Generator<'a> {
             // result = [array[0]] * len, array has an element at `at`
             .local_get(array)
             .i32_const(0)
-            .array_get(array_index)
+            .array_get(array_id)
             .local_get(len)
-            .array_new(array_index)
+            .array_new(array_id)
             // result[0..at] = array[0..at]
             .local_tee(result)
             .i32_const(0)
             .local_get(array)
             .i32_const(0)
             .local_get(at)
-            .array_copy(array_index, array_index)
+            .array_copy(array_id, array_id)
             // result[at..] = array[at + 1..]
             .local_get(result)
             .local_get(at)
@@ -408,16 +408,16 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .local_get(at)
             .i32_sub()
-            .array_copy(array_index, array_index)
+            .array_copy(array_id, array_id)
             .local_get(result);
         function.finish(self)
     }
 
     fn code_array_from_list(&mut self, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
+        let array_id = self.array_type_id(element);
         let list_type = type_::list(element.clone());
         let cons = self.list_cons(&list_type);
-        let array_vt = val_type_ref(array_index);
+        let array_vt = val_type_ref(array_id);
         // params
         let list = self.wasm_local(cons.list_vt);
         // locals
@@ -432,7 +432,7 @@ impl<'a> Generator<'a> {
             .local_get(list)
             .ref_is_null()
             .if_(|then_s| {
-                let _ = then_s.array_new_fixed(array_index, 0).return_();
+                let _ = then_s.array_new_fixed(array_id, 0).return_();
             })
             // len = the length of the list
             .local_get(list)
@@ -443,14 +443,14 @@ impl<'a> Generator<'a> {
             // result = [first] * len
             .list_first(cons, list)
             .local_get(len)
-            .array_new(array_index)
+            .array_new(array_id)
             .local_set(result)
             .list_for_each(cons, list, |item| {
                 let _ = item
                     .local_get(result)
                     .local_get(i)
                     .list_first(cons, list)
-                    .array_set(array_index)
+                    .array_set(array_id)
                     .i32_inc(i);
             })
             .local_get(result);
@@ -459,8 +459,8 @@ impl<'a> Generator<'a> {
 
     /// `_equal(Array(a))`: the same size and equal elements.
     pub(super) fn code_array_eq(&mut self, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let eq = self.eq_method(element);
         // params
         let a = self.wasm_local(array_vt);
@@ -492,10 +492,10 @@ impl<'a> Generator<'a> {
                     .return_if(true)
                     .local_get(a)
                     .local_get(i)
-                    .array_get(array_index)
+                    .array_get(array_id)
                     .local_get(b)
                     .local_get(i)
-                    .array_get(array_index)
+                    .array_get(array_id)
                     .eq(eq)
                     .bool_not()
                     .return_if(false)
@@ -509,8 +509,8 @@ impl<'a> Generator<'a> {
     /// `hash(Array(a))`: combines the hashes of the elements in order, as
     /// for a tuple.
     pub(super) fn code_array_hash(&mut self, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let hash = self.hash_method(element);
         let mix = self.function_hash_mix();
         // params
@@ -530,7 +530,7 @@ impl<'a> Generator<'a> {
                 |loop_s| {
                     let _ = loop_s
                         .hash_combine(h, |item| {
-                            let _ = item.local_get(array).local_get(i).array_get(array_index);
+                            let _ = item.local_get(array).local_get(i).array_get(array_id);
                             self.push_hash(item, hash);
                         })
                         .i32_inc(i);
@@ -543,8 +543,8 @@ impl<'a> Generator<'a> {
 
     /// The repr of an `Array(a)`, `#(a, b, c)`, as a tuple.
     pub(super) fn code_array_repr(&mut self, element: &Arc<Type>) -> FunctionId {
-        let array_index = self.array_type_index(element);
-        let array_vt = val_type_ref(array_index);
+        let array_id = self.array_type_id(element);
+        let array_vt = val_type_ref(array_id);
         let element_repr = self.function_repr(element);
         // params
         let array = self.wasm_local(array_vt);
@@ -573,7 +573,7 @@ impl<'a> Generator<'a> {
                         })
                         .local_get(array)
                         .local_get(i)
-                        .array_get(array_index)
+                        .array_get(array_id)
                         .local_get(dest)
                         .call(element_repr)
                         .advance(dest)

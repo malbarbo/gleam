@@ -311,7 +311,7 @@ fn code_to_utf8(
     #[rustfmt::skip]
     let _ = body
         .local_get(total)
-        .array_new_default(bytes.index)
+        .array_new_default(bytes.id)
         .local_set(out)
         .i32_const(0)
         .local_set(i);
@@ -321,7 +321,7 @@ fn code_to_utf8(
             .local_get(out)
             .local_get(i)
             .local_get(c)
-            .array_set(bytes.index);
+            .array_set(bytes.id);
     });
     let _ = body.local_get(i).local_set(j);
     loop_until(
@@ -333,7 +333,7 @@ fn code_to_utf8(
             let _ = loop_s.local_set(c);
             add(loop_s, i, 1);
             join_surrogates(loop_s, units, a, i, n, c, d);
-            put_utf8(loop_s, bytes.index, out, j, c, 1);
+            put_utf8(loop_s, bytes.id, out, j, c, 1);
         },
     );
     let _ = body.local_get(out);
@@ -546,7 +546,7 @@ fn code_from_utf8(
             .local_get(n)
             .local_get(b)
             .local_get(i)
-            .array_get_u(bytes.index)
+            .array_get_u(bytes.id)
             .local_tee(c)
             .i32_const(0xC0)
             .binop(BinaryOp::I32And)
@@ -565,9 +565,9 @@ fn code_from_utf8(
         let _ = seq
             .local_get(b)
             .local_get(i)
-            .array_get_u(bytes.index)
+            .array_get_u(bytes.id)
             .local_set(c);
-        get_utf8(seq, bytes.index, b, i, c, 1);
+        get_utf8(seq, bytes.id, b, i, c, 1);
         put_utf16(seq, units, a, j, c);
     });
     let _ = body

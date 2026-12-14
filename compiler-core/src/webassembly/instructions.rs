@@ -151,12 +151,12 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    pub(super) fn return_call_ref(&mut self, type_index: TypeId) -> &mut Self {
+    pub(super) fn return_call_ref(&mut self, type_id: TypeId) -> &mut Self {
         let _ = self
             .leave_stack_depth()
             .seq
             .as_mut()
-            .return_call_ref(type_index);
+            .return_call_ref(type_id);
         self
     }
 
@@ -178,8 +178,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self.record_call_line()
     }
 
-    pub(super) fn call_ref(&mut self, type_index: TypeId) -> &mut Self {
-        let _ = self.seq.as_mut().call_ref(type_index);
+    pub(super) fn call_ref(&mut self, type_id: TypeId) -> &mut Self {
+        let _ = self.seq.as_mut().call_ref(type_id);
         self.record_call_line()
     }
 
@@ -210,13 +210,13 @@ impl<'a, 'b> Instructions<'a, 'b> {
         }
     }
 
-    /// Calls the function reference with type `type_index`, as a tail call
+    /// Calls the function reference with type `type_id`, as a tail call
     /// when `tail`.
-    pub(super) fn call_ref_maybe_tail(&mut self, type_index: TypeId, tail: bool) -> &mut Self {
+    pub(super) fn call_ref_maybe_tail(&mut self, type_id: TypeId, tail: bool) -> &mut Self {
         if tail {
-            self.return_call_ref(type_index)
+            self.return_call_ref(type_id)
         } else {
-            self.call_ref(type_index)
+            self.call_ref(type_id)
         }
     }
 
@@ -435,8 +435,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self.local_get(local).i32_add().local_set(local)
     }
 
-    pub(super) fn global_as_non_null(&mut self, index: GlobalId) -> &mut Self {
-        self.global_get(index).ref_as_non_null()
+    pub(super) fn global_as_non_null(&mut self, global: GlobalId) -> &mut Self {
+        self.global_get(global).ref_as_non_null()
     }
 
     pub(super) fn bool_const(&mut self, value: bool) -> &mut Self {
@@ -564,27 +564,23 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
-    /// Replaces the struct of type `type_index` on the stack by its field
+    /// Replaces the struct of type `type_id` on the stack by its field
     /// `field`, or by `0` when the field is of a unit type and not stored
     /// (see `Generator::is_unit`).
-    pub(super) fn field_get(&mut self, type_index: TypeId, field: Option<u32>) -> &mut Self {
+    pub(super) fn field_get(&mut self, type_id: TypeId, field: Option<u32>) -> &mut Self {
         match field {
-            Some(field) => self.struct_get(type_index, field),
+            Some(field) => self.struct_get(type_id, field),
             None => self.drop().i32_const(0),
         }
     }
 
-    /// Like `field_get`, for a struct of type `type_index` referenced by a
+    /// Like `field_get`, for a struct of type `type_id` referenced by a
     /// supertype.
-    pub(super) fn variant_field_get(
-        &mut self,
-        type_index: TypeId,
-        field: Option<u32>,
-    ) -> &mut Self {
+    pub(super) fn variant_field_get(&mut self, type_id: TypeId, field: Option<u32>) -> &mut Self {
         match field {
             Some(field) => self
-                .ref_cast_non_null(HeapType::Concrete(type_index))
-                .struct_get(type_index, field),
+                .ref_cast_non_null(HeapType::Concrete(type_id))
+                .struct_get(type_id, field),
             None => self.drop().i32_const(0),
         }
     }
@@ -593,24 +589,24 @@ impl<'a, 'b> Instructions<'a, 'b> {
         local_set(index: LocalId),
         local_get(index: LocalId),
         local_tee(index: LocalId),
-        global_set(index: GlobalId),
-        global_get(index: GlobalId),
-        struct_new(struct_type_index: TypeId),
-        struct_get(struct_type_index: TypeId, field_index: u32),
-        struct_set(struct_type_index: TypeId, field_index: u32),
-        ref_func(index: FunctionId),
+        global_set(global: GlobalId),
+        global_get(global: GlobalId),
+        struct_new(struct_type_id: TypeId),
+        struct_get(struct_type_id: TypeId, field_index: u32),
+        struct_set(struct_type_id: TypeId, field_index: u32),
+        ref_func(function: FunctionId),
         ref_is_null(),
         ref_as_non_null(),
         ref_eq(),
-        array_new(type_index: TypeId),
-        array_new_default(type_index: TypeId),
-        array_new_fixed(type_index: TypeId, len: u32),
-        array_get(type_index: TypeId),
-        array_new_data(type_index: TypeId, data_segment: DataId),
+        array_new(type_id: TypeId),
+        array_new_default(type_id: TypeId),
+        array_new_fixed(type_id: TypeId, len: u32),
+        array_get(type_id: TypeId),
+        array_new_data(type_id: TypeId, data_segment: DataId),
         array_len(),
-        array_get_u(type_index: TypeId),
-        array_set(type_index: TypeId),
-        array_copy(array_type_index_dst: TypeId, array_type_index_src: TypeId),
+        array_get_u(type_id: TypeId),
+        array_set(type_id: TypeId),
+        array_copy(array_type_id_dst: TypeId, array_type_id_src: TypeId),
         return_(),
         drop(),
         select(ty: Option<ValType>),

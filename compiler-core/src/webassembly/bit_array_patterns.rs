@@ -208,8 +208,8 @@ impl Generator<'_> {
             .expect("literal string segment");
         self.match_literal(instructions, matching, bits, last);
         let local = self.pattern_local(&segment.value);
-        let index = self.string_global(string);
-        let _ = instructions.global_as_non_null(index).local_set(local);
+        let global = self.string_global(string);
+        let _ = instructions.global_as_non_null(global).local_set(local);
         matching.match_.bind(name, local);
     }
 

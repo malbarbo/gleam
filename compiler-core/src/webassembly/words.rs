@@ -13,17 +13,17 @@ use super::*;
 /// with as many bytes.
 #[derive(Clone, Copy)]
 pub(super) struct WordsType {
-    pub(super) index: TypeId,
+    pub(super) id: TypeId,
 }
 
 impl WordsType {
     pub(super) fn new(module: &mut walrus::Module) -> WordsType {
-        let index = module.types.add_array(FieldType {
+        let id = module.types.add_array(FieldType {
             element_type: StorageType::Val(ValType::I64),
             mutable: true,
         });
-        module.types.get_mut(index).name = Some("Words".into());
-        WordsType { index }
+        module.types.get_mut(id).name = Some("Words".into());
+        WordsType { id }
     }
 
     pub(super) fn wasm_type() -> WasmType {
@@ -31,7 +31,7 @@ impl WordsType {
     }
 
     pub(super) fn val_type(&self) -> ValType {
-        val_type_ref(self.index)
+        val_type_ref(self.id)
     }
 }
 
@@ -51,12 +51,12 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[] -> [word]`: the word of `words` that has the byte `i`.
     fn words_load(&mut self, words: LocalId, i: LocalId) -> &mut Self {
-        let index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         self.local_get(words)
             .local_get(i)
             .i32_const(3)
             .i32_shr_u()
-            .array_get(index)
+            .array_get(words_id)
     }
 
     /// `[] -> [word]`: the bytes from the byte `i` in its word of `words`, from
@@ -75,11 +75,11 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[words, i] -> [byte]`: the byte `i` of `words`, with the local `i`
     /// for `i`.
     pub(super) fn words_get_byte(&mut self, i: LocalId) -> &mut Self {
-        let index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         self.local_tee(i)
             .i32_const(3)
             .i32_shr_u()
-            .array_get(index)
+            .array_get(words_id)
             .push_byte_shift(i)
             .i64_shr_u()
             .i32_wrap_i64()
@@ -90,12 +90,12 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[len] -> [words]`: zeroed words with room for `len` bytes, to build
     /// a bit array.
     pub(super) fn words_new(&mut self) -> &mut Self {
-        let index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         self.i32_const(7)
             .i32_add()
             .i32_const(3)
             .i32_shr_u()
-            .array_new_default(index)
+            .array_new_default(words_id)
     }
 }
 
@@ -119,7 +119,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0)
             .i32_const(length)
-            .array_new_data(self.repr.words.index, data);
+            .array_new_data(self.repr.words.id, data);
     }
 
     /// `string_to_bits(s)`: the bit array of the UTF-8 bytes of `s`.
@@ -410,7 +410,7 @@ impl<'a> Generator<'a> {
         let shift = self.wasm_local(ValType::I64);
         let nil = self.val_type(&type_::nil());
         let mut function = Function::new(self, "_bytes_set", &[words, i_int, byte], &[nil]);
-        let words_index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         #[rustfmt::skip]
         let _ = function
             .extend_instructions(self)
@@ -420,13 +420,13 @@ impl<'a> Generator<'a> {
             .local_get(words)
             .local_get(index)
             // the word without the byte, and the byte
-            .local_get(words).local_get(index).array_get(words_index)
+            .local_get(words).local_get(index).array_get(words_id)
             .i64_const(0xFF).local_get(shift).i64_shl().i64_const(-1).i64_xor()
             .i64_and()
             .local_get(byte).int_to_i64().i64_const(0xFF).i64_and()
             .local_get(shift).i64_shl()
             .i64_or()
-            .array_set(words_index)
+            .array_set(words_id)
             .i32_const(0);
         function.finish(self)
     }
@@ -440,7 +440,7 @@ impl<'a> Generator<'a> {
     pub(super) fn code_bits_copy(&mut self) -> FunctionId {
         let words_vt = self.repr.words.val_type();
         let int_vt = self.repr.int.val_type();
-        let words_index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         // params
         let dst = self.wasm_local(words_vt);
         let at_int = self.wasm_local(int_vt);
@@ -481,7 +481,7 @@ impl<'a> Generator<'a> {
                 .if_else(
                     ValType::I64,
                     |then| {
-                        let _ = then.local_get(src).local_get(j).array_get(words_index);
+                        let _ = then.local_get(src).local_get(j).array_get(words_id);
                     },
                     |else_| {
                         let _ = else_.i64_const(0);
@@ -495,7 +495,7 @@ impl<'a> Generator<'a> {
                 .local_get(k)
                 .local_get(dst)
                 .local_get(k)
-                .array_get(words_index)
+                .array_get(words_id)
                 .local_get(k)
                 .local_get(offset)
                 .i32_add()
@@ -512,7 +512,7 @@ impl<'a> Generator<'a> {
                 .local_get(mask)
                 .i64_and()
                 .i64_or()
-                .array_set(words_index);
+                .array_set(words_id);
         };
         #[rustfmt::skip]
         let _ = instructions
@@ -563,20 +563,20 @@ impl<'a> Generator<'a> {
                         .local_get(k).local_get(last).i32_lt_u()
                         .if_(|then| {
                             let _ = then
-                                .local_get(src).local_get(j).array_get(words_index)
+                                .local_get(src).local_get(j).array_get(words_id)
                                 .local_set(current);
                         })
                         .for_index(k, last, |loop_s| {
                             let _ = loop_s
                                 .i32_inc(j)
-                                .local_get(src).local_get(j).array_get(words_index)
+                                .local_get(src).local_get(j).array_get(words_id)
                                 .local_set(next)
                                 .local_get(dst).local_get(k)
                                 .local_get(current).local_get(shift).i64_shl()
                                 .local_get(next)
                                 .i64_const(64).local_get(shift).i64_sub().i64_shr_u()
                                 .i64_or()
-                                .array_set(words_index)
+                                .array_set(words_id)
                                 .local_get(next).local_set(current);
                         });
                 },
@@ -585,7 +585,7 @@ impl<'a> Generator<'a> {
                         .local_get(dst).local_get(k)
                         .local_get(src).local_get(j)
                         .local_get(last).local_get(k).i32_sub()
-                        .array_copy(words_index, words_index);
+                        .array_copy(words_id, words_id);
                 },
             )
             .i32_const(0);
@@ -609,7 +609,7 @@ impl<'a> Generator<'a> {
         let word = self.wasm_local(ValType::I64);
         let index = self.wasm_local(ValType::I32);
         let kk = self.wasm_local(ValType::I32);
-        let words_index = self.repr.words.index;
+        let words_id = self.repr.words.id;
         // `words[index] |= word`
         let or_word = |instructions: &mut Instructions<'_, '_>| {
             let _ = instructions
@@ -617,10 +617,10 @@ impl<'a> Generator<'a> {
                 .local_get(index)
                 .local_get(words)
                 .local_get(index)
-                .array_get(words_index)
+                .array_get(words_id)
                 .local_get(word)
                 .i64_or()
-                .array_set(words_index);
+                .array_set(words_id);
         };
         #[rustfmt::skip]
         let _ = instructions
@@ -654,7 +654,7 @@ impl<'a> Generator<'a> {
                                 }
                             }
                             let _ = then
-                                .array_set(words_index)
+                                .array_set(words_id)
                                 .local_get(k).i32_const(8).i32_add().local_set(k)
                                 .local_get(j).i32_const(8).i32_add().local_set(j)
                                 .br(loop_id);

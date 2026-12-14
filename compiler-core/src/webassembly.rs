@@ -462,8 +462,8 @@ impl<'a> Generator<'a> {
         wasm_module.types.get_mut(cell).name = Some("Cell".into());
         let string = StringType::new(&mut wasm_module, bytes, cell, config.string);
         let mut wasm_types = WasmTypes::default();
-        wasm_types.insert(BytesType::wasm_type(), bytes.index);
-        wasm_types.insert(WordsType::wasm_type(), words.index);
+        wasm_types.insert(BytesType::wasm_type(), bytes.id);
+        wasm_types.insert(WordsType::wasm_type(), words.id);
         Generator {
             program,
             config,

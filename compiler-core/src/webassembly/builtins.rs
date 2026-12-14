@@ -505,7 +505,7 @@ impl<'a> Generator<'a> {
             return *id;
         }
 
-        let index = match builtin {
+        let id = match builtin {
             BuiltinFunctionExternal::StringToMemory => self.code_string_to_memory(),
             BuiltinFunctionExternal::MemoryToString => self.code_memory_to_string(),
             BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left),
@@ -584,9 +584,9 @@ impl<'a> Generator<'a> {
             | BuiltinFunctionExternal::MemoryStoreU32
             | BuiltinFunctionExternal::MemoryStoreI64 => self.code_builtin_inline(builtin),
         };
-        self.wasm_module.funcs.get_mut(index).name = Some(builtin.name().to_string());
-        let _ = self.builtins.external.insert(builtin, index);
-        let _ = self.builtins.external_of.insert(index, builtin);
-        index
+        self.wasm_module.funcs.get_mut(id).name = Some(builtin.name().to_string());
+        let _ = self.builtins.external.insert(builtin, id);
+        let _ = self.builtins.external_of.insert(id, builtin);
+        id
     }
 }

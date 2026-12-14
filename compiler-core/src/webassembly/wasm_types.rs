@@ -34,23 +34,23 @@ pub(super) const FUNCREF: ValType = ValType::Ref(RefType {
     heap_type: HeapType::Abstract(walrus::AbstractHeapType::Func),
 });
 
-/// The type `type_index` of the module, as the type of a value.
-pub(super) fn val_type_ref(type_index: TypeId) -> ValType {
+/// The type `type_id` of the module, as the type of a value.
+pub(super) fn val_type_ref(type_id: TypeId) -> ValType {
     ValType::Ref(RefType {
         nullable: false,
-        heap_type: HeapType::Concrete(type_index),
+        heap_type: HeapType::Concrete(type_id),
     })
 }
 
 /// Like `val_type_ref`, for a value that may be null.
-pub(super) fn val_type_ref_nullable(type_index: TypeId) -> ValType {
-    ValType::Ref(ref_type_nullable(type_index))
+pub(super) fn val_type_ref_nullable(type_id: TypeId) -> ValType {
+    ValType::Ref(ref_type_nullable(type_id))
 }
 
-pub(super) fn ref_type_nullable(type_index: TypeId) -> RefType {
+pub(super) fn ref_type_nullable(type_id: TypeId) -> RefType {
     RefType {
         nullable: true,
-        heap_type: HeapType::Concrete(type_index),
+        heap_type: HeapType::Concrete(type_id),
     }
 }
 
@@ -175,7 +175,7 @@ struct TypeDefinition {
 /// The params, without the closure itself, and the results of a closure.
 type ClosureSignature = (Vec<ValType>, Vec<ValType>);
 
-enum CustomTypeId {
+enum CustomTypeState {
     /// Its definition is in progress, at this position of
     /// `WasmTypes::definitions`.
     Defining(usize),
@@ -201,7 +201,7 @@ struct CustomTypeDefinition {
 pub(super) struct WasmTypes {
     ids: IndexMap<WasmType, TypeId>,
     /// The custom types, each with its arguments, by qualified name.
-    custom_types: HashMap<EcoString, CustomTypeId>,
+    custom_types: HashMap<EcoString, CustomTypeState>,
     /// The definitions of custom types in progress, from the outermost.
     definitions: Vec<CustomTypeDefinition>,
     /// The closure type of each function type, by its qualified name, see
@@ -246,7 +246,7 @@ impl WasmTypes {
             .map(|(type_, id)| (type_.remap(remap), remap(id)))
             .collect();
         for custom_type in self.custom_types.values_mut() {
-            if let CustomTypeId::Defined(id) = custom_type {
+            if let CustomTypeState::Defined(id) = custom_type {
                 *id = remap(*id);
             }
         }
@@ -286,12 +286,12 @@ impl<'a> Generator<'a> {
             match self.external_val_type(type_) {
                 Some(val_type) => val_type,
                 None => {
-                    let type_index = self.declare_type(WasmType::Struct {
+                    let type_id = self.declare_type(WasmType::Struct {
                         name: "Never".into(),
                         fields: vec![],
                         kind: StructKind::Final,
                     });
-                    val_type_ref(type_index)
+                    val_type_ref(type_id)
                 }
             }
         } else if type_.is_utf_codepoint() {
@@ -303,9 +303,9 @@ impl<'a> Generator<'a> {
         } else if type_.is_string() {
             self.repr.string.val_type()
         } else if let Some(types) = type_.tuple_types() {
-            val_type_ref(self.tuple_record(types).type_index)
+            val_type_ref(self.tuple_record(types).type_id)
         } else if let Some((params, return_)) = type_.fn_types() {
-            val_type_ref(self.closure_type(params, return_).type_index)
+            val_type_ref(self.closure_type(params, return_).type_id)
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             self.custom_type_val_type(type_, &custom_type, &args)
         } else if let Some((module, name, _)) = type_.named_type_information() {
@@ -328,15 +328,15 @@ impl<'a> Generator<'a> {
             .collect()
     }
 
-    pub(super) fn type_index(&mut self, type_: &Arc<Type>) -> TypeId {
+    pub(super) fn type_id(&mut self, type_: &Arc<Type>) -> TypeId {
         if let Some(representation) = self.representation(type_) {
-            self.type_index(&representation)
+            self.type_id(&representation)
         } else if type_.is_string() {
             panic!("a string has no type index")
         } else if let Some(types) = type_.tuple_types() {
-            self.tuple_record(types).type_index
+            self.tuple_record(types).type_id
         } else if let Some((params, return_)) = type_.fn_types() {
-            self.closure_type(params, return_).type_index
+            self.closure_type(params, return_).type_id
         } else if let Some((custom_type, args)) = self.custom_type(type_) {
             match custom_type {
                 CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
@@ -344,18 +344,18 @@ impl<'a> Generator<'a> {
                 }
                 CustomType::Array => {
                     let element = args.first().expect("array element type");
-                    self.array_type_index(element)
+                    self.array_type_id(element)
                 }
                 CustomType::Struct { custom_type } => {
-                    self.struct_type_index(type_, &custom_type, &args)
+                    self.struct_type_id(type_, &custom_type, &args)
                 }
                 CustomType::Union { custom_type } => {
                     if let Some(index) = type_.custom_type_inferred_variant() {
                         let index = index as usize;
                         let record = self.variant_record(type_, &custom_type, index, &args);
-                        record.type_index
+                        record.type_id
                     } else {
-                        self.mono_union_supertype_index(type_, &custom_type)
+                        self.union_type_id(type_, &custom_type)
                     }
                 }
             }
@@ -398,13 +398,13 @@ impl<'a> Generator<'a> {
 
     /// The struct of `type_`, whose only constructor is the one of
     /// `custom_type`.
-    pub(super) fn struct_type_index(
+    pub(super) fn struct_type_id(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
         args: &[Arc<Type>],
     ) -> TypeId {
-        self.custom_type_index(type_, |s| {
+        self.custom_type_id(type_, |s| {
             let fields = s.struct_fields(custom_type, args);
             let names = field_names(constructor_at(custom_type, 0));
             WasmType::Struct {
@@ -418,7 +418,7 @@ impl<'a> Generator<'a> {
     /// The type of the custom type `type_`, which `definition` gives when it is
     /// not there yet. `definition` can ask for the type again, which then gets
     /// an id reserved for it.
-    pub(super) fn custom_type_index(
+    pub(super) fn custom_type_id(
         &mut self,
         type_: &Arc<Type>,
         definition: impl FnOnce(&mut Self) -> WasmType,
@@ -438,14 +438,14 @@ impl<'a> Generator<'a> {
     /// starts its definition, which is finished by `custom_type_end`.
     fn custom_type_begin(&mut self, key: &EcoString) -> Option<TypeId> {
         let position = match self.wasm_types.custom_types.get(key) {
-            Some(CustomTypeId::Defined(id)) => return Some(*id),
-            Some(CustomTypeId::Defining(position)) => *position,
+            Some(CustomTypeState::Defined(id)) => return Some(*id),
+            Some(CustomTypeState::Defining(position)) => *position,
             None => {
                 let position = self.wasm_types.definitions.len();
                 let _ = self
                     .wasm_types
                     .custom_types
-                    .insert(key.clone(), CustomTypeId::Defining(position));
+                    .insert(key.clone(), CustomTypeState::Defining(position));
                 self.wasm_types.definitions.push(CustomTypeDefinition {
                     reserved: None,
                     outermost: position,
@@ -505,7 +505,7 @@ impl<'a> Generator<'a> {
         let _ = self
             .wasm_types
             .custom_types
-            .insert(key, CustomTypeId::Defined(id));
+            .insert(key, CustomTypeState::Defined(id));
         let position = self.wasm_types.definitions.len();
         if let Some(enclosing) = self.wasm_types.definitions.last_mut()
             && definition.outermost < position
@@ -603,17 +603,17 @@ impl<'a> Generator<'a> {
             CustomType::Enum { .. } => ValType::I32,
             CustomType::Array => {
                 let element = args.first().expect("array element type");
-                val_type_ref(self.array_type_index(element))
+                val_type_ref(self.array_type_id(element))
             }
             CustomType::Struct { custom_type } => {
-                val_type_ref(self.struct_type_index(type_, custom_type, args))
+                val_type_ref(self.struct_type_id(type_, custom_type, args))
             }
             CustomType::Union { custom_type } => {
-                let struct_index = self.mono_union_supertype_index(type_, custom_type);
+                let struct_id = self.union_type_id(type_, custom_type);
                 if self.union_layout(type_).null().is_some() {
-                    val_type_ref_nullable(struct_index)
+                    val_type_ref_nullable(struct_id)
                 } else {
-                    val_type_ref(struct_index)
+                    val_type_ref(struct_id)
                 }
             }
         }

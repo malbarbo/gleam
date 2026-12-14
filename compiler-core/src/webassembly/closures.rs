@@ -10,15 +10,15 @@ use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ClosureType {
-    pub(super) type_index: TypeId,
-    pub(super) code_type_index: TypeId,
+    pub(super) type_id: TypeId,
+    pub(super) code_type_id: TypeId,
 }
 
 impl Instructions<'_, '_> {
     /// `[closure args.. closure] -> [result]`: calls the code of `closure`.
     pub(super) fn call_closure(&mut self, closure: ClosureType, tail: bool) -> &mut Self {
-        self.struct_get(closure.type_index, 0)
-            .call_ref_maybe_tail(closure.code_type_index, tail)
+        self.struct_get(closure.type_id, 0)
+            .call_ref_maybe_tail(closure.code_type_id, tail)
     }
 }
 
@@ -76,24 +76,24 @@ impl<'a> Generator<'a> {
         arguments: Vec<Arc<Type>>,
         return_: Arc<Type>,
     ) -> ClosureType {
-        if let Some(type_index) = self.wasm_types.closure(&name) {
-            return self.closure_type_of(type_index);
+        if let Some(type_id) = self.wasm_types.closure(&name) {
+            return self.closure_type_of(type_id);
         }
         // Computing the val types may define recursive types that move the
         // closure types, so the cache is checked after it.
         let params = self.val_types(arguments.iter().cloned());
         let results = self.val_types([return_]);
         let signature = (params.clone(), results.clone());
-        if let Some(type_index) = self.wasm_types.closure_with_signature(&signature) {
-            self.wasm_types.insert_closure(name, signature, type_index);
-            return self.closure_type_of(type_index);
+        if let Some(type_id) = self.wasm_types.closure_with_signature(&signature) {
+            self.wasm_types.insert_closure(name, signature, type_id);
+            return self.closure_type_of(type_id);
         }
         let ids = self.wasm_module.types.add_rec_group(2, |ids| {
-            let &[type_index, code_type_index] = ids else {
+            let &[type_id, code_type_id] = ids else {
                 panic!("two closure types");
             };
-            let closure_definition = immutable_struct([val_type_ref(code_type_index)]);
-            let code_params = iter::once(val_type_ref(type_index))
+            let closure_definition = immutable_struct([val_type_ref(code_type_id)]);
+            let code_params = iter::once(val_type_ref(type_id))
                 .chain(params)
                 .collect_vec();
             let code_definition = walrus::CompositeType::Function(walrus::FunctionType::new(
@@ -105,22 +105,22 @@ impl<'a> Generator<'a> {
                 (code_definition, true, None),
             ]
         });
-        let [type_index, code_type_index] = ids[..] else {
+        let [type_id, code_type_id] = ids[..] else {
             panic!("two closure types");
         };
         let types = &mut self.wasm_module.types;
         let wasm_name = name.replace(" ", "");
-        types.get_mut(code_type_index).name = Some(format!("{wasm_name}::code"));
-        types.get_mut(type_index).name = Some(wasm_name.to_string());
-        self.wasm_types.insert_closure(name, signature, type_index);
+        types.get_mut(code_type_id).name = Some(format!("{wasm_name}::code"));
+        types.get_mut(type_id).name = Some(wasm_name.to_string());
+        self.wasm_types.insert_closure(name, signature, type_id);
         ClosureType {
-            type_index,
-            code_type_index,
+            type_id,
+            code_type_id,
         }
     }
 
-    fn closure_type_of(&self, type_index: TypeId) -> ClosureType {
-        let walrus::CompositeType::Struct(struct_) = self.wasm_module.types.get(type_index).kind()
+    fn closure_type_of(&self, type_id: TypeId) -> ClosureType {
+        let walrus::CompositeType::Struct(struct_) = self.wasm_module.types.get(type_id).kind()
         else {
             panic!("closure type should be a struct");
         };
@@ -128,7 +128,7 @@ impl<'a> Generator<'a> {
             FieldType {
                 element_type:
                     StorageType::Val(ValType::Ref(RefType {
-                        heap_type: HeapType::Concrete(code_type_index),
+                        heap_type: HeapType::Concrete(code_type_id),
                         ..
                     })),
                 ..
@@ -138,8 +138,8 @@ impl<'a> Generator<'a> {
             panic!("closure type field should be a code reference");
         };
         ClosureType {
-            type_index,
-            code_type_index,
+            type_id,
+            code_type_id,
         }
     }
 
@@ -150,12 +150,12 @@ impl<'a> Generator<'a> {
         }
         let name = self.wasm_module.funcs.get(code).name.clone();
         let global = self.wasm_module.globals.add_local(
-            val_type_ref(closure.type_index),
+            val_type_ref(closure.type_id),
             false,
             false,
             ConstExpr::Extended(vec![
                 walrus::ConstOp::RefFunc(code),
-                walrus::ConstOp::StructNew(closure.type_index),
+                walrus::ConstOp::StructNew(closure.type_id),
             ]),
         );
         self.wasm_module.globals.get_mut(global).name = name;
@@ -224,7 +224,7 @@ impl<'a> Generator<'a> {
                 .as_deref()
                 .unwrap_or("function")
         );
-        let closure_param = self.wasm_local(val_type_ref(closure.type_index));
+        let closure_param = self.wasm_local(val_type_ref(closure.type_id));
         let params = self.wasm_locals(&params);
         let all_params = iter::once(closure_param)
             .chain(params.iter().copied())
@@ -261,13 +261,13 @@ impl<'a> Generator<'a> {
                 .collect_vec(),
         );
         let comp = immutable_struct(
-            iter::once(val_type_ref(closure.code_type_index)).chain(captures_val_types),
+            iter::once(val_type_ref(closure.code_type_id)).chain(captures_val_types),
         );
         let types = &mut self.wasm_module.types;
-        let id = types.add_composite(comp, true, Some(closure.type_index));
+        let id = types.add_composite(comp, true, Some(closure.type_id));
         if types.get(id).name.is_none() {
             let closure_name = types
-                .get(closure.type_index)
+                .get(closure.type_id)
                 .name
                 .clone()
                 .expect("closure type name");

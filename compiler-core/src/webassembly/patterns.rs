@@ -176,10 +176,10 @@ impl<'a> Generator<'a> {
                     .br_if(match_.fail_target);
             }
             Pattern::String { value, .. } => {
-                let index = self.string_global(value);
+                let global = self.string_global(value);
                 let eq = self.eq_method(&type_::string());
                 let _ = instructions
-                    .global_as_non_null(index)
+                    .global_as_non_null(global)
                     .eq(eq)
                     .bool_not()
                     .br_if(match_.fail_target);
@@ -353,7 +353,7 @@ impl<'a> Generator<'a> {
                         .bool_not()
                         .br_if(match_.fail_target);
                 } else {
-                    let supertype_index = self.mono_union_supertype_index(type_, &custom_type);
+                    let supertype_id = self.union_type_id(type_, &custom_type);
                     let _ = instructions.local_tee(right);
                     if layout.null().is_some() {
                         let _ = instructions.ref_is_null().br_if(match_.fail_target);
@@ -363,7 +363,7 @@ impl<'a> Generator<'a> {
                     }
                     if layout.is_tagged() {
                         let _ = instructions
-                            .union_tag_get(supertype_index)
+                            .union_tag_get(supertype_id)
                             .i32_const(tag as i32)
                             .i32_ne()
                             .br_if(match_.fail_target);
@@ -401,11 +401,11 @@ impl<'a> Generator<'a> {
         let subject = self.pattern_local(pattern);
         let starts_with =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
-        let prefix_index = self.string_global(prefix);
+        let prefix_global = self.string_global(prefix);
 
         let _ = instructions
             .local_tee(subject)
-            .global_as_non_null(prefix_index)
+            .global_as_non_null(prefix_global)
             .call(starts_with)
             .bool_not()
             .br_if(match_.fail_target);
@@ -414,7 +414,7 @@ impl<'a> Generator<'a> {
             let local = self.wasm_local(self.repr.string.val_type());
             match_.bind(name, local);
             let _ = instructions
-                .global_as_non_null(prefix_index)
+                .global_as_non_null(prefix_global)
                 .local_set(local);
         }
 
@@ -451,9 +451,9 @@ impl<'a> Generator<'a> {
                 Some(field) => {
                     let _ = instructions.local_get(value);
                     let _ = if is_variant {
-                        instructions.variant_field_get(record.type_index, Some(field))
+                        instructions.variant_field_get(record.type_id, Some(field))
                     } else {
-                        instructions.struct_get(record.type_index, field)
+                        instructions.struct_get(record.type_id, field)
                     };
                 }
             }

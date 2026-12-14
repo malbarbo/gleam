@@ -54,7 +54,7 @@ fn add_code_function(
     results: &[ValType],
 ) -> FunctionId {
     let module = &mut generator.wasm_module;
-    let params: Vec<_> = std::iter::once(ref_(closure.type_index))
+    let params: Vec<_> = std::iter::once(ref_(closure.type_id))
         .chain(params.iter().copied())
         .collect();
     let mut builder = FunctionBuilder::new(&mut module.types, &params, results);
@@ -77,19 +77,19 @@ fn closure_type_validates() {
             &[ValType::I32],
         );
         let module = &mut generator.wasm_module;
-        let c = module.locals.add(ref_(closure.type_index));
+        let c = module.locals.add(ref_(closure.type_id));
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[ValType::I32]);
         let _ = builder
             .func_body()
             .ref_func(code)
-            .struct_new(closure.type_index)
+            .struct_new(closure.type_id)
             .local_set(c)
             .local_get(c)
             .i32_const(1)
             .f64_const(2.0)
             .local_get(c)
-            .struct_get(closure.type_index, 0)
-            .call_ref(closure.code_type_index);
+            .struct_get(closure.type_id, 0)
+            .call_ref(closure.code_type_id);
         let _ = builder.finish(vec![], &mut module.funcs);
     });
 }
@@ -117,7 +117,7 @@ fn closure_code_matches_function_builder() {
         );
         assert_eq!(
             generator.wasm_module.funcs.get(code).ty(),
-            closure.code_type_index
+            closure.code_type_id
         );
     });
 }
@@ -134,7 +134,7 @@ fn closure_environment_type_validates() {
         );
         let code = add_code_function(generator, closure, &[ValType::I32], &[ValType::I32]);
         let module = &mut generator.wasm_module;
-        let c = module.locals.add(ref_(closure.type_index));
+        let c = module.locals.add(ref_(closure.type_id));
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[ValType::I32]);
         let _ = builder
             .func_body()
@@ -157,14 +157,14 @@ fn closure_environment_type_validates() {
 fn closure_type_moved_to_rec_group() {
     with_generator(|generator| {
         let old = generator.closure_type([int()], int());
-        let type_index = generator.rec_group_from(old.type_index, old.type_index);
+        let type_id = generator.rec_group_from(old.type_id, old.type_id);
         let closure = generator.closure_type([int()], int());
-        assert_eq!(closure.type_index, type_index);
+        assert_eq!(closure.type_id, type_id);
         assert_ne!(closure, old);
         let code = add_code_function(generator, closure, &[ValType::I32], &[ValType::I32]);
         assert_eq!(
             generator.wasm_module.funcs.get(code).ty(),
-            closure.code_type_index
+            closure.code_type_id
         );
     });
 }

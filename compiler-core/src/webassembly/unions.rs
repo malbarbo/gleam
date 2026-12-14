@@ -50,7 +50,7 @@ pub(super) enum UnionFunctions {
 #[derive(Clone, Copy)]
 pub(super) struct VariantFunction {
     /// The struct of the variant.
-    type_index: TypeId,
+    type_id: TypeId,
     function: FunctionId,
 }
 
@@ -87,7 +87,7 @@ impl Instructions<'_, '_> {
             for value in values {
                 let _ = instructions
                     .local_get(*value)
-                    .ref_cast_non_null(HeapType::Concrete(variant.type_index));
+                    .ref_cast_non_null(HeapType::Concrete(variant.type_id));
             }
             for argument in rest {
                 let _ = instructions.local_get(*argument);
@@ -260,12 +260,12 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn mono_union_supertype_index(
+    pub(super) fn union_type_id(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
     ) -> TypeId {
-        self.custom_type_index(type_, |s| {
+        self.custom_type_id(type_, |s| {
             let layout = s.union_layout(type_);
             let first = constructor_at(custom_type, 0);
             let args = type_
@@ -290,7 +290,7 @@ impl<'a> Generator<'a> {
 
     /// The struct of the constructor `constructor` of the union `type_`, with
     /// `fields`.
-    pub(super) fn union_subtype_index(
+    pub(super) fn variant_type_id(
         &mut self,
         type_: &Arc<Type>,
         custom_type: &TypedCustomType,
@@ -298,7 +298,7 @@ impl<'a> Generator<'a> {
         fields: &[RecordField],
         layout: &UnionFieldLayout,
     ) -> TypeId {
-        let union = self.mono_union_supertype_index(type_, custom_type);
+        let union = self.union_type_id(type_, custom_type);
         let fields = layout.with_tag(self.stored_types(fields, field_names(constructor)));
         let name = ecow::eco_format!("{}.{}", self.type_pretty_name(type_), constructor.name);
         self.declare_type(WasmType::Struct {
@@ -317,11 +317,11 @@ impl<'a> Generator<'a> {
         args: &[Arc<Type>],
         mut function: impl FnMut(&mut Self, usize, &TypedRecordConstructor, Record) -> FunctionId,
     ) -> UnionFunctions {
-        let union = self.mono_union_supertype_index(type_, custom_type);
+        let union = self.union_type_id(type_, custom_type);
         let mut variant = |this: &mut Self, index| {
             let record = this.variant_record(type_, custom_type, index, args);
             VariantFunction {
-                type_index: record.type_index,
+                type_id: record.type_id,
                 function: function(this, index, constructor_at(custom_type, index), record),
             }
         };
@@ -352,16 +352,16 @@ impl<'a> Generator<'a> {
         let _ = match custom_type {
             CustomType::Struct { custom_type } => {
                 let record = self.struct_record(type_, &custom_type, &args);
-                instructions.field_get(record.type_index, record.field(index as usize).index)
+                instructions.field_get(record.type_id, record.field(index as usize).index)
             }
             CustomType::Union { custom_type } => {
                 if let Some(variant) = type_.custom_type_inferred_variant() {
                     let variant = variant as usize;
                     let record = self.variant_record(type_, &custom_type, variant, &args);
                     let field = record.field(index as usize).index;
-                    instructions.variant_field_get(record.type_index, field)
+                    instructions.variant_field_get(record.type_id, field)
                 } else {
-                    let union = self.mono_union_supertype_index(type_, &custom_type);
+                    let union = self.union_type_id(type_, &custom_type);
                     instructions.field_get(union, self.union_layout(type_).shared_field(index))
                 }
             }

@@ -140,7 +140,7 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_create_variant", &params, &[result_type]);
         let mut instructions = function.extend_instructions(self);
         let _ = match value {
-            ConstructedValue::Null => instructions.ref_null(HeapType::Concrete(record.type_index)),
+            ConstructedValue::Null => instructions.ref_null(HeapType::Concrete(record.type_id)),
             ConstructedValue::Struct { tag } => {
                 if let Some(tag) = tag {
                     let _ = instructions.i32_const(tag);
@@ -148,7 +148,7 @@ impl<'a> Generator<'a> {
                 for param in record.stored(params) {
                     let _ = instructions.local_get(param);
                 }
-                instructions.struct_new(record.type_index)
+                instructions.struct_new(record.type_id)
             }
         };
         function.finish(self)

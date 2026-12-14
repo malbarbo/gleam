@@ -12,17 +12,17 @@ const STRING_SLICE_COPY_MAX: i32 = 64;
 /// The byte array of strings.
 #[derive(Clone, Copy)]
 pub(super) struct BytesType {
-    pub(super) index: TypeId,
+    pub(super) id: TypeId,
 }
 
 impl BytesType {
     pub(super) fn new(module: &mut walrus::Module) -> BytesType {
-        let index = module.types.add_array(FieldType {
+        let id = module.types.add_array(FieldType {
             element_type: StorageType::I8,
             mutable: true,
         });
-        module.types.get_mut(index).name = Some("Bytes".into());
-        BytesType { index }
+        module.types.get_mut(id).name = Some("Bytes".into());
+        BytesType { id }
     }
 
     pub(super) fn wasm_type() -> WasmType {
@@ -30,7 +30,7 @@ impl BytesType {
     }
 
     pub(super) fn val_type(&self) -> ValType {
-        val_type_ref(self.index)
+        val_type_ref(self.id)
     }
 }
 
@@ -70,7 +70,7 @@ impl StringType {
 
     pub(super) fn heap_type(&self) -> HeapType {
         match self {
-            StringType::Utf8(utf8) => HeapType::Concrete(utf8.type_index),
+            StringType::Utf8(utf8) => HeapType::Concrete(utf8.type_id),
             StringType::Js(_) => EXTERN_HEAP_TYPE,
         }
     }
@@ -99,7 +99,7 @@ impl StringType {
 #[derive(Clone, Copy)]
 pub(super) struct Utf8String {
     /// The `String` struct, `{ bytes, off, len, written: (ref null Cell) }`.
-    pub(super) type_index: TypeId,
+    pub(super) type_id: TypeId,
     /// The `Cell` of the runtime.
     pub(super) cell: TypeId,
     /// `(s: String, i: i32) -> i32`: the byte at `i`.
@@ -115,20 +115,20 @@ pub(super) struct Utf8String {
 
 impl Utf8String {
     fn new(module: &mut walrus::Module, bytes: BytesType, cell: TypeId) -> Utf8String {
-        let type_index = module.types.add_struct(vec![
+        let type_id = module.types.add_struct(vec![
             immutable_field(bytes.val_type()),
             immutable_field(ValType::I32),
             immutable_field(ValType::I32),
             immutable_field(val_type_ref_nullable(cell)),
         ]);
-        module.types.get_mut(type_index).name = Some("String".into());
+        module.types.get_mut(type_id).name = Some("String".into());
         Utf8String {
-            type_index,
+            type_id,
             cell,
-            byte_at: code_byte_at(module, bytes, type_index),
-            from_bytes: code_from_bytes(module, bytes, type_index, cell),
-            copy_to_bytes: code_copy_to_bytes(module, bytes, type_index),
-            slice: code_slice(module, bytes, type_index, cell),
+            byte_at: code_byte_at(module, bytes, type_id),
+            from_bytes: code_from_bytes(module, bytes, type_id, cell),
+            copy_to_bytes: code_copy_to_bytes(module, bytes, type_id),
+            slice: code_slice(module, bytes, type_id, cell),
         }
     }
 }
@@ -152,7 +152,7 @@ fn code_byte_at(module: &mut walrus::Module, bytes: BytesType, string: TypeId) -
         .struct_get(string, 1)
         .local_get(i)
         .binop(BinaryOp::I32Add)
-        .array_get_u(bytes.index);
+        .array_get_u(bytes.id);
     fb.finish(vec![s, i], &mut module.funcs)
 }
 
@@ -211,7 +211,7 @@ fn code_copy_to_bytes(module: &mut walrus::Module, bytes: BytesType, string: Typ
         .local_get(src_off)
         .binop(BinaryOp::I32Add)
         .local_get(len)
-        .array_copy(bytes.index, bytes.index);
+        .array_copy(bytes.id, bytes.id);
     fb.finish(vec![dst, dst_off, src, src_off, len], &mut module.funcs)
 }
 
@@ -224,7 +224,7 @@ fn code_slice(
 ) -> FunctionId {
     let string_vt = val_type_ref(string);
     let bytes_vt = bytes.val_type();
-    let bytes_index = bytes.index;
+    let bytes_id = bytes.id;
     let s = module.locals.add(string_vt);
     let start = module.locals.add(ValType::I32);
     let len = module.locals.add(ValType::I32);
@@ -257,7 +257,7 @@ fn code_slice(
             |then_s| {
                 let _ = then_s
                     .local_get(len)
-                    .array_new_default(bytes_index)
+                    .array_new_default(bytes_id)
                     .local_tee(copy)
                     .i32_const(0)
                     .local_get(bytes)
@@ -266,7 +266,7 @@ fn code_slice(
                     .local_get(start)
                     .binop(BinaryOp::I32Add)
                     .local_get(len)
-                    .array_copy(bytes_index, bytes_index)
+                    .array_copy(bytes_id, bytes_id)
                     .local_get(copy)
                     .i32_const(0)
                     .local_get(len)
@@ -310,7 +310,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         match self.repr.string {
             StringType::Utf8(utf8) => self
                 .ref_null(HeapType::Concrete(utf8.cell))
-                .struct_new(utf8.type_index),
+                .struct_new(utf8.type_id),
             StringType::Js(js) => self.call(js.from_utf8),
         }
     }
@@ -327,7 +327,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[s] -> [len]`: the number of code units of `s`.
     pub(super) fn string_len(&mut self) -> &mut Self {
         match self.repr.string {
-            StringType::Utf8(utf8) => self.struct_get(utf8.type_index, 2),
+            StringType::Utf8(utf8) => self.struct_get(utf8.type_id, 2),
             StringType::Js(js) => self.call(js.length),
         }
     }
@@ -353,10 +353,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
         match self.repr.string {
             StringType::Utf8(utf8) => self
                 .local_get(s)
-                .struct_get(utf8.type_index, 0)
+                .struct_get(utf8.type_id, 0)
                 .local_set(bytes)
                 .local_get(s)
-                .struct_get(utf8.type_index, 1)
+                .struct_get(utf8.type_id, 1)
                 .local_set(off)
                 .local_get(s)
                 .string_len()
@@ -473,17 +473,17 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[len] -> [bytes]`: a zeroed byte array to build a string.
     pub(super) fn bytes_new(&mut self) -> &mut Self {
-        self.array_new_default(self.repr.bytes.index)
+        self.array_new_default(self.repr.bytes.id)
     }
 
     /// `[bytes, i, byte] -> []`.
     pub(super) fn bytes_set(&mut self) -> &mut Self {
-        self.array_set(self.repr.bytes.index)
+        self.array_set(self.repr.bytes.id)
     }
 
     /// `[bytes, i] -> [byte]`.
     pub(super) fn bytes_get(&mut self) -> &mut Self {
-        self.array_get_u(self.repr.bytes.index)
+        self.array_get_u(self.repr.bytes.id)
     }
 }
 
@@ -493,9 +493,9 @@ impl<'a> Generator<'a> {
         if let StringType::Js(_) = self.repr.string {
             return;
         }
-        for (string, index) in self.strings.clone() {
+        for (string, global) in self.strings.clone() {
             self.push_bytes(instructions, string.as_bytes().to_vec());
-            let _ = instructions.string_from_bytes().global_set(index);
+            let _ = instructions.string_from_bytes().global_set(global);
         }
     }
 
@@ -533,7 +533,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .i32_const(0)
             .i32_const(length)
-            .array_new_data(self.repr.bytes.index, data);
+            .array_new_data(self.repr.bytes.id, data);
     }
 }
 
