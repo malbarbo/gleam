@@ -35,7 +35,7 @@ impl<'a> Generator<'a> {
         self.function_once(global_name.clone(), |s| {
             s.imports_environment = true;
             let signature = s.environment_signature(&params, &return_);
-            let import = s.host_import(module, name, &signature.params, &signature.results);
+            let import = s.function_import(module, name, &signature.params, &signature.results);
             if return_.is_bool() || return_.is_nil() || params.iter().any(|p| p.is_string()) {
                 s.code_environment_call(&global_name, import, &params, &return_)
             } else {
@@ -85,8 +85,8 @@ impl<'a> Generator<'a> {
         let params = self.wasm_locals(&params);
         let copies = param_types.iter().any(|type_| type_.is_string());
         let (mark, release, lower_string) = if copies {
-            let mark = self.rust_function(ARENA_MARK);
-            let release = self.rust_function(ARENA_RELEASE);
+            let mark = self.function_rust(ARENA_MARK);
+            let release = self.function_rust(ARENA_RELEASE);
             (
                 Some(mark),
                 Some(release),

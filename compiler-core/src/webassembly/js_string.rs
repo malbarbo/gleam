@@ -675,7 +675,7 @@ impl<'a> Generator<'a> {
     pub(super) fn code_js_string_join(&mut self, js: JsString) -> FunctionId {
         let list_type = type_::list(type_::string());
         let cons = self.list_cons(&list_type);
-        let empty = self.string_index(&"".into());
+        let empty = self.string_global(&"".into());
         // params
         let strings = self.wasm_local(cons.list_vt);
         let separator = self.wasm_local(EXTERN);

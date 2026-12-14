@@ -120,7 +120,7 @@ impl<'a> Generator<'a> {
                 let constructor = variant.constructor.clone();
                 (
                     constructor,
-                    self.function_variant_from_js(type_, index, variant),
+                    self.code_variant_from_js(type_, index, variant),
                 )
             })
             .collect();
@@ -132,7 +132,7 @@ impl<'a> Generator<'a> {
             return function.finish(self);
         }
         for (constructor, conversion) in variants {
-            let is_variant = self.class_function(
+            let is_variant = self.function_class(
                 &module,
                 &format!("{name}$is{constructor}"),
                 &[EXTERNREF],
@@ -142,7 +142,7 @@ impl<'a> Generator<'a> {
                 let _ = then.local_get(value).return_call(conversion);
             });
         }
-        let fail = self.runtime_function_id(
+        let fail = self.function_runtime(
             JS_MODULE,
             "js_unknown_variant",
             vec![js_value_type()],
@@ -277,7 +277,7 @@ impl<'a> Generator<'a> {
             }
         };
         let js_vts = self.js_val_types(&types, Direction::ToJs);
-        let new = self.class_function(
+        let new = self.function_class(
             &module,
             &format!("{name}${constructor}"),
             &js_vts,
@@ -315,7 +315,7 @@ impl<'a> Generator<'a> {
     /// The function that converts an instance of the class of `variant`, the one
     /// at `index` of the custom type `type_`, back: reads its fields with
     /// `Type$Variant$i` and creates the value with them converted.
-    fn function_variant_from_js(
+    fn code_variant_from_js(
         &mut self,
         type_: &Arc<Type>,
         index: usize,
@@ -329,7 +329,7 @@ impl<'a> Generator<'a> {
             .enumerate()
             .map(|(i, type_)| {
                 let js_vt = self.js_val_type(type_, Direction::FromJs);
-                self.class_function(
+                self.function_class(
                     &module,
                     &format!("{name}${constructor}${i}"),
                     &[EXTERNREF],
@@ -341,7 +341,7 @@ impl<'a> Generator<'a> {
         let new = variant
             .value
             .record()
-            .map(|_| self.variant_constructor(types, type_.clone(), index));
+            .map(|_| self.function_variant_constructor(types, type_.clone(), index));
         // params
         let value = self.wasm_local(EXTERNREF);
         let result_vt = self.val_type(type_);
@@ -362,7 +362,7 @@ impl<'a> Generator<'a> {
 
     /// The function `name` of the `.mjs` module of the custom types of the
     /// module `module`, with params `params` and result `result`.
-    fn class_function(
+    fn function_class(
         &mut self,
         module: &EcoString,
         name: &str,
@@ -371,6 +371,6 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let file = module.rsplit('/').next().expect("a module name");
         let path = self.host_module_path(&ecow::eco_format!("./{file}.mjs"), module);
-        self.host_import(&path, name, params, &[result])
+        self.function_import(&path, name, params, &[result])
     }
 }

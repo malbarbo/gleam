@@ -88,7 +88,7 @@ impl Generator<'_> {
             // `[]` is not a `Cons`, see `constructed`.
             return;
         }
-        let cons = self.cons_constructor(list_type);
+        let cons = self.function_cons_constructor(list_type);
         for element in elements.iter().rev() {
             push(self, instructions, element);
             let _ = instructions.call(cons);

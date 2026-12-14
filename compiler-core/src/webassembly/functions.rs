@@ -148,27 +148,27 @@ impl<'a> Generator<'a> {
     }
 
     /// The id of the function `target` used with type `type_`.
-    pub(super) fn static_target_id(
+    pub(super) fn function_static_target(
         &mut self,
         target: StaticTarget<'_>,
         type_: &Arc<Type>,
     ) -> FunctionId {
         match target {
             StaticTarget::Function { module, name } => self.function_named(module, name, type_),
-            StaticTarget::Constructor(name) => self.constructor_function(name, type_),
+            StaticTarget::Constructor(name) => self.function_constructor_named(name, type_),
         }
     }
 
     /// The function of the constructor `name` used with type `type_`, the one
     /// of its values when it has no fields.
-    pub(super) fn constructor_function(
+    pub(super) fn function_constructor_named(
         &mut self,
         name: &EcoString,
         type_: &Arc<Type>,
     ) -> FunctionId {
         let (params, return_) = type_.fn_types().unwrap_or_else(|| (vec![], type_.clone()));
         let index = self.constructor_index(&return_, name);
-        self.variant_constructor(params, return_, index)
+        self.function_variant_constructor(params, return_, index)
     }
 
     pub(super) fn allocate_placeholder_function(
@@ -292,7 +292,7 @@ impl<'a> Generator<'a> {
             return id;
         }
         let specialization = self.specializations.allocate();
-        let id = self.function_instance(
+        let id = self.code_instance(
             function,
             module,
             type_,
@@ -308,7 +308,7 @@ impl<'a> Generator<'a> {
 
     /// Generates the function `name`, which is `function` of the module
     /// `module` used with type `type_`, for the arguments `known_arguments`.
-    pub(super) fn function_instance(
+    pub(super) fn code_instance(
         &mut self,
         function: &TypedFunction,
         module: &EcoString,
@@ -397,7 +397,7 @@ impl<'a> Generator<'a> {
     pub(super) fn static_callee(&mut self, fun: &TypedExpr) -> Option<FunctionId> {
         // Local functions take their captures, see `local_function_of`
         let target = static_target(fun)?;
-        Some(self.static_target_id(target, &fun.type_()))
+        Some(self.function_static_target(target, &fun.type_()))
     }
 }
 

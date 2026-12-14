@@ -88,7 +88,7 @@ impl Generator<'_> {
         if bits.size == 0 {
             // Nothing to compare.
         } else if bits.size < instructions.int_bits() as u64 {
-            let read = self.runtime_function_id(
+            let read = self.function_runtime(
                 BIT_ARRAY_MODULE,
                 "bit_array_read_int",
                 vec![
@@ -109,7 +109,7 @@ impl Generator<'_> {
                 .int_ne()
                 .br_if(matching.match_.fail_target);
         } else {
-            let match_ = self.runtime_function_id(
+            let match_ = self.function_runtime(
                 BIT_ARRAY_MODULE,
                 "bit_array_match",
                 vec![type_::bit_array(), type_::int(), type_::bit_array()],
@@ -208,7 +208,7 @@ impl Generator<'_> {
             .expect("literal string segment");
         self.match_literal(instructions, matching, bits, last);
         let local = self.pattern_local(&segment.value);
-        let index = self.string_index(string);
+        let index = self.string_global(string);
         let _ = instructions.global_as_non_null(index).local_set(local);
         matching.match_.bind(name, local);
     }
@@ -276,7 +276,7 @@ impl Generator<'_> {
             arguments.push(type_::bool());
             let _ = instructions.bool_const(segment.signed());
         }
-        let read = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
+        let read = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
         let _ = instructions.call(read);
         if let SegmentKind::Float(_) = kind {
             // It is finite when subtracting it from itself gives 0.
@@ -336,7 +336,7 @@ impl Generator<'_> {
             arguments.push(type_::bool());
             push_is_little(instructions, endianness);
         }
-        let read = self.runtime_function_id(BIT_ARRAY_MODULE, read, arguments, type_::int());
+        let read = self.function_runtime(BIT_ARRAY_MODULE, read, arguments, type_::int());
         let codepoint = self.wasm_local(self.repr.int.val_type());
         let _ = instructions
             .call(read)
@@ -518,7 +518,7 @@ impl Generator<'_> {
         endianness: Endianness,
         segment: &TypedPatternBitArraySegment,
     ) {
-        let fits = self.runtime_function_id(
+        let fits = self.function_runtime(
             BIT_ARRAY_MODULE,
             "bit_array_int_fits",
             vec![

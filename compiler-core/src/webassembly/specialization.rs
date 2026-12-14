@@ -206,7 +206,7 @@ impl<'a> Generator<'a> {
         let knowns = key.knowns.clone();
         let base_name = || instance_name(&callee.base_name, callee.function, &type_);
         let (name, specialization) = self.specializations.reserve(key, base_name)?;
-        let id = self.function_specialized(&callee, &type_, &knowns, name, specialization);
+        let id = self.code_specialization(&callee, &type_, &knowns, name, specialization);
         Some(id)
     }
 
@@ -457,12 +457,12 @@ impl<'a> Generator<'a> {
 
     /// The identity of the local function `info`.
     fn local_function_identity(&mut self, info: &LocalFunction) -> Known {
-        let id = self.local_function_code(info);
+        let id = self.function_local(info);
         let captures = self.local_function_captures(info);
         let known = if captures.is_empty() {
             Known::Function(id)
         } else {
-            Known::Code(self.closure_adapter(id, &info.type_(), &captures))
+            Known::Code(self.function_closure_adapter(id, &info.type_(), &captures))
         };
         let _ = self.specializations.created.insert(known.id());
         known
@@ -494,7 +494,7 @@ impl<'a> Generator<'a> {
             return CallTarget::Direct(id);
         }
         if let Some(info) = self.local_function_of(fun).cloned() {
-            let id = self.local_function_code(&info);
+            let id = self.function_local(&info);
             return CallTarget::Local(info, id);
         }
         if let Some(id) = self.static_callee(fun) {
@@ -525,7 +525,7 @@ impl<'a> Generator<'a> {
 
     /// The specialization `name` of `callee` used with type `type_` for the
     /// known function arguments `knowns`.
-    fn function_specialized(
+    fn code_specialization(
         &mut self,
         callee: &Callee<'a>,
         type_: &Arc<Type>,
@@ -544,7 +544,7 @@ impl<'a> Generator<'a> {
             base_name: callee.base_name.clone(),
             knowns: knowns.iter().flatten().copied().collect(),
         });
-        let id = self.function_instance(
+        let id = self.code_instance(
             callee.function,
             &callee.module,
             type_,

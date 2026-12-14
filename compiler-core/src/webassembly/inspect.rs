@@ -42,7 +42,7 @@ impl<'a> Generator<'a> {
 
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let repr_index = self.function_repr(arg_type);
-        let arena_mark = self.rust_function(ARENA_MARK);
+        let arena_mark = self.function_rust(ARENA_MARK);
         let memory_to_string =
             self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
 
@@ -146,7 +146,7 @@ impl<'a> Generator<'a> {
         to_str: &str,
         max_size: i32,
     ) -> FunctionId {
-        let to_str = self.rust_function(to_str);
+        let to_str = self.function_rust(to_str);
         // params
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32);
@@ -225,9 +225,9 @@ impl<'a> Generator<'a> {
     /// writes after the top of the arena, so the top is first moved past
     /// `ptr`, where this repr writes.
     fn code_repr_hook(&mut self, type_: &Arc<Type>, inspect: FunctionId) -> FunctionId {
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
-        let cabi_realloc = self.rust_function(CABI_REALLOC);
+        let arena_mark = self.function_rust(ARENA_MARK);
+        let arena_release = self.function_rust(ARENA_RELEASE);
+        let cabi_realloc = self.function_rust(CABI_REALLOC);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let value_vt = self.val_type(type_);
@@ -421,13 +421,13 @@ impl<'a> Generator<'a> {
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32); // I32
         // return I32 - number of written bytes
-        let string_index = self.string_index(&text.into());
+        let string_global = self.string_global(&text.into());
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let mut function = Function::new(self, "_repr_constant", &[value, ptr], &[ValType::I32]);
         let _ = function
             .extend_instructions(self)
-            .global_as_non_null(string_index)
+            .global_as_non_null(string_global)
             .local_get(ptr)
             .call(string_to_memory);
         function.finish(self)
@@ -450,11 +450,11 @@ impl<'a> Generator<'a> {
         // return I32 - number of written bytes
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-        let string_index = self.string_index(name);
+        let string_global = self.string_global(name);
         let mut function = Function::new(self, "_repr_composite", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions
-            .global_as_non_null(string_index)
+            .global_as_non_null(string_global)
             .local_get(ptr)
             .local_tee(dest)
             .call(string_to_memory)
@@ -468,7 +468,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions.write_byte(dest, b',').write_byte(dest, b' ');
             }
             if let Some(Some(label)) = labels.get(position) {
-                let label_index = self.string_index(&ecow::eco_format!("{label}: "));
+                let label_index = self.string_global(&ecow::eco_format!("{label}: "));
                 let _ = instructions
                     .global_as_non_null(label_index)
                     .local_get(dest)
@@ -509,21 +509,21 @@ impl<'a> Generator<'a> {
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let string_vt = self.repr.string.val_type();
         let string_indices: Vec<GlobalId> =
-            values.iter().map(|name| self.string_index(name)).collect();
+            values.iter().map(|name| self.string_global(name)).collect();
         let mut function = Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         #[rustfmt::skip]
         let _ = instructions
             .block_(InstrSeqType::Simple(Some(string_vt)), |block_b| {
                 let block_id = block_b.id();
-                for (enum_value, string_index) in string_indices.iter().enumerate() {
+                for (enum_value, string_global) in string_indices.iter().enumerate() {
                     let _ = block_b
                         .local_get(value)
                         .i32_const(enum_value as i32)
                         .i32_eq()
                         .if_(|body| {
                             let _ = body
-                                .global_as_non_null(*string_index)
+                                .global_as_non_null(*string_global)
                                 .br(block_id);
                         });
                 }
@@ -571,7 +571,7 @@ impl<'a> Generator<'a> {
                 text += values.join(", ").as_str();
                 text += ")";
             }
-            self.string_index(&text)
+            self.string_global(&text)
         });
 
         let functions =
@@ -585,10 +585,10 @@ impl<'a> Generator<'a> {
             });
         let mut function = Function::new(self, "_repr_union", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        if let Some(string_index) = null_text {
+        if let Some(string_global) = null_text {
             let _ = instructions.local_get(value).ref_is_null().if_(|body| {
                 let _ = body
-                    .global_as_non_null(string_index)
+                    .global_as_non_null(string_global)
                     .local_get(ptr)
                     .call(string_to_memory)
                     .return_();

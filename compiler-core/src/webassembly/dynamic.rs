@@ -226,34 +226,30 @@ impl<'a> Generator<'a> {
         match self.hooked_type(type_) {
             Some(RuntimeType::Dynamic) => Cast::Same,
             Some(RuntimeType::Bits) => {
-                Cast::Call(self.dynamic_constructor("dynamic_bit_array", type_))
+                Cast::Call(self.function_dynamic("dynamic_bit_array", type_))
             }
             Some(RuntimeType::Dict) => {
                 let (_, _, items) = type_.named_type_information().expect("a named type");
                 self.dynamic_cast_items("dynamic_dict", type_, &items)
             }
             Some(RuntimeType::StringTree) => Cast::StringTree {
-                to_string: self.runtime_function_id(
+                to_string: self.function_runtime(
                     STRING_TREE_MODULE,
                     "string_tree_to_string",
                     vec![type_.clone()],
                     type_::string(),
                 ),
-                cast: self.dynamic_constructor("dynamic_string", &type_::string()),
+                cast: self.function_dynamic("dynamic_string", &type_::string()),
             },
             Some(RuntimeType::JsValue) => self.dynamic_cast_other(type_),
-            None if type_.is_int() => Cast::Call(self.dynamic_constructor("dynamic_int", type_)),
+            None if type_.is_int() => Cast::Call(self.function_dynamic("dynamic_int", type_)),
             None if type_.is_utf_codepoint() => {
-                Cast::Call(self.dynamic_constructor("dynamic_utf_codepoint", type_))
+                Cast::Call(self.function_dynamic("dynamic_utf_codepoint", type_))
             }
-            None if type_.is_float() => {
-                Cast::Call(self.dynamic_constructor("dynamic_float", type_))
-            }
-            None if type_.is_string() => {
-                Cast::Call(self.dynamic_constructor("dynamic_string", type_))
-            }
-            None if type_.is_bool() => Cast::Call(self.dynamic_constructor("dynamic_bool", type_)),
-            None if type_.is_nil() => Cast::Constant(self.dynamic_nil()),
+            None if type_.is_float() => Cast::Call(self.function_dynamic("dynamic_float", type_)),
+            None if type_.is_string() => Cast::Call(self.function_dynamic("dynamic_string", type_)),
+            None if type_.is_bool() => Cast::Call(self.function_dynamic("dynamic_bool", type_)),
+            None if type_.is_nil() => Cast::Constant(self.function_dynamic_nil()),
             None => {
                 if let Some(item) = type_.list_type() {
                     self.dynamic_cast_items("dynamic_list", type_, &[item])
@@ -277,8 +273,8 @@ impl<'a> Generator<'a> {
     }
 
     /// The function `name` of the runtime, `fn(type_) -> Dynamic`.
-    fn dynamic_constructor(&mut self, name: &str, type_: &Arc<Type>) -> FunctionId {
-        self.runtime_function_id(DYNAMIC_MODULE, name, vec![type_.clone()], dynamic_type())
+    fn function_dynamic(&mut self, name: &str, type_: &Arc<Type>) -> FunctionId {
+        self.function_runtime(DYNAMIC_MODULE, name, vec![type_.clone()], dynamic_type())
     }
 
     /// Casts a collection of `items` with the function `name` of the runtime,
@@ -287,7 +283,7 @@ impl<'a> Generator<'a> {
     fn dynamic_cast_items(&mut self, name: &str, type_: &Arc<Type>, items: &[Arc<Type>]) -> Cast {
         let dynamic = dynamic_type();
         if items.iter().all(|item| item.same_as(&dynamic)) {
-            return Cast::Call(self.dynamic_constructor(name, type_));
+            return Cast::Call(self.function_dynamic(name, type_));
         }
         let closures = items
             .iter()
@@ -296,7 +292,7 @@ impl<'a> Generator<'a> {
         let casts = items
             .iter()
             .map(|item| type_::fn_(vec![item.clone()], dynamic.clone()));
-        let function = self.runtime_function_id(
+        let function = self.function_runtime(
             DYNAMIC_MODULE,
             &format!("{name}_with"),
             iter::once(type_.clone()).chain(casts).collect(),
@@ -308,7 +304,7 @@ impl<'a> Generator<'a> {
     /// Boxes a value of another type, with its table of functions.
     fn dynamic_cast_other(&mut self, type_: &Arc<Type>) -> Cast {
         let boxed = self.any_ref_box(type_);
-        let name = self.string_index(&qualified_type_name(type_));
+        let name = self.string_global(&qualified_type_name(type_));
         let any_ref = any_ref_type();
         let reflection = reflection_type();
         let key = TypeKey::new(type_);
@@ -354,7 +350,7 @@ impl<'a> Generator<'a> {
             .chain(table.into_iter().map(|(_, type_)| type_))
             .collect();
         let function =
-            self.runtime_function_id(DYNAMIC_MODULE, "dynamic_other", params, dynamic_type());
+            self.function_runtime(DYNAMIC_MODULE, "dynamic_other", params, dynamic_type());
         Cast::Other {
             boxed,
             name,
@@ -369,7 +365,7 @@ impl<'a> Generator<'a> {
         if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
             self.function_js_fields(type_)
         } else {
-            self.runtime_function_id(
+            self.function_runtime(
                 DYNAMIC_MODULE,
                 "dynamic_no_fields",
                 vec![any_ref_type()],
@@ -470,7 +466,7 @@ impl<'a> Generator<'a> {
             )
         });
         if let Some((arguments, _)) = type_.fn_types() {
-            let function = self.runtime_function_id(
+            let function = self.function_runtime(
                 DYNAMIC_MODULE,
                 "dynamic_function",
                 vec![type_::int()],
@@ -486,9 +482,9 @@ impl<'a> Generator<'a> {
                 Some((module, name, _)) => (module, name),
                 None => (EcoString::new(), qualified_type_name(type_)),
             };
-            let module = self.string_index(&module);
-            let name = self.string_index(&name);
-            let function = self.runtime_function_id(
+            let module = self.string_global(&module);
+            let name = self.string_global(&name);
+            let function = self.function_runtime(
                 DYNAMIC_MODULE,
                 "dynamic_external",
                 vec![type_::string(), type_::string()],
@@ -648,12 +644,12 @@ impl<'a> Generator<'a> {
         let (module, name, _) = type_
             .named_type_information()
             .expect("a custom type to have a name");
-        let module = self.string_index(&module);
-        let name = self.string_index(&name);
-        let constructor = self.string_index(constructor);
+        let module = self.string_global(&module);
+        let name = self.string_global(&name);
+        let constructor = self.string_global(constructor);
         let labels = labels
             .iter()
-            .map(|label| self.string_index(&label.clone().unwrap_or_default()))
+            .map(|label| self.string_global(&label.clone().unwrap_or_default()))
             .collect_vec();
         let strings_index = self.array_type_index(&type_::string());
         let _ = instructions
@@ -684,7 +680,7 @@ impl<'a> Generator<'a> {
             array_type(dynamic_type()),
             type_::bool(),
         ];
-        let record = self.runtime_function_id(
+        let record = self.function_runtime(
             DYNAMIC_MODULE,
             "dynamic_record",
             arguments,
@@ -697,13 +693,13 @@ impl<'a> Generator<'a> {
     }
 
     /// `dynamic_nil`, which makes the `Dynamic` of `Nil`.
-    pub(super) fn dynamic_nil(&mut self) -> FunctionId {
-        self.runtime_function_id(DYNAMIC_MODULE, "dynamic_nil", vec![], dynamic_type())
+    pub(super) fn function_dynamic_nil(&mut self) -> FunctionId {
+        self.function_runtime(DYNAMIC_MODULE, "dynamic_nil", vec![], dynamic_type())
     }
 
     /// `dynamic_from_array`, which makes a `Dynamic` of an array of `Dynamic`.
     fn function_dynamic_from_array(&mut self) -> FunctionId {
-        self.runtime_function_id(
+        self.function_runtime(
             DYNAMIC_MODULE,
             "dynamic_from_array",
             vec![array_type(dynamic_type())],

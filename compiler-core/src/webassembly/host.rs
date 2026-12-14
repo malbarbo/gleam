@@ -149,7 +149,7 @@ impl<'a> Generator<'a> {
     /// The function of the host `name` of the module `host_module`, used with
     /// type `type_`: its import, called with the arguments converted to
     /// JavaScript and whose result is converted back.
-    pub(super) fn function_host_call(
+    pub(super) fn code_host_call(
         &mut self,
         host_module: &EcoString,
         name: &EcoString,
@@ -366,9 +366,9 @@ impl<'a> Generator<'a> {
         let call = |s: &mut Self, name: &str| {
             let function = match direction {
                 Direction::ToJs => {
-                    s.runtime_function_id(JS_MODULE, name, vec![type_.clone()], js_value.clone())
+                    s.function_runtime(JS_MODULE, name, vec![type_.clone()], js_value.clone())
                 }
-                Direction::FromJs => s.runtime_function_id(
+                Direction::FromJs => s.function_runtime(
                     JS_MODULE,
                     &format!("{name}_from"),
                     vec![js_value.clone()],
@@ -413,7 +413,7 @@ impl<'a> Generator<'a> {
         } else if type_.is_string() {
             match self.repr.string {
                 StringType::Utf8(_) => call(self, "js_string"),
-                StringType::Js(_) => Conversion::JsString(self.runtime_function_id(
+                StringType::Js(_) => Conversion::JsString(self.function_runtime(
                     JS_MODULE,
                     "js_to_string",
                     vec![js_value.clone()],
@@ -437,13 +437,8 @@ impl<'a> Generator<'a> {
                 Direction::ToJs => Conversion::TupleToJs {
                     type_index,
                     elements,
-                    new: self.runtime_function_id(
-                        JS_MODULE,
-                        "js_array_new",
-                        vec![],
-                        js_value.clone(),
-                    ),
-                    push: self.runtime_function_id(
+                    new: self.function_runtime(JS_MODULE, "js_array_new", vec![], js_value.clone()),
+                    push: self.function_runtime(
                         JS_MODULE,
                         "js_array_push",
                         vec![js_value.clone(), js_value],
@@ -453,7 +448,7 @@ impl<'a> Generator<'a> {
                 Direction::FromJs => Conversion::TupleFromJs {
                     type_index,
                     elements,
-                    get: self.runtime_function_id(
+                    get: self.function_runtime(
                         JS_MODULE,
                         "js_array_get",
                         vec![js_value.clone(), type_::int()],
@@ -551,14 +546,14 @@ impl<'a> Generator<'a> {
         let dict = dynamic_dict_type();
         let dict_type = type_::fn_(vec![dict.clone()], js_value.clone());
         let dict = self.function_conversion(&dict, Direction::ToJs);
-        let boxed = self.function_dynamic_self_box(dynamic_box);
+        let boxed = self.code_dynamic_self_box(dynamic_box);
         let closures = vec![
             self.closure_of(string, &string_type),
             self.closure_of(item, &item_type),
             self.closure_of(dict, &dict_type),
             self.closure_of(boxed, &item_type),
         ];
-        let function = self.runtime_function_id(
+        let function = self.function_runtime(
             JS_MODULE,
             "js_dynamic_with",
             vec![
@@ -580,7 +575,7 @@ impl<'a> Generator<'a> {
     }
 
     /// `fn(Dynamic) -> JsValue` that boxes a `Dynamic` in a `dynamic_box`.
-    fn function_dynamic_self_box(&mut self, dynamic_box: TypeId) -> FunctionId {
+    fn code_dynamic_self_box(&mut self, dynamic_box: TypeId) -> FunctionId {
         let dynamic_vt = self.val_type(&dynamic_type());
         let value = self.wasm_local(dynamic_vt);
         let mut function = Function::new(self, "_dynamic_box", &[value], &[EXTERNREF]);
@@ -596,7 +591,7 @@ impl<'a> Generator<'a> {
     fn dynamic_from_js(&mut self) -> Conversion {
         let dynamic_box = self.dynamic_self_box();
         let (closures, closure_types) = self.js_dynamic_from_closures();
-        let function = self.runtime_function_id(
+        let function = self.function_runtime(
             JS_MODULE,
             "js_dynamic_from_with",
             iter::once(js_value_type()).chain(closure_types).collect(),
@@ -659,7 +654,7 @@ impl<'a> Generator<'a> {
     fn code_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
         let (closures, closure_types) = self.js_dynamic_from_closures();
         let fields_type = dynamic_fields_type();
-        let fields = self.runtime_function_id(
+        let fields = self.function_runtime(
             JS_MODULE,
             "js_fields_with",
             iter::once(js_value_type()).chain(closure_types).collect(),
@@ -701,13 +696,13 @@ impl<'a> Generator<'a> {
             closure_types.push(closure_type);
         }
         let function = match direction {
-            Direction::ToJs => self.runtime_function_id(
+            Direction::ToJs => self.function_runtime(
                 JS_MODULE,
                 &format!("{name}_with"),
                 iter::once(value).chain(closure_types).collect(),
                 js_value,
             ),
-            Direction::FromJs => self.runtime_function_id(
+            Direction::FromJs => self.function_runtime(
                 JS_MODULE,
                 &format!("{name}_from_with"),
                 iter::once(js_value).chain(closure_types).collect(),
@@ -735,7 +730,7 @@ impl<'a> Generator<'a> {
 
     /// The import of the function `name` of the host module `module`, with
     /// params `params` and results `results`.
-    pub(super) fn host_import(
+    pub(super) fn function_import(
         &mut self,
         module: &str,
         name: &str,
@@ -761,7 +756,7 @@ impl<'a> Generator<'a> {
             Direction::ToJs => {
                 let trampoline = self.function_js_trampoline(type_);
                 let function =
-                    self.host_import(GLEAM_JS, "function", &[EXTERNREF, FUNCREF], &[EXTERNREF]);
+                    self.function_import(GLEAM_JS, "function", &[EXTERNREF, FUNCREF], &[EXTERNREF]);
                 // params
                 let value = self.wasm_local(closure_vt);
                 let mut function_ = Function::new(self, "_to_js", &[value], &[EXTERNREF]);
@@ -779,8 +774,9 @@ impl<'a> Generator<'a> {
                 let capture = js_function_capture();
                 let code = self.function_js_call(type_);
                 let closure_of =
-                    self.host_import(GLEAM_JS, "closure_of", &[EXTERNREF], &[EXTERNREF]);
-                let register = self.host_import(GLEAM_JS, "register", &[EXTERNREF, EXTERNREF], &[]);
+                    self.function_import(GLEAM_JS, "closure_of", &[EXTERNREF], &[EXTERNREF]);
+                let register =
+                    self.function_import(GLEAM_JS, "register", &[EXTERNREF, EXTERNREF], &[]);
                 // params
                 let value = self.wasm_local(EXTERNREF);
                 // locals
@@ -873,7 +869,7 @@ impl<'a> Generator<'a> {
                 .chain(s.js_val_types(&params, Direction::ToJs))
                 .collect();
             let js_result = s.js_val_type(&return_, Direction::FromJs);
-            let call = s.host_import(GLEAM_JS, "call", &js_params, &[js_result]);
+            let call = s.function_import(GLEAM_JS, "call", &js_params, &[js_result]);
             let capture = js_function_capture();
             // params
             let params = s.wasm_locals(&param_vts);

@@ -37,7 +37,7 @@ pub(super) struct Constructors<'a> {
 impl<'a> Generator<'a> {
     /// The function of the constructor at `index` of `return_`, whose fields
     /// have the types `params`.
-    pub(super) fn variant_constructor(
+    pub(super) fn function_variant_constructor(
         &mut self,
         params: Vec<Arc<Type>>,
         return_: Arc<Type>,
@@ -63,28 +63,32 @@ impl<'a> Generator<'a> {
         self.get_function_builtin(builtin, |s| s.code_variant_constructor(&return_, index))
     }
 
-    pub(super) fn ok_variant_constructor(&mut self, ok: Arc<Type>, error: Arc<Type>) -> FunctionId {
+    pub(super) fn function_ok_variant_constructor(
+        &mut self,
+        ok: Arc<Type>,
+        error: Arc<Type>,
+    ) -> FunctionId {
         let result = type_::result(ok.clone(), error);
         let index = self.constructor_index(&result, "Ok");
-        self.variant_constructor(vec![ok], result, index)
+        self.function_variant_constructor(vec![ok], result, index)
     }
 
-    pub(super) fn error_variant_constructor(
+    pub(super) fn function_error_variant_constructor(
         &mut self,
         ok: Arc<Type>,
         error: Arc<Type>,
     ) -> FunctionId {
         let result = type_::result(ok, error.clone());
         let index = self.constructor_index(&result, "Error");
-        self.variant_constructor(vec![error], result, index)
+        self.function_variant_constructor(vec![error], result, index)
     }
 
     /// The constructor of the lists of type `list_type` that are not empty:
     /// `fn(rest, first) -> List(a)`.
-    pub(super) fn cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {
+    pub(super) fn function_cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {
         let (_, args) = self.definition_expect(list_type);
         let item_type = args.first().expect("list item type").clone();
-        self.variant_constructor(
+        self.function_variant_constructor(
             vec![type_::list(item_type.clone()), item_type],
             list_type.clone(),
             CONS_INDEX,

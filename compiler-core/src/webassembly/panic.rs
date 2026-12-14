@@ -186,7 +186,7 @@ impl<'a> Generator<'a> {
         match message {
             Some(message) => {
                 assert!(message.type_().is_string());
-                let ok = self.ok_variant_constructor(type_::string(), type_::nil());
+                let ok = self.function_ok_variant_constructor(type_::string(), type_::nil());
                 let _ = instructions.expression(self, scope, message).call(ok);
             }
             None => self.push_no_message(instructions),
@@ -204,10 +204,10 @@ impl<'a> Generator<'a> {
     /// stack, or pushes its `Kind`, see `keeps_failures`.
     fn make_cause(&mut self, instructions: &mut Instructions<'_, '_>, names: FailureNames) {
         let function = if self.keeps_failures() {
-            self.failure_constructor("Cause", names.cause)
+            self.function_failure_constructor("Cause", names.cause)
         } else {
             let type_ = runtime_named_type(FAILURE_MODULE, "Kind", vec![]);
-            self.runtime_function_id(FAILURE_MODULE, names.kind, vec![], type_)
+            self.function_runtime(FAILURE_MODULE, names.kind, vec![], type_)
         };
         let _ = instructions.call(function);
     }
@@ -219,7 +219,7 @@ impl<'a> Generator<'a> {
 
     /// Pushes the message of a failure without one.
     fn push_no_message(&mut self, instructions: &mut Instructions<'_, '_>) {
-        let error = self.error_variant_constructor(type_::string(), type_::nil());
+        let error = self.function_error_variant_constructor(type_::string(), type_::nil());
         let _ = instructions.nil_const().call(error);
     }
 
@@ -247,7 +247,7 @@ impl<'a> Generator<'a> {
             strings.extend([module.clone(), function]);
         }
         for string in strings {
-            let index = self.string_index(&string);
+            let index = self.string_global(&string);
             let _ = instructions.global_as_non_null(index);
         }
         let _ = instructions.int_const(&line.into());
@@ -327,7 +327,7 @@ impl<'a> Generator<'a> {
 
     /// The constructor `constructor` of the type `type_` of the module
     /// `builtins/failure` of the runtime.
-    fn failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
+    fn function_failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
         let type_ = runtime_named_type(FAILURE_MODULE, type_, vec![]);
         let (custom_type, _) = self.definition_expect(&type_);
         let index = constructor_position(&custom_type, constructor);
@@ -336,7 +336,7 @@ impl<'a> Generator<'a> {
             .iter()
             .map(|argument| argument.type_.clone())
             .collect();
-        self.variant_constructor(params, type_, index)
+        self.function_variant_constructor(params, type_, index)
     }
 
     /// Pushes the values of the `Cause` of `error`, at `start`.
@@ -384,7 +384,7 @@ impl<'a> Generator<'a> {
                 left,
                 right,
             } => {
-                let operator = self.string_index(&operator.into());
+                let operator = self.string_global(&operator.into());
                 let _ = instructions.global_as_non_null(operator);
                 self.push_asserted(instructions, scope, left);
                 self.push_asserted(instructions, scope, right);
@@ -405,7 +405,7 @@ impl<'a> Generator<'a> {
                 "Expression"
             }
         };
-        let constructor = self.failure_constructor("Assertion", constructor);
+        let constructor = self.function_failure_constructor("Assertion", constructor);
         let _ = instructions.call(constructor);
     }
 
@@ -443,7 +443,7 @@ impl<'a> Generator<'a> {
         } else {
             "Unevaluated"
         };
-        let constructor = self.failure_constructor("Asserted", constructor);
+        let constructor = self.function_failure_constructor("Asserted", constructor);
         let _ = instructions.call(constructor);
     }
 
@@ -500,7 +500,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.local_get(*param);
         }
         if self.keeps_failures() {
-            let failure = self.failure_constructor("Failure", "Failure");
+            let failure = self.function_failure_constructor("Failure", "Failure");
             let _ = instructions.call(failure);
             if self.config.failure == WasmFailure::Exception {
                 let tag = self.failure_tag();
@@ -510,7 +510,7 @@ impl<'a> Generator<'a> {
             }
         } else {
             let text =
-                self.runtime_function_id(FAILURE_MODULE, "failure_text", types, type_::string());
+                self.function_runtime(FAILURE_MODULE, "failure_text", types, type_::string());
             let _ = instructions.call(text);
             self.exit_with_text(&mut instructions);
         }
@@ -534,7 +534,7 @@ impl<'a> Generator<'a> {
     fn exit_with_failure(&mut self, instructions: &mut Instructions<'_, '_>) {
         let failure = failure_type();
         if !self.javascript_host {
-            let text = self.runtime_function_id(
+            let text = self.function_runtime(
                 FAILURE_MODULE,
                 "failure_to_string",
                 vec![failure],
@@ -545,7 +545,7 @@ impl<'a> Generator<'a> {
             return;
         }
         let dynamic = dynamic_type();
-        let to_dynamic = self.runtime_function_id(
+        let to_dynamic = self.function_runtime(
             FAILURE_MODULE,
             "failure_to_dynamic",
             vec![failure],
@@ -554,7 +554,7 @@ impl<'a> Generator<'a> {
         let to_js = self.conversion_call(&dynamic, Direction::ToJs);
         let _ = instructions.call(to_dynamic).call_optional(to_js);
         let param = self.js_val_type(&dynamic, Direction::ToJs);
-        let throw = self.host_import(GLEAM_JS, "panic", &[param], &[]);
+        let throw = self.function_import(GLEAM_JS, "panic", &[param], &[]);
         let _ = instructions.call(throw).unreachable();
     }
 
@@ -564,9 +564,9 @@ impl<'a> Generator<'a> {
         let text = self.wasm_local(string_vt);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let print = self.rust_function(PRINT);
-        let exit = self.rust_function(EXIT);
+        let arena_mark = self.function_rust(ARENA_MARK);
+        let print = self.function_rust(PRINT);
+        let exit = self.function_rust(EXIT);
         let _ = instructions
             .local_set(text)
             .i32_const(STDERR)
@@ -610,15 +610,15 @@ impl<'a> Generator<'a> {
     fn code_failure_catch(&mut self, function_type: &RunFunction) -> FunctionId {
         let RunFunction { run, value, error } = function_type;
         let run_closure = self.closure_type([], value.clone());
-        let ok = self.ok_variant_constructor(value.clone(), error.clone());
-        let error = self.error_variant_constructor(value.clone(), error.clone());
+        let ok = self.function_ok_variant_constructor(value.clone(), error.clone());
+        let error = self.function_error_variant_constructor(value.clone(), error.clone());
         let run_vt = self.val_type(run);
         let value_vt = self.val_type(value);
         let result_vt = self.val_type(&function_type.result());
         let failure_vt = self.val_type(&failure_type());
         let tag = self.failure_tag();
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
+        let arena_mark = self.function_rust(ARENA_MARK);
+        let arena_release = self.function_rust(ARENA_RELEASE);
         // The depth of the calls goes back with the arena.
         let stack_depth = (self.config.stack_overflow == WasmStackOverflow::Fail)
             .then(|| self.stack_depth().depth);
@@ -695,8 +695,8 @@ impl<'a> Generator<'a> {
     fn code_stack_overflow_try(&mut self, function_type: &RunFunction) -> FunctionId {
         let RunFunction { run, value, error } = function_type;
         let run_closure = self.closure_type([], value.clone());
-        let ok = self.ok_variant_constructor(value.clone(), error.clone());
-        let error = self.error_variant_constructor(value.clone(), error.clone());
+        let ok = self.function_ok_variant_constructor(value.clone(), error.clone());
+        let error = self.function_error_variant_constructor(value.clone(), error.clone());
         let run_vt = self.val_type(run);
         let value_vt = self.val_type(value);
         let result_vt = self.val_type(&function_type.result());
@@ -724,9 +724,9 @@ impl<'a> Generator<'a> {
         self.wasm_module.types.get_mut(cell).name = Some("stack_overflow_try::cell".into());
         let run_cell = self.code_run_cell(cell, run_vt, &run_closure);
         let (module, name) = WASM_TRY;
-        let wasm_try = self.host_import(module, name, &[FUNCREF, ANYREF], &[ValType::I32]);
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
+        let wasm_try = self.function_import(module, name, &[FUNCREF, ANYREF], &[ValType::I32]);
+        let arena_mark = self.function_rust(ARENA_MARK);
+        let arena_release = self.function_rust(ARENA_RELEASE);
         let reset_stack_pointer = self.linker.reset_stack_pointer(&mut self.wasm_module);
         let stack_depth = (self.config.stack_overflow == WasmStackOverflow::Fail)
             .then(|| self.stack_depth().depth);

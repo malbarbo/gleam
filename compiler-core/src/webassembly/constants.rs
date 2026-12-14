@@ -96,7 +96,7 @@ impl<'a> Generator<'a> {
 
         let type_ = &module_constant.type_;
         if type_.fn_types().is_some() {
-            return self.function_constant(module_constant);
+            return self.closure_constant(module_constant);
         }
 
         match &*module_constant.value {
@@ -114,7 +114,7 @@ impl<'a> Generator<'a> {
             ),
             Constant::String { value, .. } => {
                 let dest = self.add_const_at_start(const_name, self.repr.string.val_type(), export);
-                let src = self.string_index(value);
+                let src = self.string_global(value);
                 self.consts.push(WasmConst::Global { dest, src });
                 dest
             }
@@ -173,7 +173,7 @@ impl<'a> Generator<'a> {
 
     /// The global of the constant `module_constant` whose value is a function: the
     /// one of its closure.
-    fn function_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
+    fn closure_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
         let type_ = &module_constant.type_;
         let function = self
             .constant_function(&module_constant.value, type_)
@@ -230,7 +230,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions.float_const(value);
             }
             Constant::String { value, .. } => {
-                let index = self.string_index(value);
+                let index = self.string_global(value);
                 let _ = instructions.global_as_non_null(index);
             }
             Constant::List {
@@ -272,7 +272,7 @@ impl<'a> Generator<'a> {
                     let _ = instructions.i32_const(value as i32);
                 } else {
                     let index = self.constructor_index(type_, name);
-                    let id = self.variant_constructor(
+                    let id = self.function_variant_constructor(
                         arguments
                             .iter()
                             .flatten()
@@ -368,7 +368,7 @@ impl<'a> Generator<'a> {
     ) -> Option<FunctionId> {
         let _ = type_.fn_types()?;
         let target = constant_target(constant)?;
-        Some(self.static_target_id(target, type_))
+        Some(self.function_static_target(target, type_))
     }
 
     /// Pushes the value of the constant `constant` used with type `type_`. A
@@ -484,7 +484,7 @@ impl<'a> Generator<'a> {
     /// calls it, because the
     /// values it constructs may generate functions that use new strings (see
     /// `get_function_constructor`).
-    pub(super) fn function_constants(&mut self) -> FunctionId {
+    pub(super) fn code_constants(&mut self) -> FunctionId {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         for const_ in std::mem::take(&mut self.consts) {

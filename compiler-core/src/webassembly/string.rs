@@ -488,8 +488,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
 }
 
 impl<'a> Generator<'a> {
-    /// Sets the globals of the string literals, see `string_index`.
-    pub(super) fn code_string_literals(&mut self, instructions: &mut Instructions<'_, '_>) {
+    /// Sets the globals of the string literals, see `string_global`.
+    pub(super) fn set_string_globals(&mut self, instructions: &mut Instructions<'_, '_>) {
         if let StringType::Js(_) = self.repr.string {
             return;
         }
@@ -499,7 +499,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn string_index(&mut self, string: &EcoString) -> GlobalId {
+    pub(super) fn string_global(&mut self, string: &EcoString) -> GlobalId {
         let string = convert_string_escape_chars(string);
         if let Some(id) = self.strings.get(string.as_str()) {
             return *id;

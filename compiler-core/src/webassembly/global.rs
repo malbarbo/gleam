@@ -11,7 +11,7 @@ impl Generator<'_> {
     /// `global_set`.
     pub(super) fn code_global_get(&mut self) -> FunctionId {
         let global = self.state_global();
-        let dynamic_nil = self.dynamic_nil();
+        let dynamic_nil = self.function_dynamic_nil();
         let dynamic_vt = self.val_type(&dynamic_type());
         let mut function = Function::new(self, "_global_get", &[], &[dynamic_vt]);
         let mut instructions = function.extend_instructions(self);

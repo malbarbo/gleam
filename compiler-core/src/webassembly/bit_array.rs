@@ -578,7 +578,7 @@ impl Generator<'_> {
         self.write_segments(instructions, bytes, parts, |_, instructions| {
             let _ = instructions.int_const(&0.into());
         });
-        let from_bytes = self.bit_array_from_bytes_id();
+        let from_bytes = self.function_bit_array_from_bytes();
         let _ = instructions.call(from_bytes);
     }
 
@@ -594,7 +594,7 @@ impl Generator<'_> {
         let size = self.wasm_local(self.repr.int.val_type());
         let val_type = self.val_type(&type_::bit_array());
         let result = self.wasm_local(val_type);
-        let extend = self.runtime_function_id(
+        let extend = self.function_runtime(
             BIT_ARRAY_MODULE,
             "bit_array_extend",
             vec![type_::bit_array(), type_::int()],
@@ -646,18 +646,18 @@ impl Generator<'_> {
                 arguments.push(type_::bool());
                 push_is_little(instructions, endianness);
             }
-            let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
+            let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, type_::int());
             let _ = instructions.call(id);
         }
     }
 
     /// The `bit_array_from_bytes` of the runtime.
-    pub(super) fn bit_array_from_bytes_id(&mut self) -> FunctionId {
+    pub(super) fn function_bit_array_from_bytes(&mut self) -> FunctionId {
         if let Some(id) = self.bit_arrays.from_bytes {
             return id;
         }
         let bytes_type = words_type();
-        let id = self.runtime_function_id(
+        let id = self.function_runtime(
             BIT_ARRAY_MODULE,
             "bit_array_from_bytes",
             vec![bytes_type, type_::int()],
@@ -838,19 +838,19 @@ impl Generator<'_> {
                 SizeOption::Local(local) => instructions.local_get(*local),
             };
         }
-        let id = self.runtime_function_id(BIT_ARRAY_MODULE, name, arguments, type_::int());
+        let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, type_::int());
         let _ = instructions.call(id);
     }
 
     /// The global with the bit array of `bits`, which the start function
-    /// creates (see `code_bit_arrays`).
+    /// creates (see `set_bit_array_globals`).
     pub(super) fn bit_array_global(&mut self, bits: Bits) -> GlobalId {
         if let Some(id) = self.bit_arrays.globals.get(&bits) {
             return *id;
         }
         // Asked now, as the start function is generated after the
         // functions.
-        let _ = self.bit_array_from_bytes_id();
+        let _ = self.function_bit_array_from_bytes();
         let type_index = self.type_index(&type_::bit_array());
         let name = format!(
             "bit_array@{}<{} bits>",
@@ -868,7 +868,7 @@ impl Generator<'_> {
     }
 
     /// Creates the bit arrays of the literals, in the start function.
-    pub(super) fn code_bit_arrays(&mut self, instructions: &mut Instructions<'_, '_>) {
+    pub(super) fn set_bit_array_globals(&mut self, instructions: &mut Instructions<'_, '_>) {
         let Some(from_bytes) = self.bit_arrays.from_bytes else {
             return;
         };

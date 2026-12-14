@@ -550,7 +550,7 @@ impl<'a> Generator<'a> {
         self.export_enum_values();
         self.constants();
         self.functions();
-        let constants = self.function_constants();
+        let constants = self.code_constants();
         let start = self.function_start(constants);
         match self.error.take() {
             Some(error) => Err(error),

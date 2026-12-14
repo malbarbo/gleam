@@ -49,7 +49,7 @@ impl LocalFunction {
 impl<'a> Generator<'a> {
     /// The function `name`, a function literal with the code `function`, see
     /// `code_function`.
-    fn function_local(
+    fn function_anonymous(
         &mut self,
         name: EcoString,
         function: FunctionCode<'_>,
@@ -73,7 +73,7 @@ impl<'a> Generator<'a> {
             self.function_literal_captures(function.location, function.arguments, function.body);
         let (params, return_) = function.type_.fn_types().expect("function type");
         let closure = self.closure_type(params, return_);
-        let id = self.function_local(name, function, Some(closure), &captures);
+        let id = self.function_anonymous(name, function, Some(closure), &captures);
         (id, closure, captures)
     }
 
@@ -182,14 +182,14 @@ impl<'a> Generator<'a> {
             return;
         }
         let type_ = info.type_();
-        let id = self.local_function_code(info);
+        let id = self.function_local(info);
         let captures = self.local_function_captures(info);
         if captures.is_empty() {
             self.push_closure_of(instructions, id, &type_);
         } else {
             let (params, return_) = type_.fn_types().expect("function type");
             let closure = self.closure_type(params, return_);
-            let adapter = self.closure_adapter(id, &type_, &captures);
+            let adapter = self.function_closure_adapter(id, &type_, &captures);
             let locals = self.local_function_captures_locals(scope, info);
             self.push_new_closure(instructions, &closure, adapter, &captures, locals);
         }
@@ -213,7 +213,7 @@ impl<'a> Generator<'a> {
         let name = self.function_literal_name(function.location, function.type_) + "@direct";
         let captures =
             self.function_literal_captures(function.location, function.arguments, function.body);
-        let id = self.function_local(name, function, None, &captures);
+        let id = self.function_anonymous(name, function, None, &captures);
         for local in self.captures_locals(&scope, &captures) {
             let _ = instructions.local_get(local);
         }
@@ -223,7 +223,7 @@ impl<'a> Generator<'a> {
 
     /// The code of the local function `info`, whose first params are its
     /// captures.
-    pub(super) fn local_function_code(&mut self, info: &LocalFunction) -> FunctionId {
+    pub(super) fn function_local(&mut self, info: &LocalFunction) -> FunctionId {
         let type_ = info.type_();
         let name = self.function_literal_name(info.location, &type_);
         if let Some(id) = self.find_function(&name) {

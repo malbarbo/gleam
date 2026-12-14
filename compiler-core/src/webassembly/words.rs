@@ -130,7 +130,7 @@ impl<'a> Generator<'a> {
         let len = self.wasm_local(ValType::I32);
         let words = self.wasm_local(self.repr.words.val_type());
         let at = self.wasm_local(ValType::I32);
-        let from_bytes = self.bit_array_from_bytes_id();
+        let from_bytes = self.function_bit_array_from_bytes();
         let result = self.val_type(&type_::bit_array());
         let mut function = Function::new(self, "_string_to_bits", &[s], &[result]);
         let mut instructions = function.extend_instructions(self);

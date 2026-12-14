@@ -172,7 +172,7 @@ impl<'a> Generator<'a> {
         if let Some(global) = self.closures.functions.get(&key) {
             return *global;
         }
-        let code = self.closure_adapter(function, type_, &[]);
+        let code = self.function_closure_adapter(function, type_, &[]);
         let global = self.closure_global(code, &closure);
         let _ = self.closures.functions.insert(key, global);
         global
@@ -192,7 +192,7 @@ impl<'a> Generator<'a> {
     /// The code of the closures that call `function`, whose type is `type_`
     /// and whose first params are `captures`. It reads the captures from the
     /// environment of the closure and passes the other params along.
-    pub(super) fn closure_adapter(
+    pub(super) fn function_closure_adapter(
         &mut self,
         function: FunctionId,
         type_: &Arc<Type>,

@@ -22,16 +22,16 @@ impl<'a> Generator<'a> {
         {
             return self.expression_echo_hook(scope, instructions, echo, expression, message, hook);
         }
-        let print = self.rust_function(PRINT);
-        let arena_mark = self.rust_function(ARENA_MARK);
+        let print = self.function_rust(PRINT);
+        let arena_mark = self.function_rust(ARENA_MARK);
         let string_to_memory =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
         let (module, line) = self.source_location(echo.location().start);
         let file = self.program.source_file(&module);
         let suffix = if message.is_some() { ' ' } else { '\n' };
         // Grey, like in the other targets
-        let string_index =
-            self.string_index(&format!("\u{1b}[90m{file}:{line}\u{1b}[39m{suffix}").into());
+        let string_global =
+            self.string_global(&format!("\u{1b}[90m{file}:{line}\u{1b}[39m{suffix}").into());
 
         // The end of what is written to the memory.
         let dest = self.wasm_local(ValType::I32);
@@ -47,7 +47,7 @@ impl<'a> Generator<'a> {
         });
         let _ = instructions
             // write the module name and line number
-            .global_as_non_null(string_index)
+            .global_as_non_null(string_global)
             .call(arena_mark)
             .local_tee(dest)
             .call(string_to_memory)
@@ -105,7 +105,7 @@ impl<'a> Generator<'a> {
         hook: &HookFunction,
     ) {
         let (module, line) = self.source_location(echo.location().start);
-        let file = self.string_index(&self.program.source_file(&module));
+        let file = self.string_global(&self.program.source_file(&module));
         let type_ = echo.type_();
         let expr = self.echo_value(scope, instructions, echo, expression);
         let _ = instructions
@@ -119,14 +119,14 @@ impl<'a> Generator<'a> {
         match message {
             Some(message) => {
                 let index = self.constructor_index(&option, "Some");
-                let some = self.variant_constructor(vec![type_::string()], option, index);
+                let some = self.function_variant_constructor(vec![type_::string()], option, index);
                 let _ = instructions
                     .expression(self, scope.clone(), message)
                     .call(some);
             }
             None => {
                 let index = self.constructor_index(&option, "None");
-                let none = self.variant_constructor(vec![], option, index);
+                let none = self.function_variant_constructor(vec![], option, index);
                 let _ = instructions.call(none);
             }
         }

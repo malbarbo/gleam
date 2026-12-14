@@ -62,8 +62,8 @@ What is open, one line each, with where its detail lives.
   the first call that needs them. `extend_instructions` reads the lines of the
   function that is being generated: only `code_function` should turn them on,
   as it does with the depth of the calls.
-- **A call through the closure of a recursive function** may stay a
-  `call_ref`: `closure_adapter` copies what is known about the result of the
+- **A call through the closure of a recursive function** may stay a `call_ref`:
+  `function_closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
   function. Inferred from the code, not reproduced.
 - **A division in the size of a bit array pattern** is not checked with

@@ -100,7 +100,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions.float_const(value);
             }
             TypedExpr::String { value, .. } => {
-                let index = self.string_index(value);
+                let index = self.string_global(value);
                 let _ = instructions.global_as_non_null(index);
             }
             TypedExpr::List {
@@ -518,12 +518,12 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
     ) {
         if type_.fn_types().is_some() {
-            let function = self.constructor_function(name, type_);
+            let function = self.function_constructor_named(name, type_);
             self.push_closure_of(instructions, function, type_);
         } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
             let _ = instructions.i32_const(Self::enum_value_index(&values, name) as i32);
         } else {
-            let function = self.constructor_function(name, type_);
+            let function = self.function_constructor_named(name, type_);
             let _ = instructions.call(function);
         }
     }

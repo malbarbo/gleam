@@ -176,7 +176,7 @@ impl<'a> Generator<'a> {
                     .br_if(match_.fail_target);
             }
             Pattern::String { value, .. } => {
-                let index = self.string_index(value);
+                let index = self.string_global(value);
                 let eq = self.eq_method(&type_::string());
                 let _ = instructions
                     .global_as_non_null(index)
@@ -401,7 +401,7 @@ impl<'a> Generator<'a> {
         let subject = self.pattern_local(pattern);
         let starts_with =
             self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
-        let prefix_index = self.string_index(prefix);
+        let prefix_index = self.string_global(prefix);
 
         let _ = instructions
             .local_tee(subject)

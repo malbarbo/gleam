@@ -117,7 +117,7 @@ impl Instructions<'_, '_> {
 }
 
 impl<'a> Generator<'a> {
-    pub(super) fn rust_function(&self, name: &str) -> FunctionId {
+    pub(super) fn function_rust(&self, name: &str) -> FunctionId {
         *self
             .rust_functions
             .get(name)
@@ -126,7 +126,11 @@ impl<'a> Generator<'a> {
 
     /// The glue of the Rust function `name` with the Gleam type `fn_type`,
     /// created on first use.
-    pub(super) fn function_rust(&mut self, name: &EcoString, fn_type: &Arc<Type>) -> FunctionId {
+    pub(super) fn function_rust_glue(
+        &mut self,
+        name: &EcoString,
+        fn_type: &Arc<Type>,
+    ) -> FunctionId {
         let glue_name: EcoString = format!("{name}@glue").into();
         self.function_once(glue_name, |s| {
             let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
@@ -141,7 +145,7 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         fn_type: &Arc<Type>,
     ) -> FunctionId {
-        let target = self.rust_function(name);
+        let target = self.function_rust(name);
         let (params, return_) = fn_type.fn_types().expect("a function of wasm numbers");
         if !return_.is_nil() {
             return target;
@@ -158,10 +162,10 @@ impl<'a> Generator<'a> {
         params: &[Arc<Type>],
         return_: &Arc<Type>,
     ) -> FunctionId {
-        let target = self.rust_function(name);
-        let cabi_realloc = self.rust_function(CABI_REALLOC);
-        let arena_mark = self.rust_function(ARENA_MARK);
-        let arena_release = self.rust_function(ARENA_RELEASE);
+        let target = self.function_rust(name);
+        let cabi_realloc = self.function_rust(CABI_REALLOC);
+        let arena_mark = self.function_rust(ARENA_MARK);
+        let arena_release = self.function_rust(ARENA_RELEASE);
         let lower_string = self.function_lower_string();
         let return_abi = abi_expect(return_);
         let return_vt = self.val_type(return_);
@@ -228,7 +232,7 @@ impl<'a> Generator<'a> {
     fn code_lower_string(&mut self) -> FunctionId {
         let string_vt = self.repr.string.val_type();
         let bytes_vt = self.repr.bytes.val_type();
-        let cabi_realloc = self.rust_function(CABI_REALLOC);
+        let cabi_realloc = self.function_rust(CABI_REALLOC);
         // params
         let s = self.wasm_local(string_vt); // String
         // locals
@@ -305,8 +309,8 @@ impl<'a> Generator<'a> {
         error: &Arc<Type>,
     ) -> FunctionId {
         let result_vt = self.val_type(result_type);
-        let ok_fn = self.ok_variant_constructor(ok.clone(), error.clone());
-        let error_fn = self.error_variant_constructor(ok.clone(), error.clone());
+        let ok_fn = self.function_ok_variant_constructor(ok.clone(), error.clone());
+        let error_fn = self.function_error_variant_constructor(ok.clone(), error.clone());
         let lift_ok = self.lift_item(ok);
         let lift_error = self.lift_item(error);
         // params

@@ -470,9 +470,9 @@ impl<'a> Generator<'a> {
         match implementation {
             Implementation::Runtime => {
                 let (runtime_module, _) = self.program.runtime_function(fname);
-                self.function_runtime(&runtime_module, fname, required_type)
+                self.function_runtime_external(&runtime_module, fname, required_type)
             }
-            Implementation::Rust => self.function_rust(fname, &function_type(function)),
+            Implementation::Rust => self.function_rust_glue(fname, &function_type(function)),
             Implementation::RustNumbers => {
                 self.function_rust_numbers(fname, &function_type(function))
             }
@@ -524,9 +524,7 @@ impl<'a> Generator<'a> {
         self.calls_host |= !self.program.is_runtime(module);
         let host_module = self.host_module_path(host_module, module);
         let import_name = mangle(&ecow::eco_format!("{host_module}#{name}"), type_);
-        self.function_once(import_name, |s| {
-            s.function_host_call(&host_module, name, type_)
-        })
+        self.function_once(import_name, |s| s.code_host_call(&host_module, name, type_))
     }
 }
 

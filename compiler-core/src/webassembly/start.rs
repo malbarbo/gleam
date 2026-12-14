@@ -79,9 +79,9 @@ impl<'a> Generator<'a> {
         };
         let _ = instructions
             .i32_const(float_bits)
-            .call(self.rust_function(CONFIG));
-        self.code_string_literals(&mut instructions);
-        self.code_bit_arrays(&mut instructions);
+            .call(self.function_rust(CONFIG));
+        self.set_string_globals(&mut instructions);
+        self.set_bit_array_globals(&mut instructions);
         let _ = instructions.call(constants);
         function.finish(self)
     }

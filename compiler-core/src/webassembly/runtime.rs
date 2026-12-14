@@ -339,7 +339,7 @@ impl<'a> Generator<'a> {
 
     /// The external function `name` of the runtime, with type `type_` in the
     /// types of the program.
-    pub(super) fn function_runtime(
+    pub(super) fn function_runtime_external(
         &mut self,
         module: &EcoString,
         name: &EcoString,
@@ -368,14 +368,14 @@ impl<'a> Generator<'a> {
 
     /// The function `name` of the runtime module `module`, with the type
     /// `fn(arguments) -> return_` (see `represent`).
-    pub(super) fn runtime_function_id(
+    pub(super) fn function_runtime(
         &mut self,
         module: &str,
         name: &str,
         arguments: Vec<Arc<Type>>,
         return_: Arc<Type>,
     ) -> FunctionId {
-        self.function_runtime(
+        self.function_runtime_external(
             &module.into(),
             &name.into(),
             &type_::fn_(arguments, return_),
