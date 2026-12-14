@@ -51,15 +51,15 @@ impl<'a> Generator<'a> {
     /// ```
     pub(super) fn case_clauses(
         &mut self,
-        case_b: &mut Instructions<'_, '_>,
+        instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         subjects_locals: &[LocalId],
         clauses: &[TypedClause],
         tail: bool,
     ) {
-        let case_id = case_b.id();
+        let case_id = instructions.id();
         for clause in clauses {
-            let _ = case_b.block_(InstrSeqType::Simple(None), |clause_b| {
+            let _ = instructions.block_(InstrSeqType::Simple(None), |clause_b| {
                 let scope = if clause.alternative_patterns.is_empty() {
                     let patterns = &clause.pattern;
                     let guard = clause.guard.as_ref();
@@ -74,15 +74,15 @@ impl<'a> Generator<'a> {
             });
         }
         // end block case
-        let _ = case_b.unreachable();
+        let _ = instructions.unreachable();
     }
 
     /// Matches the subjects with `patterns` and checks `guard`, and branches
-    /// out of the block `block_b` on failure. Returns `scope` with the
+    /// out of the block of `instructions` on failure. Returns `scope` with the
     /// variables of the patterns.
     fn clause_patterns(
         &mut self,
-        block_b: &mut Instructions<'_, '_>,
+        instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         subjects_locals: &[LocalId],
         patterns: &[TypedPattern],
@@ -90,19 +90,19 @@ impl<'a> Generator<'a> {
     ) -> Scope {
         let mut match_ = Match {
             scope: scope.clone(),
-            fail_target: block_b.id(),
+            fail_target: instructions.id(),
         };
         for (pattern, subject_local) in patterns
             .iter()
             .zip(subjects_locals)
             .filter(|(pattern, _)| !pattern.is_discard())
         {
-            let _ = block_b.local_get(*subject_local);
-            self.match_pattern(block_b, &mut match_, pattern);
+            let _ = instructions.local_get(*subject_local);
+            self.match_pattern(instructions, &mut match_, pattern);
         }
         // All patterns matched — check guard if present
         if let Some(guard) = guard {
-            let _ = block_b
+            let _ = instructions
                 .clause_guard(self, &match_.scope, guard)
                 .bool_not()
                 .br_if(match_.fail_target);
@@ -111,7 +111,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Tries the alternative patterns of `clause` in order, and branches out
-    /// of its block `clause_b` when none matches. Returns `scope` with the
+    /// of its block, the one of `instructions`, when none matches. Returns `scope` with the
     /// variables of the clause, so its body is generated only once: each
     /// alternative leaves the values of its variables on the stack.
     ///
@@ -130,12 +130,12 @@ impl<'a> Generator<'a> {
     /// ```
     fn clause_alternatives(
         &mut self,
-        clause_b: &mut Instructions<'_, '_>,
+        instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         subjects_locals: &[LocalId],
         clause: &TypedClause,
     ) -> Scope {
-        let clause_id = clause_b.id();
+        let clause_id = instructions.id();
         // Every alternative binds the same names, with the same types.
         let variables = clause
             .pattern
@@ -145,7 +145,7 @@ impl<'a> Generator<'a> {
             .collect_vec();
         let val_types = self.val_types(variables.iter().map(|(_, type_)| type_.clone()));
         let results = InstrSeqType::new(&mut self.wasm_module.types, &[], &val_types);
-        let _ = clause_b.block_(results, |matched_b| {
+        let _ = instructions.block_(results, |matched_b| {
             let matched_id = matched_b.id();
             for patterns in iter::once(&clause.pattern).chain(&clause.alternative_patterns) {
                 let _ = matched_b.block_(InstrSeqType::Simple(None), |alt_b| {
@@ -163,7 +163,7 @@ impl<'a> Generator<'a> {
         let mut scope = scope.clone();
         for (name, type_) in variables.into_iter().rev() {
             let local = self.named_local(&type_, &name, clause.then.location());
-            let _ = clause_b.local_set(local);
+            let _ = instructions.local_set(local);
             scope = scope.insert_local(name, local);
         }
         scope
