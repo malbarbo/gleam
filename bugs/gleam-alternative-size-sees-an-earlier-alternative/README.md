@@ -17,7 +17,7 @@ alternative `size(n)` finds the `n` of the first one, even when that
 alternative has not bound `n` yet, and even when an `n` outside the case
 should be the one meant.
 **Version:** `main` at `9bc9c7d6b` (Gleam 1.19.1).
-**Reported:** not reported.
+**Reported:** https://github.com/gleam-lang/gleam/issues/6581
 
 ## Reproduce
 
