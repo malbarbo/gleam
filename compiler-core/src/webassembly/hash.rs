@@ -191,7 +191,7 @@ impl<'a> Generator<'a> {
     }
 
     /// FNV-1a over the code units, then mixed: over the bytes of the view
-    /// with UTF8, and over the UTF-16 units with JSString, which are not
+    /// with `utf8`, and over the UTF-16 units with `js_string`, which are not
     /// converted.
     fn code_string_hash(&mut self) -> FunctionId {
         let string_vt = self.base.string.val_type();

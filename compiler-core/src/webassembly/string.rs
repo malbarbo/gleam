@@ -321,8 +321,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
         }
     }
 
-    /// `[s, i] -> [unit]`: the code unit `i` of `s`, a byte with UTF8 and a
-    /// UTF-16 unit with JSString.
+    /// `[s, i] -> [unit]`: the code unit `i` of `s`, a byte with `utf8` and a
+    /// UTF-16 unit with `js_string`.
     pub(super) fn string_get(&mut self) -> &mut Self {
         match self.base.string {
             StringType::Utf8(utf8) => self.call(utf8.byte_at),

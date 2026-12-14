@@ -79,7 +79,7 @@ fn run_with(src: &str, modules: Vec<(&str, &str)>) -> String {
     let result = run_wasm_js_with_config(src, deps, config, &[]);
     assert!(
         result.status.success(),
-        "WASM execution failed (JSString):\n{}",
+        "WASM execution failed (js_string):\n{}",
         result.stderr
     );
     let [i32_stderr, i64_stderr] = <[String; 2]>::try_from(stderr).expect("two runs");

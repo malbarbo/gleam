@@ -198,7 +198,7 @@ export async function instantiate(url) {
       return 0;
     },
   };
-  // The JavaScript strings of a module compiled with `string = "JSString"`
+  // The JavaScript strings of a module compiled with `string = "js_string"`
   // are the strings of the host, operated by its builtins, and its string
   // literals are imported from the module "'" with the literal as the name.
   // A module that does not import them is not affected.
@@ -211,7 +211,7 @@ export async function instantiate(url) {
   const builtins = ["wasm:js-string", "'"];
   if (WebAssembly.Module.imports(module).some((i) => builtins.includes(i.module))) {
     throw new Error(
-      'This module was compiled with string = "JSString" and needs a runtime ' +
+      'This module was compiled with string = "js_string" and needs a runtime ' +
         "with the JavaScript string builtins of WebAssembly, " +
         "like Node.js 24, Deno 2.9 or Bun 1.4",
     );

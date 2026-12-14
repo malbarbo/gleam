@@ -9,4 +9,4 @@ target = "webassembly"
 gleam_stdlib = { path = "../../../gleam-stdlib" }
 
 [webassembly]
-int = "I64"
+int = "i64"

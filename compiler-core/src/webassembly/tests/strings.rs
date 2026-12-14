@@ -10,7 +10,7 @@ fn run_ok(src: &str) {
     let result = run_wasm_js(src, &[]);
     assert!(
         result.status.success(),
-        "WASM execution failed (JSString):\n{}",
+        "WASM execution failed (js_string):\n{}",
         result.stderr
     );
 }

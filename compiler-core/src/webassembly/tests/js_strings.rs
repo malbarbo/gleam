@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! `string = "JSString"`: the strings are JavaScript strings, so the programs
+//! `string = "js_string"`: the strings are JavaScript strings, so the programs
 //! run in Node.js, which also checks the names and the types of the builtins
 //! when it instantiates them.
 

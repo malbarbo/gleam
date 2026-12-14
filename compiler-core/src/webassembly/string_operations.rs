@@ -577,8 +577,8 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    /// In the order of the code points, as on Erlang: byte-wise with UTF8.
-    /// With JSString, the order of the UTF-16 units differs from it when the
+    /// In the order of the code points, as on Erlang: byte-wise with `utf8`.
+    /// With `js_string`, the order of the UTF-16 units differs when the
     /// first different units are a surrogate and a unit from 0xE000, which
     /// comes first as a code point.
     pub(super) fn code_string_less_than(&mut self) -> FunctionId {

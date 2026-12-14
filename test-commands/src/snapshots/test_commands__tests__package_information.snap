@@ -40,9 +40,15 @@ expression: contents
       }
     },
     "webassembly": {
-      "int": "I32",
-      "float": "F64",
-      "opt_level": "0"
+      "int": "i32",
+      "float": "f64",
+      "string": "utf8",
+      "opt_level": "0",
+      "failure": "exit",
+      "int_overflow": "wrap",
+      "stack_overflow": "trap",
+      "stack_limit": 5000,
+      "call_lines": false
     },
     "target": "erlang",
     "internal_modules": null

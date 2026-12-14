@@ -228,7 +228,7 @@ impl<'a> Generator<'a> {
     }
 
     /// `_lower_string(s) -> (ptr, len)`: copies the `len` UTF-8 bytes of `s`
-    /// to the arena, converting a JSString only once.
+    /// to the arena, converting a JavaScript string only once.
     fn code_lower_string(&mut self) -> FunctionId {
         let string_vt = self.base.string.val_type();
         let bytes_vt = self.base.bytes.val_type();

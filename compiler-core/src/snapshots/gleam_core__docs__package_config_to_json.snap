@@ -121,9 +121,9 @@ allow_read = ["./database.sqlite"]
       }
     },
     "webassembly": {
-      "int": "I32",
-      "float": "F64",
-      "string": "UTF8",
+      "int": "i32",
+      "float": "f64",
+      "string": "utf8",
       "opt_level": "0",
       "failure": "exit",
       "int_overflow": "wrap",

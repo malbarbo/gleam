@@ -18,4 +18,4 @@ allow_read = [
 ]
 
 [webassembly]
-int = "I64"
+int = "i64"

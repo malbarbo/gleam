@@ -923,18 +923,18 @@ pub enum WasmFailure {
 
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum WasmInt {
-    #[serde(rename = "I32")]
+    #[serde(rename = "i32")]
     #[default]
     I32,
-    #[serde(rename = "I64")]
+    #[serde(rename = "i64")]
     I64,
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum WasmFloat {
-    #[serde(rename = "F32")]
+    #[serde(rename = "f32")]
     F32,
-    #[serde(rename = "F64")]
+    #[serde(rename = "f64")]
     #[default]
     F64,
 }
@@ -943,7 +943,7 @@ pub enum WasmFloat {
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum WasmString {
     /// A view over an array of UTF-8 bytes.
-    #[serde(rename = "UTF8")]
+    #[serde(rename = "utf8")]
     #[default]
     Utf8,
     /// A JavaScript string, operated with the JS String Builtins of the
@@ -952,7 +952,7 @@ pub enum WasmString {
     /// refuses an older one; a host of its own can instead give a polyfill
     /// of the module `wasm:js-string` and the module `'` of the string
     /// literals, whose imports are the strings of their names.
-    #[serde(rename = "JSString")]
+    #[serde(rename = "js_string")]
     JsString,
 }
 
@@ -1602,6 +1602,32 @@ start = { module = "my/run", function = "start" }
     );
     let config = toml::from_str::<PackageConfig>("name = \"one_two\"").unwrap();
     assert_eq!(config.webassembly.start, None);
+}
+
+#[test]
+fn webassembly_types() {
+    let config = |int, float, string| {
+        let input = format!(
+            r#"
+name = "my_project"
+[webassembly]
+int = "{int}"
+float = "{float}"
+string = "{string}"
+"#
+        );
+        let config = toml::from_str::<PackageConfig>(&input)?.webassembly;
+        Ok::<_, toml::de::Error>((config.int, config.float, config.string))
+    };
+    assert_eq!(
+        config("i32", "f32", "utf8"),
+        Ok((WasmInt::I32, WasmFloat::F32, WasmString::Utf8))
+    );
+    assert_eq!(
+        config("i64", "f64", "js_string"),
+        Ok((WasmInt::I64, WasmFloat::F64, WasmString::JsString))
+    );
+    assert!(config("I64", "f64", "utf8").is_err());
 }
 
 #[test]

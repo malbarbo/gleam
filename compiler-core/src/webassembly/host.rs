@@ -22,7 +22,7 @@
 //! the runtime, is kept as it is: the host only keeps it.
 //!
 //! The values of the external types cross as they are, like a JavaScript
-//! string when `string = "JSString"`.
+//! string when `string = "js_string"`.
 
 use super::*;
 

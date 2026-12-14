@@ -607,14 +607,14 @@ pub fn run_wasm_in(
     output.into()
 }
 
-/// Like `run_wasm`, with `string = "JSString"`, in Node.js with the host of
+/// Like `run_wasm`, with `string = "js_string"`, in Node.js with the host of
 /// `HOST`, next to the JavaScript modules `files` (as `(name, source)`).
 pub fn run_wasm_js(src: &str, files: &[(&str, &str)]) -> WasmOutput {
     run_wasm_js_with_config(src, vec![], WebAssemblyConfig::default(), files)
 }
 
 /// Like `run_wasm_js`, with the dependencies `deps` and the `config`, whose
-/// `string` becomes `JSString`.
+/// `string` becomes `js_string`.
 pub fn run_wasm_js_with_config(
     src: &str,
     deps: Vec<(&str, &str, &str)>,

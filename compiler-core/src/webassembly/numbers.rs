@@ -25,7 +25,7 @@ impl WasmInt {
         self.number().val_type()
     }
 
-    /// The name of the type in the configuration.
+    /// The name of the external type with the same values.
     pub(super) fn name(self) -> &'static str {
         self.number().into()
     }
@@ -301,7 +301,7 @@ impl WasmFloat {
         self.number().val_type()
     }
 
-    /// The name of the type in the configuration.
+    /// The name of the external type with the same values.
     pub(super) fn name(self) -> &'static str {
         self.number().into()
     }

@@ -248,7 +248,7 @@ comes from, is copied; a bigger one shares the array.
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `string_byte_size` | `fn(String) -> Int` | |
-| `string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "JSString"`), caller guarantees bounds at boundaries of code points |
+| `string_codeunit_slice` | `fn(String, Int, Int) -> String` | `(start, length)` in code units (bytes, or UTF-16 units with `string = "js_string"`), caller guarantees bounds at boundaries of code points |
 | `string_codeunit_size` | `fn(String) -> Int` | in code units |
 | `string_codeunit_at` | `fn(String, Int) -> Int` | the code unit at an index, or -1 out of range |
 | `string_codepoint_at` | `fn(String, Int) -> Int` | the code point that starts at an index in code units, or -1 out of range; U+FFFD for a lone surrogate and for a byte in the middle of a code point |
@@ -256,7 +256,7 @@ comes from, is copied; a bigger one shares the array.
 | `string_codepoint_size` | `fn(Int) -> Int` | the number of code units of a code point, 0 for a negative number |
 | `string_find` | `fn(String, String, Int) -> Int` | index of the first match of the second string from the given index, or -1, in code units; caller guarantees the index is in bounds; an empty string matches at the index |
 | `string_starts_with` / `string_ends_with` | `fn(String, String) -> Bool` | |
-| `string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "JSString"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
+| `string_less_than` | `fn(String, String) -> Bool` | byte-wise, so in the order of the code points (also with `string = "js_string"`, where a lone surrogate from the host is ordered as itself, not as the U+FFFD of its UTF-8 bytes) |
 | `string_join` | `fn(List(String), String) -> String` | one allocation; with `""` it concatenates |
 | `utf_codepoint_to_int` | `fn(UtfCodepoint) -> Int` | identity |
 | `unsafe_int_to_utf_codepoint` | `fn(Int) -> UtfCodepoint` | identity |
