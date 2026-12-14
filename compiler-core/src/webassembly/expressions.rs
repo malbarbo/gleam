@@ -91,8 +91,17 @@ impl<'a> Generator<'a> {
         tail: bool,
     ) {
         match expression {
-            TypedExpr::Todo { message, .. } | TypedExpr::Panic { message, .. } => {
-                self.expression_todo_panic(instructions, scope, expression, message.as_deref());
+            TypedExpr::Todo {
+                location, message, ..
+            } => {
+                let message = message.as_deref();
+                self.panic(instructions, scope, Failure::Todo, location.start, message);
+            }
+            TypedExpr::Panic {
+                location, message, ..
+            } => {
+                let message = message.as_deref();
+                self.panic(instructions, scope, Failure::Panic, location.start, message);
             }
             TypedExpr::Int { int_value, .. } => {
                 let _ = instructions.int_const(int_value);
@@ -463,27 +472,6 @@ impl<'a> Generator<'a> {
         let (params, return_) = fun.type_().fn_types().expect("function type");
         let closure = self.closure_type(params, return_);
         let _ = instructions.call_closure(closure, tail);
-    }
-
-    fn expression_todo_panic(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        scope: &Scope,
-        expression: &TypedExpr,
-        message: Option<&TypedExpr>,
-    ) {
-        let error = if expression.is_panic() {
-            Failure::Panic
-        } else {
-            Failure::Todo
-        };
-        self.panic(
-            instructions,
-            scope,
-            error,
-            expression.location().start,
-            message,
-        );
     }
 
     /// The value of the local variable `name`, defined at `definition`.
