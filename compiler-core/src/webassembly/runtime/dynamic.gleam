@@ -200,6 +200,10 @@ pub fn dynamic_decode_dict(
   }
 }
 
+/// The number of items of a list that can be read by index: `index` of
+/// `gleam_stdlib.erl` has a clause for each one.
+const indexable_items = 8
+
 /// The value at `key`, with the semantics of `index` on Erlang: `Ok(Ok(_))`
 /// when found, `Ok(Error(Nil))` when `data` can be indexed by `key` but has
 /// nothing there, and `Error` with the expected kind otherwise.
@@ -215,7 +219,7 @@ pub fn dynamic_index(
         Error(Nil), DInt(_) -> Error("Indexable")
         Error(Nil), _ -> Error("Dict")
       }
-    DList(items), DInt(index) if index >= 0 && index < 8 ->
+    DList(items), DInt(index) if index >= 0 && index < indexable_items ->
       case at(items, index) {
         Ok(item) -> Ok(Ok(item))
         Error(Nil) -> Error("Indexable")
