@@ -42,14 +42,14 @@ pub(super) fn clear_dead_locals(module: &mut walrus::Module) {
         .collect();
     // A call to a function that calls nothing and has no loops is short, so
     // it is not a reason to clear a local.
-    let mut leaves: HashSet<FunctionId> = facts
+    let mut harmless_callees: HashSet<FunctionId> = facts
         .iter()
         .filter(|(_, facts)| facts.is_leaf())
         .map(|(id, _)| *id)
         .collect();
     // A call to a function that does not allocate cannot start a collection,
     // so it is not a reason to clear a local either.
-    leaves.extend(not_allocating(&facts));
+    harmless_callees.extend(not_allocating(&facts));
     let locals = &module.locals;
     let types = &module.types;
     for (id, function) in module.funcs.iter_local_mut() {
@@ -63,7 +63,7 @@ pub(super) fn clear_dead_locals(module: &mut walrus::Module) {
             types,
             args: function.args.iter().copied().collect(),
             pinned: pinned(function, &facts.sets, locals, types),
-            leaves: &leaves,
+            harmless_callees: &harmless_callees,
             labels: HashMap::new(),
             widened: HashSet::new(),
         };
@@ -350,20 +350,22 @@ struct Analysis<'a> {
     args: HashSet<LocalId>,
     /// The locals that are not cleared.
     pinned: HashSet<LocalId>,
-    leaves: &'a HashSet<FunctionId>,
+    /// The functions whose call is not a reason to clear a local.
+    harmless_callees: &'a HashSet<FunctionId>,
     /// The state after a branch to each label.
     labels: HashMap<InstrSeqId, State>,
     /// The non-nullable locals that are cleared.
     widened: HashSet<LocalId>,
 }
 
+/// The type of `local`, when it can be cleared.
 impl Analysis<'_> {
-    /// The nullable reference type of a local that can be cleared.
+    /// The type of `local`, when it can be cleared.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "only a few of the instructions matter here"
     )]
-    fn clearable(&mut self, local: LocalId) -> Option<RefType> {
+    fn clearable(&self, local: LocalId) -> Option<RefType> {
         match self.locals.get(local).ty() {
             // The type of a parameter is in the signature, so only a nullable
             // one can be cleared.
@@ -372,13 +374,7 @@ impl Analysis<'_> {
                     && !self.pinned.contains(&local)
                     && !is_small(self.types, ty.heap_type) =>
             {
-                if !ty.nullable {
-                    let _ = self.widened.insert(local);
-                }
-                Some(RefType {
-                    nullable: true,
-                    ..ty
-                })
+                Some(ty)
             }
             _ => None,
         }
@@ -395,6 +391,13 @@ impl Analysis<'_> {
         let mut instrs = vec![];
         for local in dead.into_iter().filter(|local| !state.set.contains(local)) {
             if let Some(ty) = self.clearable(local) {
+                if !ty.nullable {
+                    let _ = self.widened.insert(local);
+                }
+                let ty = RefType {
+                    nullable: true,
+                    ..ty
+                };
                 instrs.push((Instr::RefNull(RefNull { ty }), InstrLocId::default()));
                 instrs.push((Instr::LocalSet(LocalSet { local }), InstrLocId::default()));
             }
@@ -442,7 +445,7 @@ impl Analysis<'_> {
                     let _ = state.live.remove(local);
                     let _ = state.set.insert(*local);
                 }
-                Instr::Call(call) if !self.leaves.contains(&call.func) => state.calls(),
+                Instr::Call(call) if !self.harmless_callees.contains(&call.func) => state.calls(),
                 Instr::CallRef(_) | Instr::CallIndirect(_) => state.calls(),
                 Instr::Return(_)
                 | Instr::ReturnCall(_)
