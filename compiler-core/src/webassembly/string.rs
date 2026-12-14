@@ -114,6 +114,12 @@ pub(super) struct Utf8String {
 }
 
 impl Utf8String {
+    // The fields of the struct.
+    pub(super) const BYTES: u32 = 0;
+    pub(super) const OFFSET: u32 = 1;
+    pub(super) const LENGTH: u32 = 2;
+    pub(super) const WRITTEN: u32 = 3;
+
     fn new(module: &mut walrus::Module, bytes: BytesType, cell: TypeId) -> Utf8String {
         let type_id = module.types.add_struct(vec![
             immutable_field(bytes.val_type()),
@@ -147,9 +153,9 @@ fn code_byte_at(module: &mut walrus::Module, bytes: BytesType, string: TypeId) -
     let _ = fb
         .func_body()
         .local_get(s)
-        .struct_get(string, 0)
+        .struct_get(string, Utf8String::BYTES)
         .local_get(s)
-        .struct_get(string, 1)
+        .struct_get(string, Utf8String::OFFSET)
         .local_get(i)
         .binop(BinaryOp::I32Add)
         .array_get_u(bytes.id);
@@ -205,9 +211,9 @@ fn code_copy_to_bytes(module: &mut walrus::Module, bytes: BytesType, string: Typ
         .local_get(dst)
         .local_get(dst_off)
         .local_get(src)
-        .struct_get(string, 0)
+        .struct_get(string, Utf8String::BYTES)
         .local_get(src)
-        .struct_get(string, 1)
+        .struct_get(string, Utf8String::OFFSET)
         .local_get(src_off)
         .binop(BinaryOp::I32Add)
         .local_get(len)
@@ -239,7 +245,7 @@ fn code_slice(
     let mut body = fb.func_body();
     let _ = body
         .local_get(s)
-        .struct_get(string, 0)
+        .struct_get(string, Utf8String::BYTES)
         .local_set(bytes)
         // len <= 64 || len < bytes.len / 4
         .local_get(len)
@@ -262,7 +268,7 @@ fn code_slice(
                     .i32_const(0)
                     .local_get(bytes)
                     .local_get(s)
-                    .struct_get(string, 1)
+                    .struct_get(string, Utf8String::OFFSET)
                     .local_get(start)
                     .binop(BinaryOp::I32Add)
                     .local_get(len)
@@ -277,12 +283,12 @@ fn code_slice(
                 let _ = else_s
                     .local_get(bytes)
                     .local_get(s)
-                    .struct_get(string, 1)
+                    .struct_get(string, Utf8String::OFFSET)
                     .local_get(start)
                     .binop(BinaryOp::I32Add)
                     .local_get(len)
                     .local_get(s)
-                    .struct_get(string, 3)
+                    .struct_get(string, Utf8String::WRITTEN)
                     .struct_new(string);
             },
         );
@@ -327,7 +333,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[s] -> [len]`: the number of code units of `s`.
     pub(super) fn string_len(&mut self) -> &mut Self {
         match self.base.string {
-            StringType::Utf8(utf8) => self.struct_get(utf8.type_id, 2),
+            StringType::Utf8(utf8) => self.struct_get(utf8.type_id, Utf8String::LENGTH),
             StringType::Js(js) => self.call(js.length),
         }
     }
@@ -353,10 +359,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
         match self.base.string {
             StringType::Utf8(utf8) => self
                 .local_get(s)
-                .struct_get(utf8.type_id, 0)
+                .struct_get(utf8.type_id, Utf8String::BYTES)
                 .local_set(bytes)
                 .local_get(s)
-                .struct_get(utf8.type_id, 1)
+                .struct_get(utf8.type_id, Utf8String::OFFSET)
                 .local_set(off)
                 .local_get(s)
                 .string_len()

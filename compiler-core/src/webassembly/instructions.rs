@@ -94,6 +94,9 @@ pub(super) struct BaseTypes {
     pub(super) cell: TypeId,
 }
 
+/// The only field of `BaseTypes::cell`.
+pub(super) const CELL_VALUE: u32 = 0;
+
 pub(super) enum SeqRef<'a, 'b> {
     Owned(InstrSeqBuilder<'b>),
     Borrowed(&'a mut InstrSeqBuilder<'b>),

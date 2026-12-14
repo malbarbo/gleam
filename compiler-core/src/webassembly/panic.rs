@@ -116,6 +116,10 @@ pub(super) fn run_error_type(function: &TypedFunction) -> Option<Arc<Type>> {
 /// a function of the module and its argument.
 const WASM_TRY: (&str, &str) = ("env", "wasm_try");
 
+// The fields of the cell that `stack_overflow_try` passes to `env.wasm_try`.
+const RUN_CELL_CLOSURE: u32 = 0;
+const RUN_CELL_RESULT: u32 = 1;
+
 /// The type `fn(fn() -> value) -> Result(value, error)` of `failure_catch`
 /// and `stack_overflow_try`.
 struct RunFunction {
@@ -765,7 +769,7 @@ impl<'a> Generator<'a> {
                 let _ = overflowed.nil_const().call(error).return_();
             })
             .local_get(cell_local)
-            .struct_get(cell, 1);
+            .struct_get(cell, RUN_CELL_RESULT);
         if non_null {
             let _ = instructions.ref_as_non_null();
         }
@@ -793,11 +797,11 @@ impl<'a> Generator<'a> {
             .ref_cast_non_null(HeapType::Concrete(cell))
             .local_tee(cell_local)
             .local_get(cell_local)
-            .struct_get(cell, 0)
+            .struct_get(cell, RUN_CELL_CLOSURE)
             .local_tee(run)
             .local_get(run)
             .call_closure(*run_closure, false)
-            .struct_set(cell, 1);
+            .struct_set(cell, RUN_CELL_RESULT);
         function.finish(self)
     }
 }
