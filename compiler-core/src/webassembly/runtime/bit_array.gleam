@@ -1232,8 +1232,8 @@ pub fn bit_array_hash(bits: Bits) -> Int {
   let size = bits.end - bits.start
   let whole = bitwise_shift_right(size, 3)
   let acc = case bitwise_and(bits.start, 7) {
-    0 -> hash_bytes(bits.bytes, first_byte(bits), whole, -2_128_831_035)
-    _ -> hash_bits(bits.bytes, bits.start, whole, -2_128_831_035)
+    0 -> hash_bytes(bits.bytes, first_byte(bits), whole, fnv_offset_basis)
+    _ -> hash_bits(bits.bytes, bits.start, whole, fnv_offset_basis)
   }
   case size - whole * 8 {
     0 -> acc
@@ -1265,8 +1265,13 @@ fn hash_bits(bytes: Words, position: Int, count: Int, acc: Int) -> Int {
   }
 }
 
+/// 0x811C9DC5, as a signed number of 32 bits.
+const fnv_offset_basis = -2_128_831_035
+
+const fnv_prime = 16_777_619
+
 fn fnv(acc: Int, byte: Int) -> Int {
-  low_32_bits(bitwise_exclusive_or(acc, byte) * 16_777_619)
+  low_32_bits(bitwise_exclusive_or(acc, byte) * fnv_prime)
 }
 
 /// `<<1, 2, 3:size(2)>>`, as `string.inspect` and `bit_array.inspect` show
