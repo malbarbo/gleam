@@ -186,6 +186,7 @@ fn dicts() -> Nil {
   let by_word = dict.from_list(words)
   let keys = list.take(dict.keys(by_number), 100)
   let other = dict.from_list(list.map(numbers, fn(n) { #(n.0 + 500, n.1) }))
+  let without_one = dict.delete(by_number, 1)
   run(name("from_list"), fn() { dict.from_list(numbers) })
   run(name("from_list words"), fn() { dict.from_list(words) })
   run(name("to_list"), fn() { dict.to_list(by_number) })
@@ -197,6 +198,9 @@ fn dicts() -> Nil {
   run(name("drop"), fn() { dict.drop(by_number, keys) })
   run(name("merge"), fn() { dict.merge(by_number, other) })
   run(name("combine"), fn() { dict.combine(by_number, other, int.add) })
+  run(name("combine smaller first"), fn() {
+    dict.combine(without_one, other, int.add)
+  })
   run(name("group"), fn() { list.group(numbers, fn(n) { n.0 % 10 }) })
 }
 
