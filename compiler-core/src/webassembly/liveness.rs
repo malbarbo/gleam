@@ -358,7 +358,6 @@ struct Analysis<'a> {
     widened: HashSet<LocalId>,
 }
 
-/// The type of `local`, when it can be cleared.
 impl Analysis<'_> {
     /// The type of `local`, when it can be cleared.
     #[expect(

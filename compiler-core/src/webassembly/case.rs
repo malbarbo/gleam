@@ -111,9 +111,9 @@ impl<'a> Generator<'a> {
     }
 
     /// Tries the alternative patterns of `clause` in order, and branches out
-    /// of its block, the one of `instructions`, when none matches. Returns `scope` with the
-    /// variables of the clause, so its body is generated only once: each
-    /// alternative leaves the values of its variables on the stack.
+    /// of its block, the one of `instructions`, when none matches. Returns
+    /// `scope` with the variables of the clause, so its body is generated only
+    /// once: each alternative leaves the values of its variables on the stack.
     ///
     /// ```wat
     /// block matched (result T1 T2 ...):

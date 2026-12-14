@@ -573,7 +573,7 @@ mod tests {
     fn builtins_wasm_has_its_functions() {
         let mut module = walrus::Module::default();
         let linker = link::Linker::new(&mut module);
-        let is_exported = |name: &str| linker.exports().any(|(export, ..)| export == name);
+        let is_exported = |name: &str| linker.export_type(name).is_some();
         let is_kind = |kind| matches!(kind, Implementation::Rust | Implementation::RustNumbers);
         assert_eq!(missing(is_kind, is_exported), Vec::<&str>::new());
     }

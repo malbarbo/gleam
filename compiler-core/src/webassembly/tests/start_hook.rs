@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-//! `start = { module, function }`, see `code_command_start`.
+//! `start = { module, function }`, see `generate_command_start`.
 
 use super::{TEST_PACKAGE, WasmOutput, codegen_in, failure_modules, run_wasm_in};
 use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};

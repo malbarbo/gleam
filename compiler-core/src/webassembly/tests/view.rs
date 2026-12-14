@@ -243,7 +243,7 @@ pub fn main() {
 }
 
 /// The view of `T(Int)` needs the view of `T(#(Int, Int))` only when the
-/// program builds one, see `get_function_constructor`.
+/// program builds one, see `function_generated_when_constructed`.
 #[test]
 fn view_of_a_type_with_polymorphic_recursion() {
     assert_views(

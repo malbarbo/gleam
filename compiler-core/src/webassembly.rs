@@ -538,9 +538,8 @@ impl<'a> Generator<'a> {
 
     fn generate(&mut self) -> Result<FunctionId, Error> {
         // External types, like I32, must come first because of the external function type checking.
-        // Externals functions come first because of the indexes in the builtin wasm file.
-        // The types of the runtime come before them too, as an external of
-        // the runtime is checked with its types, like the `Bits` of a
+        // The types of the runtime come before the externals are checked, as an
+        // external of the runtime is checked with them, like the `Bits` of a
         // `BitArray`.
         self.register_external_types()?;
         self.register_prelude_types();
