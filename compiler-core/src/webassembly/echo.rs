@@ -6,38 +6,47 @@
 
 use super::*;
 
-impl<'a> Generator<'a> {
+/// The parts of an `echo`.
+#[derive(Clone, Copy)]
+pub(super) struct Echo<'a> {
+    pub(super) location: SrcSpan,
+    pub(super) type_: &'a Arc<Type>,
+    /// The expression with the value. In `|> echo`, there is none, and the
+    /// value is the one of the previous step.
+    pub(super) expression: Option<&'a TypedExpr>,
+    pub(super) message: Option<&'a TypedExpr>,
+}
+
+impl Generator<'_> {
     pub(super) fn expression_echo(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        echo: &TypedExpr,
-        expression: &Option<Box<TypedExpr>>,
-        message: &Option<Box<TypedExpr>>,
+        echo: Echo<'_>,
     ) {
         // An `echo` in the module of the function would call it again
         // without end.
         if let Some(hook) = &self.program.hooks.echo
             && hook.module != self.context.module
         {
-            return self.expression_echo_hook(instructions, scope, echo, expression, message, hook);
+            return self.expression_echo_hook(instructions, scope, echo, hook);
         }
         let print = self.function_rust(PRINT);
         let arena_mark = self.function_rust(ARENA_MARK);
         let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
-        let (module, line) = self.source_location(echo.location().start);
+        let (module, line) = self.source_location(echo.location.start);
         let file = self.program.source_file(&module);
-        let suffix = if message.is_some() { ' ' } else { '\n' };
+        let suffix = if echo.message.is_some() { ' ' } else { '\n' };
         // Grey, like in the other targets
         let string_global =
             self.string_global(&format!("\u{1b}[90m{file}:{line}\u{1b}[39m{suffix}").into());
 
         // The end of what is written to the memory.
         let dest = self.wasm_local(ValType::I32);
-        let expr = self.echo_value(instructions, scope, echo, expression);
+        let expr = self.echo_value(instructions, scope, echo);
         // The message is computed before writing to the memory, which it
         // can use, like `inspect` does.
-        let message = message.as_ref().map(|message| {
+        let message = echo.message.map(|message| {
             let local = self.wasm_local(self.base.string.val_type());
             let _ = instructions
                 .expression(self, scope, message)
@@ -70,7 +79,7 @@ impl<'a> Generator<'a> {
         let _ = instructions
             .local_get(expr)
             .local_get(dest)
-            .call(self.function_repr(&echo.type_()))
+            .call(self.function_repr(echo.type_))
             // update end
             .local_get(dest)
             .i32_add()
@@ -93,20 +102,16 @@ impl<'a> Generator<'a> {
     /// `echo` with `echo = { module, function }`, the call of the function
     /// with the file, the line, the message and the value as `Dynamic`. The
     /// value of the `echo` is the value of its expression.
-    #[allow(clippy::too_many_arguments)]
     fn expression_echo_hook(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        echo: &TypedExpr,
-        expression: &Option<Box<TypedExpr>>,
-        message: &Option<Box<TypedExpr>>,
+        echo: Echo<'_>,
         hook: &HookFunction,
     ) {
-        let (module, line) = self.source_location(echo.location().start);
+        let (module, line) = self.source_location(echo.location.start);
         let file = self.string_global(&self.program.source_file(&module));
-        let type_ = echo.type_();
-        let expr = self.echo_value(instructions, scope, echo, expression);
+        let expr = self.echo_value(instructions, scope, echo);
         let _ = instructions
             .global_as_non_null(file)
             .int_const(&BigInt::from(line));
@@ -115,7 +120,7 @@ impl<'a> Generator<'a> {
             .get(2)
             .cloned()
             .expect("the message of the echo function");
-        match message {
+        match echo.message {
             Some(message) => {
                 let index = self.constructor_index(&option, "Some");
                 let some = self.function_variant_constructor(&option, index);
@@ -127,7 +132,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions.call(none);
             }
         }
-        let cast = self.function_dynamic_cast(&type_);
+        let cast = self.function_dynamic_cast(echo.type_);
         let function = self.function_named(&hook.module, &hook.name, &hook.type_);
         let _ = instructions
             .local_get(expr)
@@ -137,17 +142,15 @@ impl<'a> Generator<'a> {
             .local_get(expr);
     }
 
-    /// A new local with the value of `echo`, the one of `expression` or, in
-    /// `|> echo`, the one of the previous step.
+    /// A new local with the value of `echo`.
     fn echo_value(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        echo: &TypedExpr,
-        expression: &Option<Box<TypedExpr>>,
+        echo: Echo<'_>,
     ) -> LocalId {
-        let value = self.named_local(&echo.type_(), "echo", echo.location());
-        let _ = match expression {
+        let value = self.named_local(echo.type_, "echo", echo.location);
+        let _ = match echo.expression {
             Some(expression) => instructions.expression(self, scope, expression),
             None => instructions.local_get(scope.local(PIPE_VARIABLE)),
         };

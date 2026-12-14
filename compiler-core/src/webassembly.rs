@@ -80,6 +80,7 @@ use constants::*;
 use constructors::*;
 use custom_types::*;
 use dynamic::*;
+use echo::Echo;
 use environment::is_environment_module;
 use externals::*;
 use functions::*;

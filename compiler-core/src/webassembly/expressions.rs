@@ -258,12 +258,19 @@ impl<'a> Generator<'a> {
                     self.case_clauses(case_b, scope, &subjects, clauses, tail);
                 });
             }
-            echo @ TypedExpr::Echo {
+            TypedExpr::Echo {
+                location,
+                type_,
                 expression,
                 message,
-                ..
             } => {
-                self.expression_echo(instructions, scope, echo, expression, message);
+                let echo = Echo {
+                    location: *location,
+                    type_,
+                    expression: expression.as_deref(),
+                    message: message.as_deref(),
+                };
+                self.expression_echo(instructions, scope, echo);
             }
             TypedExpr::RecordAccess { index, record, .. }
             | TypedExpr::PositionalAccess { index, record, .. } => {
