@@ -562,8 +562,7 @@ impl<'a> Generator<'a> {
     fn exit_with_text(&mut self, instructions: &mut Instructions<'_, '_>) {
         let string_vt = self.val_type(&type_::string());
         let text = self.wasm_local(string_vt);
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let arena_mark = self.function_rust(ARENA_MARK);
         let print = self.function_rust(PRINT);
         let exit = self.function_rust(EXIT);
@@ -596,12 +595,12 @@ impl<'a> Generator<'a> {
             });
         }
         let run = RunFunction::of(type_).expect("a validated external function");
-        let builtin = BuiltinFunction::FailureCatch(
+        let generated = GeneratedFunction::FailureCatch(
             self.val_type(&run.run),
             self.val_type(&run.result()),
             TypeKey::new(type_),
         );
-        self.get_function_builtin(builtin, |s| s.code_failure_catch(&run))
+        self.function_generated(generated, |s| s.code_failure_catch(&run))
     }
 
     /// The code of `failure_catch`. The arena goes back to where it was when
@@ -679,12 +678,12 @@ impl<'a> Generator<'a> {
     /// `stack_overflow_try` for its type `type_`.
     pub(super) fn function_stack_overflow_try(&mut self, type_: &Arc<Type>) -> FunctionId {
         let run = RunFunction::of(type_).expect("a validated external function");
-        let builtin = BuiltinFunction::StackOverflowTry(
+        let generated = GeneratedFunction::StackOverflowTry(
             self.val_type(&run.run),
             self.val_type(&run.result()),
             TypeKey::new(type_),
         );
-        self.get_function_builtin(builtin, |s| s.code_stack_overflow_try(&run))
+        self.function_generated(generated, |s| s.code_stack_overflow_try(&run))
     }
 
     /// The code of `stack_overflow_try`. The import calls a function of the module with a

@@ -399,8 +399,7 @@ impl<'a> Generator<'a> {
         rest_name: Option<&EcoString>,
     ) {
         let subject = self.pattern_local(pattern);
-        let starts_with =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringStartsWith);
+        let starts_with = self.function_compiler_builtin(CompilerBuiltin::StringStartsWith);
         let prefix_global = self.string_global(prefix);
 
         let _ = instructions

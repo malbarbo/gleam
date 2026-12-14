@@ -277,8 +277,7 @@ impl<'a> Generator<'a> {
 
     fn code_lift_string_at(&mut self) -> FunctionId {
         let string_vt = self.repr.string.val_type();
-        let memory_to_string =
-            self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
+        let memory_to_string = self.function_compiler_builtin(CompilerBuiltin::MemoryToString);
         // params
         let addr = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_lift_string", &[addr], &[string_vt]);

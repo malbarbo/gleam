@@ -9,7 +9,7 @@ use super::*;
 use strum::{EnumIter, IntoStaticStr};
 
 #[derive(Hash, PartialEq, Eq, Clone, Debug)]
-pub(super) enum BuiltinFunction {
+pub(super) enum GeneratedFunction {
     Equal(ValType, TypeKey),
     /// Writes the text of a value to the memory.
     Repr(ValType, TypeKey),
@@ -61,36 +61,38 @@ pub(super) enum BuiltinFunction {
     },
 }
 
-impl BuiltinFunction {
+impl GeneratedFunction {
     pub(super) fn name(&self) -> EcoString {
         match self {
-            BuiltinFunction::Equal(_, name) => format!("_equal({name})").into(),
-            BuiltinFunction::Repr(_, name) => format!("_repr({name})").into(),
-            BuiltinFunction::VariantConstructor(_, _, name) => format!("_create({name})").into(),
-            BuiltinFunction::Inspect(_, name) => format!("_inspect({name})").into(),
-            BuiltinFunction::InspectHook(_, name) => format!("_inspect_hook({name})").into(),
-            BuiltinFunction::Hash(_, name) => format!("_hash({name})").into(),
-            BuiltinFunction::HashInto(_, name) => format!("_hash_into({name})").into(),
-            BuiltinFunction::HashExternal(_, name) => format!("_hash_int({name})").into(),
-            BuiltinFunction::StringConcat(_) => "_string_concat".into(),
-            BuiltinFunction::HashMix => "_hash_mix".into(),
-            BuiltinFunction::FoldI64 => "_fold_i64".into(),
-            BuiltinFunction::DynamicCast(_, _, name) => format!("_dynamic_cast({name})").into(),
-            BuiltinFunction::DynamicEqual(name) => format!("_dynamic_equal({name})").into(),
-            BuiltinFunction::DynamicHash(_, name) => format!("_dynamic_hash({name})").into(),
-            BuiltinFunction::DynamicInspect(_, name) => format!("_dynamic_inspect({name})").into(),
-            BuiltinFunction::DynamicView(_, name) => format!("_dynamic_view({name})").into(),
-            BuiltinFunction::ConstructorView(_, _, name) => format!("_view({name})").into(),
-            BuiltinFunction::ToJs(_, name) => format!("_to_js({name})").into(),
-            BuiltinFunction::FromJs(_, name) => format!("_from_js({name})").into(),
-            BuiltinFunction::JsFields(_, name) => format!("_js_fields({name})").into(),
-            BuiltinFunction::JsTrampoline(_, _, name) => format!("_js_trampoline({name})").into(),
-            BuiltinFunction::JsCall(_, _, name) => format!("_js_call({name})").into(),
-            BuiltinFunction::FailureCatch(_, _, name) => format!("failure_catch({name})").into(),
-            BuiltinFunction::StackOverflowTry(_, _, name) => {
+            GeneratedFunction::Equal(_, name) => format!("_equal({name})").into(),
+            GeneratedFunction::Repr(_, name) => format!("_repr({name})").into(),
+            GeneratedFunction::VariantConstructor(_, _, name) => format!("_create({name})").into(),
+            GeneratedFunction::Inspect(_, name) => format!("_inspect({name})").into(),
+            GeneratedFunction::InspectHook(_, name) => format!("_inspect_hook({name})").into(),
+            GeneratedFunction::Hash(_, name) => format!("_hash({name})").into(),
+            GeneratedFunction::HashInto(_, name) => format!("_hash_into({name})").into(),
+            GeneratedFunction::HashExternal(_, name) => format!("_hash_int({name})").into(),
+            GeneratedFunction::StringConcat(_) => "_string_concat".into(),
+            GeneratedFunction::HashMix => "_hash_mix".into(),
+            GeneratedFunction::FoldI64 => "_fold_i64".into(),
+            GeneratedFunction::DynamicCast(_, _, name) => format!("_dynamic_cast({name})").into(),
+            GeneratedFunction::DynamicEqual(name) => format!("_dynamic_equal({name})").into(),
+            GeneratedFunction::DynamicHash(_, name) => format!("_dynamic_hash({name})").into(),
+            GeneratedFunction::DynamicInspect(_, name) => {
+                format!("_dynamic_inspect({name})").into()
+            }
+            GeneratedFunction::DynamicView(_, name) => format!("_dynamic_view({name})").into(),
+            GeneratedFunction::ConstructorView(_, _, name) => format!("_view({name})").into(),
+            GeneratedFunction::ToJs(_, name) => format!("_to_js({name})").into(),
+            GeneratedFunction::FromJs(_, name) => format!("_from_js({name})").into(),
+            GeneratedFunction::JsFields(_, name) => format!("_js_fields({name})").into(),
+            GeneratedFunction::JsTrampoline(_, _, name) => format!("_js_trampoline({name})").into(),
+            GeneratedFunction::JsCall(_, _, name) => format!("_js_call({name})").into(),
+            GeneratedFunction::FailureCatch(_, _, name) => format!("failure_catch({name})").into(),
+            GeneratedFunction::StackOverflowTry(_, _, name) => {
                 format!("stack_overflow_try({name})").into()
             }
-            BuiltinFunction::Array {
+            GeneratedFunction::Array {
                 function, element, ..
             } => format!("{}({element})", function.name()).into(),
         }
@@ -100,7 +102,7 @@ impl BuiltinFunction {
 /// A builtin that a Gleam program declares as an `@external`, named as the
 /// external function.
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug, EnumIter, IntoStaticStr)]
-pub(super) enum BuiltinFunctionExternal {
+pub(super) enum CompilerBuiltin {
     #[strum(serialize = "i32_to_int")]
     I32ToInt,
     #[strum(serialize = "int_to_i32")]
@@ -257,14 +259,14 @@ pub(super) enum BuiltinFunctionExternal {
     GlobalSet,
 }
 
-impl BuiltinFunctionExternal {
+impl CompilerBuiltin {
     pub(super) fn name(self) -> &'static str {
         self.into()
     }
 
     /// The type of the params and of the result.
     pub(super) fn type_(&self) -> (Vec<BuiltinType>, BuiltinType) {
-        use BuiltinFunctionExternal as B;
+        use CompilerBuiltin as B;
         use WasmExternal as W;
         use WasmNumber as N;
         use type_::{bit_array, bool, float, int, list, nil, string, utf_codepoint};
@@ -377,7 +379,7 @@ impl BuiltinFunctionExternal {
     }
 }
 
-/// A param or the result of a `BuiltinFunctionExternal`: a Gleam type, or
+/// A param or the result of a `CompilerBuiltin`: a Gleam type, or
 /// an external type whose values are wasm values.
 #[derive(Debug)]
 pub(super) enum BuiltinType {
@@ -391,24 +393,24 @@ impl From<Arc<Type>> for BuiltinType {
     }
 }
 
-/// The functions of the builtins that the module has.
+/// The functions that the compiler wrote for the program.
 #[derive(Default)]
 pub(super) struct Builtins {
-    functions: HashMap<BuiltinFunction, FunctionId>,
-    external: HashMap<BuiltinFunctionExternal, FunctionId>,
-    /// The builtin of each function of `external`.
-    external_of: HashMap<FunctionId, BuiltinFunctionExternal>,
+    generated: HashMap<GeneratedFunction, FunctionId>,
+    compiler: HashMap<CompilerBuiltin, FunctionId>,
+    /// The builtin of each function of `compiler`.
+    compiler_of: HashMap<FunctionId, CompilerBuiltin>,
 }
 
 impl Builtins {
-    pub(super) fn get(&self, builtin: &BuiltinFunction) -> Option<FunctionId> {
-        self.functions.get(builtin).copied()
+    pub(super) fn get(&self, generated: &GeneratedFunction) -> Option<FunctionId> {
+        self.generated.get(generated).copied()
     }
 
     /// The builtin whose function is `id`, when an external function of the
     /// program is bound to it.
-    pub(super) fn external_of(&self, id: FunctionId) -> Option<BuiltinFunctionExternal> {
-        self.external_of.get(&id).copied()
+    pub(super) fn compiler_of(&self, id: FunctionId) -> Option<CompilerBuiltin> {
+        self.compiler_of.get(&id).copied()
     }
 }
 
@@ -421,15 +423,15 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    pub(super) fn get_function_builtin(
+    pub(super) fn function_generated(
         &mut self,
-        builtin: BuiltinFunction,
+        generated: GeneratedFunction,
         code_fn: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        if let Some(id) = self.builtins.get(&builtin) {
+        if let Some(id) = self.builtins.get(&generated) {
             return id;
         }
-        let function = self.builtin_placeholder(builtin);
+        let function = self.generated_placeholder(generated);
         if self.error.is_some() {
             // The code is not used, see `val_type`.
             return function;
@@ -439,12 +441,12 @@ impl<'a> Generator<'a> {
         function
     }
 
-    /// Adds the function of `builtin`, still without its code, so recursive
+    /// Adds the function `generated`, still without its code, so recursive
     /// references can find it. `replace_function_body` gives it the code.
-    pub(super) fn builtin_placeholder(&mut self, builtin: BuiltinFunction) -> FunctionId {
-        let (params, results) = self.builtin_type(&builtin);
-        let function = self.allocate_placeholder_function(&builtin.name(), &params, &results);
-        let _ = self.builtins.functions.insert(builtin, function);
+    pub(super) fn generated_placeholder(&mut self, generated: GeneratedFunction) -> FunctionId {
+        let (params, results) = self.generated_type(&generated);
+        let function = self.allocate_placeholder_function(&generated.name(), &params, &results);
+        let _ = self.builtins.generated.insert(generated, function);
         function
     }
 
@@ -456,137 +458,139 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn builtin_type(&self, function: &BuiltinFunction) -> (Vec<ValType>, Vec<ValType>) {
+    fn generated_type(&self, function: &GeneratedFunction) -> (Vec<ValType>, Vec<ValType>) {
         match function {
-            BuiltinFunction::Equal(val_type, _) => (vec![*val_type, *val_type], vec![BOOL_VALTYPE]),
-            BuiltinFunction::Repr(val_type, _) => {
+            GeneratedFunction::Equal(val_type, _) => {
+                (vec![*val_type, *val_type], vec![BOOL_VALTYPE])
+            }
+            GeneratedFunction::Repr(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
-            BuiltinFunction::VariantConstructor(params, return_, _) => {
+            GeneratedFunction::VariantConstructor(params, return_, _) => {
                 (params.clone(), vec![*return_])
             }
-            BuiltinFunction::Inspect(val_type, _) | BuiltinFunction::InspectHook(val_type, _) => {
+            GeneratedFunction::Inspect(val_type, _)
+            | GeneratedFunction::InspectHook(val_type, _) => {
                 (vec![*val_type], vec![self.repr.string.val_type()])
             }
-            BuiltinFunction::Hash(val_type, _) => (vec![*val_type], vec![ValType::I32]),
-            BuiltinFunction::HashInto(val_type, _) => {
+            GeneratedFunction::Hash(val_type, _) => (vec![*val_type], vec![ValType::I32]),
+            GeneratedFunction::HashInto(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
-            BuiltinFunction::HashExternal(val_type, _) => {
+            GeneratedFunction::HashExternal(val_type, _) => {
                 (vec![*val_type], vec![self.repr.int.val_type()])
             }
-            BuiltinFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
-            BuiltinFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),
-            BuiltinFunction::FoldI64 => (vec![ValType::I64], vec![ValType::I32]),
-            BuiltinFunction::DynamicCast(val_type, dynamic, _) => (vec![*val_type], vec![*dynamic]),
-            BuiltinFunction::DynamicEqual(_) => (vec![ANYREF, ANYREF], vec![BOOL_VALTYPE]),
-            BuiltinFunction::DynamicHash(int, _) => (vec![ANYREF], vec![*int]),
-            BuiltinFunction::DynamicInspect(string, _) => (vec![ANYREF], vec![*string]),
-            BuiltinFunction::DynamicView(reflection, _) => (vec![ANYREF], vec![*reflection]),
-            BuiltinFunction::ConstructorView(value, reflection, _) => {
+            GeneratedFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
+            GeneratedFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),
+            GeneratedFunction::FoldI64 => (vec![ValType::I64], vec![ValType::I32]),
+            GeneratedFunction::DynamicCast(val_type, dynamic, _) => {
+                (vec![*val_type], vec![*dynamic])
+            }
+            GeneratedFunction::DynamicEqual(_) => (vec![ANYREF, ANYREF], vec![BOOL_VALTYPE]),
+            GeneratedFunction::DynamicHash(int, _) => (vec![ANYREF], vec![*int]),
+            GeneratedFunction::DynamicInspect(string, _) => (vec![ANYREF], vec![*string]),
+            GeneratedFunction::DynamicView(reflection, _) => (vec![ANYREF], vec![*reflection]),
+            GeneratedFunction::ConstructorView(value, reflection, _) => {
                 (vec![*value], vec![*reflection])
             }
-            BuiltinFunction::ToJs(val_type, _) => (vec![*val_type], vec![EXTERNREF]),
-            BuiltinFunction::FromJs(val_type, _) => (vec![EXTERNREF], vec![*val_type]),
-            BuiltinFunction::JsFields(fields, _) => (vec![ANYREF], vec![*fields]),
-            BuiltinFunction::JsTrampoline(params, result, _)
-            | BuiltinFunction::JsCall(params, result, _) => (params.clone(), vec![*result]),
-            BuiltinFunction::FailureCatch(run, result, _)
-            | BuiltinFunction::StackOverflowTry(run, result, _) => (vec![*run], vec![*result]),
-            BuiltinFunction::Array { params, result, .. } => (params.clone(), vec![*result]),
+            GeneratedFunction::ToJs(val_type, _) => (vec![*val_type], vec![EXTERNREF]),
+            GeneratedFunction::FromJs(val_type, _) => (vec![EXTERNREF], vec![*val_type]),
+            GeneratedFunction::JsFields(fields, _) => (vec![ANYREF], vec![*fields]),
+            GeneratedFunction::JsTrampoline(params, result, _)
+            | GeneratedFunction::JsCall(params, result, _) => (params.clone(), vec![*result]),
+            GeneratedFunction::FailureCatch(run, result, _)
+            | GeneratedFunction::StackOverflowTry(run, result, _) => (vec![*run], vec![*result]),
+            GeneratedFunction::Array { params, result, .. } => (params.clone(), vec![*result]),
         }
     }
 
-    pub(super) fn get_function_builtin_external(
-        &mut self,
-        builtin: BuiltinFunctionExternal,
-    ) -> FunctionId {
-        if let Some(id) = self.builtins.external.get(&builtin) {
+    pub(super) fn function_compiler_builtin(&mut self, builtin: CompilerBuiltin) -> FunctionId {
+        if let Some(id) = self.builtins.compiler.get(&builtin) {
             return *id;
         }
 
         let id = match builtin {
-            BuiltinFunctionExternal::StringToMemory => self.code_string_to_memory(),
-            BuiltinFunctionExternal::MemoryToString => self.code_memory_to_string(),
-            BuiltinFunctionExternal::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left),
-            BuiltinFunctionExternal::IntBitwiseShiftRight => self.code_int_shift(Shift::Right),
-            BuiltinFunctionExternal::FloatRound => self.code_float_round(),
-            BuiltinFunctionExternal::StringCodeunitSlice => self.code_string_codeunit_slice(),
-            BuiltinFunctionExternal::StringCodeunitAt => self.code_string_codeunit_at(),
-            BuiltinFunctionExternal::StringCodepointAt => self.code_string_codepoint_at(),
-            BuiltinFunctionExternal::StringCodepointStart => self.code_string_codepoint_start(),
-            BuiltinFunctionExternal::StringCodepointSize => self.code_string_codepoint_size(),
-            BuiltinFunctionExternal::StringFind => self.code_string_find(),
-            BuiltinFunctionExternal::StringStartsWith => self.code_string_starts_with(),
-            BuiltinFunctionExternal::StringEndsWith => self.code_string_ends_with(),
-            BuiltinFunctionExternal::StringLessThan => self.code_string_less_than(),
-            BuiltinFunctionExternal::StringJoin => self.code_string_join(),
-            BuiltinFunctionExternal::StringToBits => self.code_string_to_bits(),
-            BuiltinFunctionExternal::BytesGet => self.code_bytes_get(),
-            BuiltinFunctionExternal::BytesSet => self.code_bytes_set(),
-            BuiltinFunctionExternal::BitsCopy => self.code_bits_copy(),
-            BuiltinFunctionExternal::BytesToString => self.code_bytes_to_string(),
-            BuiltinFunctionExternal::BytesIsUtf8 => self.code_bytes_is_utf8(),
-            BuiltinFunctionExternal::BytesWriteString => self.code_bytes_write_string(),
-            BuiltinFunctionExternal::BytesToMemory => self.code_bytes_to_memory(),
-            BuiltinFunctionExternal::BytesFromMemory => self.code_bytes_from_memory(),
-            BuiltinFunctionExternal::GlobalGet => self.code_global_get(),
-            BuiltinFunctionExternal::GlobalSet => self.code_global_set(),
-            BuiltinFunctionExternal::StringByteSize
-            | BuiltinFunctionExternal::StringCodeunitSize
-            | BuiltinFunctionExternal::I32ToInt
-            | BuiltinFunctionExternal::IntToI32
-            | BuiltinFunctionExternal::I64ToInt
-            | BuiltinFunctionExternal::IntToI64
-            | BuiltinFunctionExternal::F32ToFloat
-            | BuiltinFunctionExternal::FloatToF32
-            | BuiltinFunctionExternal::F64ToFloat
-            | BuiltinFunctionExternal::FloatToF64
-            | BuiltinFunctionExternal::I32Add
-            | BuiltinFunctionExternal::I32Sub
-            | BuiltinFunctionExternal::I32Mul
-            | BuiltinFunctionExternal::I32And
-            | BuiltinFunctionExternal::I32Or
-            | BuiltinFunctionExternal::I32Xor
-            | BuiltinFunctionExternal::I32ShiftLeft
-            | BuiltinFunctionExternal::I32ShiftRight
-            | BuiltinFunctionExternal::I32ShiftRightUnsigned
-            | BuiltinFunctionExternal::I64Add
-            | BuiltinFunctionExternal::I64Sub
-            | BuiltinFunctionExternal::I64Mul
-            | BuiltinFunctionExternal::I64And
-            | BuiltinFunctionExternal::I64Or
-            | BuiltinFunctionExternal::I64Xor
-            | BuiltinFunctionExternal::I64ShiftLeft
-            | BuiltinFunctionExternal::I64ShiftRight
-            | BuiltinFunctionExternal::I64ShiftRightUnsigned
-            | BuiltinFunctionExternal::IntBitwiseAnd
-            | BuiltinFunctionExternal::IntBitwiseOr
-            | BuiltinFunctionExternal::IntBitwiseExclusiveOr
-            | BuiltinFunctionExternal::IntToFloat
-            | BuiltinFunctionExternal::FloatFloor
-            | BuiltinFunctionExternal::FloatCeiling
-            | BuiltinFunctionExternal::FloatTruncate
-            | BuiltinFunctionExternal::FloatSquareRoot
-            | BuiltinFunctionExternal::UtfCodepointToInt
-            | BuiltinFunctionExternal::UnsafeIntToUtfCodepoint
-            | BuiltinFunctionExternal::BytesNew
-            | BuiltinFunctionExternal::BytesSize
-            | BuiltinFunctionExternal::Float64Byte
-            | BuiltinFunctionExternal::Float32Byte
-            | BuiltinFunctionExternal::Float64FromBits
-            | BuiltinFunctionExternal::Float32FromBits
-            | BuiltinFunctionExternal::CellNew
-            | BuiltinFunctionExternal::CellGet
-            | BuiltinFunctionExternal::CellSet
-            | BuiltinFunctionExternal::MemoryLoadU32
-            | BuiltinFunctionExternal::MemoryLoadI64
-            | BuiltinFunctionExternal::MemoryStoreU32
-            | BuiltinFunctionExternal::MemoryStoreI64 => self.code_builtin_inline(builtin),
+            CompilerBuiltin::StringToMemory => self.code_string_to_memory(),
+            CompilerBuiltin::MemoryToString => self.code_memory_to_string(),
+            CompilerBuiltin::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left),
+            CompilerBuiltin::IntBitwiseShiftRight => self.code_int_shift(Shift::Right),
+            CompilerBuiltin::FloatRound => self.code_float_round(),
+            CompilerBuiltin::StringCodeunitSlice => self.code_string_codeunit_slice(),
+            CompilerBuiltin::StringCodeunitAt => self.code_string_codeunit_at(),
+            CompilerBuiltin::StringCodepointAt => self.code_string_codepoint_at(),
+            CompilerBuiltin::StringCodepointStart => self.code_string_codepoint_start(),
+            CompilerBuiltin::StringCodepointSize => self.code_string_codepoint_size(),
+            CompilerBuiltin::StringFind => self.code_string_find(),
+            CompilerBuiltin::StringStartsWith => self.code_string_starts_with(),
+            CompilerBuiltin::StringEndsWith => self.code_string_ends_with(),
+            CompilerBuiltin::StringLessThan => self.code_string_less_than(),
+            CompilerBuiltin::StringJoin => self.code_string_join(),
+            CompilerBuiltin::StringToBits => self.code_string_to_bits(),
+            CompilerBuiltin::BytesGet => self.code_bytes_get(),
+            CompilerBuiltin::BytesSet => self.code_bytes_set(),
+            CompilerBuiltin::BitsCopy => self.code_bits_copy(),
+            CompilerBuiltin::BytesToString => self.code_bytes_to_string(),
+            CompilerBuiltin::BytesIsUtf8 => self.code_bytes_is_utf8(),
+            CompilerBuiltin::BytesWriteString => self.code_bytes_write_string(),
+            CompilerBuiltin::BytesToMemory => self.code_bytes_to_memory(),
+            CompilerBuiltin::BytesFromMemory => self.code_bytes_from_memory(),
+            CompilerBuiltin::GlobalGet => self.code_global_get(),
+            CompilerBuiltin::GlobalSet => self.code_global_set(),
+            CompilerBuiltin::StringByteSize
+            | CompilerBuiltin::StringCodeunitSize
+            | CompilerBuiltin::I32ToInt
+            | CompilerBuiltin::IntToI32
+            | CompilerBuiltin::I64ToInt
+            | CompilerBuiltin::IntToI64
+            | CompilerBuiltin::F32ToFloat
+            | CompilerBuiltin::FloatToF32
+            | CompilerBuiltin::F64ToFloat
+            | CompilerBuiltin::FloatToF64
+            | CompilerBuiltin::I32Add
+            | CompilerBuiltin::I32Sub
+            | CompilerBuiltin::I32Mul
+            | CompilerBuiltin::I32And
+            | CompilerBuiltin::I32Or
+            | CompilerBuiltin::I32Xor
+            | CompilerBuiltin::I32ShiftLeft
+            | CompilerBuiltin::I32ShiftRight
+            | CompilerBuiltin::I32ShiftRightUnsigned
+            | CompilerBuiltin::I64Add
+            | CompilerBuiltin::I64Sub
+            | CompilerBuiltin::I64Mul
+            | CompilerBuiltin::I64And
+            | CompilerBuiltin::I64Or
+            | CompilerBuiltin::I64Xor
+            | CompilerBuiltin::I64ShiftLeft
+            | CompilerBuiltin::I64ShiftRight
+            | CompilerBuiltin::I64ShiftRightUnsigned
+            | CompilerBuiltin::IntBitwiseAnd
+            | CompilerBuiltin::IntBitwiseOr
+            | CompilerBuiltin::IntBitwiseExclusiveOr
+            | CompilerBuiltin::IntToFloat
+            | CompilerBuiltin::FloatFloor
+            | CompilerBuiltin::FloatCeiling
+            | CompilerBuiltin::FloatTruncate
+            | CompilerBuiltin::FloatSquareRoot
+            | CompilerBuiltin::UtfCodepointToInt
+            | CompilerBuiltin::UnsafeIntToUtfCodepoint
+            | CompilerBuiltin::BytesNew
+            | CompilerBuiltin::BytesSize
+            | CompilerBuiltin::Float64Byte
+            | CompilerBuiltin::Float32Byte
+            | CompilerBuiltin::Float64FromBits
+            | CompilerBuiltin::Float32FromBits
+            | CompilerBuiltin::CellNew
+            | CompilerBuiltin::CellGet
+            | CompilerBuiltin::CellSet
+            | CompilerBuiltin::MemoryLoadU32
+            | CompilerBuiltin::MemoryLoadI64
+            | CompilerBuiltin::MemoryStoreU32
+            | CompilerBuiltin::MemoryStoreI64 => self.code_builtin_inline(builtin),
         };
         self.wasm_module.funcs.get_mut(id).name = Some(builtin.name().to_string());
-        let _ = self.builtins.external.insert(builtin, id);
-        let _ = self.builtins.external_of.insert(id, builtin);
+        let _ = self.builtins.compiler.insert(builtin, id);
+        let _ = self.builtins.compiler_of.insert(id, builtin);
         id
     }
 }

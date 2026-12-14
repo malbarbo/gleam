@@ -281,7 +281,7 @@ impl<'a> Generator<'a> {
             &js_vts,
             EXTERNREF,
         );
-        let builtin = BuiltinFunction::ToJs(val_type, TypeKey::variant(type_, &constructor));
+        let generated = GeneratedFunction::ToJs(val_type, TypeKey::variant(type_, &constructor));
         let has_fields = !types.is_empty();
         let code = move |s: &mut Self| {
             let conversions = s.conversion_calls(&types, Direction::ToJs);
@@ -302,11 +302,11 @@ impl<'a> Generator<'a> {
             function.finish(s)
         };
         // The fields are read only from the values that the program
-        // constructs, see `get_function_constructor`.
+        // constructs, see `function_generated_when_constructed`.
         if has_fields {
-            self.get_function_constructor(builtin, type_, index, code)
+            self.function_generated_when_constructed(generated, type_, index, code)
         } else {
-            self.get_function_builtin(builtin, code)
+            self.function_generated(generated, code)
         }
     }
 

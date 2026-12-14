@@ -204,14 +204,14 @@ impl<'a> Generator<'a> {
             Shape::Int => self.repr.int.val_type(),
             Shape::List => self.val_type(&type_::list(element.clone())),
         };
-        let builtin = BuiltinFunction::Array {
+        let generated = GeneratedFunction::Array {
             function: array_function,
             params: shapes.iter().map(&mut val_type).collect(),
             result: val_type(&return_shape),
             element: TypeKey::new(element),
         };
         let element = element.clone();
-        self.get_function_builtin(builtin, |s| s.code_array(array_function, &element))
+        self.function_generated(generated, |s| s.code_array(array_function, &element))
     }
 
     /// The type of the wasm array of `element`. The elements are mutable,

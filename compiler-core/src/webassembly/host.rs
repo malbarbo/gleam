@@ -222,12 +222,12 @@ impl<'a> Generator<'a> {
     fn function_conversion(&mut self, type_: &Arc<Type>, direction: Direction) -> FunctionId {
         let val_type = self.val_type(type_);
         let key = TypeKey::new(type_);
-        let builtin = match direction {
-            Direction::ToJs => BuiltinFunction::ToJs(val_type, key),
-            Direction::FromJs => BuiltinFunction::FromJs(val_type, key),
+        let generated = match direction {
+            Direction::ToJs => GeneratedFunction::ToJs(val_type, key),
+            Direction::FromJs => GeneratedFunction::FromJs(val_type, key),
         };
         let type_ = type_.clone();
-        self.get_function_builtin(builtin, |s| {
+        self.function_generated(generated, |s| {
             if s.is_class_type(&type_) {
                 match direction {
                     Direction::ToJs => s.code_class_to_js(&type_),
@@ -646,9 +646,10 @@ impl<'a> Generator<'a> {
     /// properties of a plain object (see `js_fields_with`).
     pub(super) fn function_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
         let fields_type = dynamic_fields_type();
-        let builtin = BuiltinFunction::JsFields(self.val_type(&fields_type), TypeKey::new(type_));
+        let generated =
+            GeneratedFunction::JsFields(self.val_type(&fields_type), TypeKey::new(type_));
         let type_ = type_.clone();
-        self.get_function_builtin(builtin, |s| s.code_js_fields(&type_))
+        self.function_generated(generated, |s| s.code_js_fields(&type_))
     }
 
     fn code_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
@@ -825,9 +826,9 @@ impl<'a> Generator<'a> {
             .chain(self.js_val_types(&params, Direction::FromJs))
             .collect();
         let js_result = self.js_val_type(&return_, Direction::ToJs);
-        let builtin =
-            BuiltinFunction::JsTrampoline(js_params.clone(), js_result, TypeKey::new(type_));
-        self.get_function_builtin(builtin, move |s| {
+        let generated =
+            GeneratedFunction::JsTrampoline(js_params.clone(), js_result, TypeKey::new(type_));
+        self.function_generated(generated, move |s| {
             let closure = s.closure_type(params.clone(), return_.clone());
             let from_js = s.conversion_calls(&params, Direction::FromJs);
             let to_js = s.conversion_call(&return_, Direction::ToJs);
@@ -861,8 +862,9 @@ impl<'a> Generator<'a> {
             .chain(self.val_types(params.iter().cloned()))
             .collect();
         let result_vt = self.val_type(&return_);
-        let builtin = BuiltinFunction::JsCall(param_vts.clone(), result_vt, TypeKey::new(type_));
-        self.get_function_builtin(builtin, move |s| {
+        let generated =
+            GeneratedFunction::JsCall(param_vts.clone(), result_vt, TypeKey::new(type_));
+        self.function_generated(generated, move |s| {
             let to_js = s.conversion_calls(&params, Direction::ToJs);
             let from_js = s.conversion_call(&return_, Direction::FromJs);
             let js_params: Vec<_> = iter::once(EXTERNREF)

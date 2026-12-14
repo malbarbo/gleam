@@ -10,8 +10,9 @@ use super::*;
 impl<'a> Generator<'a> {
     pub(super) fn function_inspect(&mut self, fn_type: &Arc<Type>) -> FunctionId {
         let arg_type = only_param(fn_type);
-        let builtin = BuiltinFunction::Inspect(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        self.get_function_builtin(builtin, |s| s.code_inspect(&arg_type))
+        let generated =
+            GeneratedFunction::Inspect(self.val_type(&arg_type), TypeKey::new(&arg_type));
+        self.function_generated(generated, |s| s.code_inspect(&arg_type))
     }
 
     /// `string.inspect` with `inspect = { module, function }`, the call of
@@ -22,9 +23,9 @@ impl<'a> Generator<'a> {
         hook: &HookFunction,
     ) -> FunctionId {
         let arg_type = only_param(fn_type);
-        let builtin =
-            BuiltinFunction::InspectHook(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        self.get_function_builtin(builtin, |s| {
+        let generated =
+            GeneratedFunction::InspectHook(self.val_type(&arg_type), TypeKey::new(&arg_type));
+        self.function_generated(generated, |s| {
             let cast = s.function_dynamic_cast(&arg_type);
             let function = s.function_named(&hook.module, &hook.name, &hook.type_);
             let arg_vt = s.val_type(&arg_type);
@@ -43,8 +44,7 @@ impl<'a> Generator<'a> {
     fn code_inspect(&mut self, arg_type: &Arc<Type>) -> FunctionId {
         let repr = self.function_repr(arg_type);
         let arena_mark = self.function_rust(ARENA_MARK);
-        let memory_to_string =
-            self.get_function_builtin_external(BuiltinFunctionExternal::MemoryToString);
+        let memory_to_string = self.function_compiler_builtin(CompilerBuiltin::MemoryToString);
 
         let arg_vt = self.val_type(arg_type);
         let string_vt = self.repr.string.val_type();
@@ -70,56 +70,56 @@ impl<'a> Generator<'a> {
     /// It takes the value and the address, and gives the number of bytes.
     pub(super) fn function_repr(&mut self, type_: &Arc<Type>) -> FunctionId {
         let (type_, kind) = self.value_kind(type_);
-        let builtin = BuiltinFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
+        let generated = GeneratedFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
         match kind {
-            ValueKind::Int => self.get_function_builtin(builtin, |s| {
+            ValueKind::Int => self.function_generated(generated, |s| {
                 s.code_number_repr("_repr_int", s.repr.int.number())
             }),
-            ValueKind::Float => self.get_function_builtin(builtin, |s| {
+            ValueKind::Float => self.function_generated(generated, |s| {
                 s.code_number_repr("_repr_float", s.repr.float.number())
             }),
-            ValueKind::String => self.get_function_builtin(builtin, Self::code_string_repr),
+            ValueKind::String => self.function_generated(generated, Self::code_string_repr),
             ValueKind::UtfCodepoint => {
-                self.get_function_builtin(builtin, |s| {
+                self.function_generated(generated, |s| {
                     // `//utfcodepoint(c)` has at most 20 bytes
                     s.code_rust_repr("_repr_utf_code_point", ValType::I32, UTF_CODEPOINT_REPR, 20)
                 })
             }
             ValueKind::Function { params } => {
-                self.get_function_builtin(builtin, |s| s.code_function_repr(&type_, params))
+                self.function_generated(generated, |s| s.code_function_repr(&type_, params))
             }
             ValueKind::Tuple(types) => {
-                self.get_function_builtin(builtin, |s| s.code_tuple_repr(types))
+                self.function_generated(generated, |s| s.code_tuple_repr(types))
             }
             ValueKind::Array(element) => {
-                self.get_function_builtin(builtin, |s| s.code_array_repr(&element))
+                self.function_generated(generated, |s| s.code_array_repr(&element))
             }
             ValueKind::Number(number) => {
-                self.get_function_builtin(builtin, |s| s.code_number_repr("_repr_external", number))
+                self.function_generated(generated, |s| s.code_number_repr("_repr_external", number))
             }
             ValueKind::Enum(values) => {
-                self.get_function_builtin(builtin, |s| s.code_enum_repr(&values))
+                self.function_generated(generated, |s| s.code_enum_repr(&values))
             }
             ValueKind::Struct { custom_type, args } => {
                 let struct_type = type_.clone();
-                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                self.function_generated_when_constructed(generated, &type_, 0, move |s| {
                     let constructor = constructor_at(&custom_type, 0);
                     let record = s.struct_record(&struct_type, &custom_type, &args);
                     s.code_record_repr(&constructor.name, &labels(constructor), record)
                 })
             }
             ValueKind::Union { custom_type, args } => {
-                self.get_function_builtin(builtin, |s| match type_.list_type() {
+                self.function_generated(generated, |s| match type_.list_type() {
                     Some(item) if item.is_int() => s.code_charlist_repr(),
                     Some(item) => s.code_list_repr(&item),
                     None => s.code_union_repr(&type_, &custom_type, &args),
                 })
             }
-            ValueKind::Runtime(runtime_type) => self.get_function_builtin(builtin, |s| {
+            ValueKind::Runtime(runtime_type) => self.function_generated(generated, |s| {
                 let inspect = s.function_hook(runtime_type, Hook::Inspect, &type_);
                 s.code_repr_hook(&type_, inspect)
             }),
-            ValueKind::Never => self.get_function_builtin(builtin, |s| {
+            ValueKind::Never => self.function_generated(generated, |s| {
                 let val_type = s.val_type(&type_);
                 s.code_never(&[val_type, ValType::I32], &[ValType::I32])
             }),
@@ -228,8 +228,7 @@ impl<'a> Generator<'a> {
         let arena_mark = self.function_rust(ARENA_MARK);
         let arena_release = self.function_rust(ARENA_RELEASE);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let value_vt = self.val_type(type_);
         let string_vt = self.repr.string.val_type();
         // params
@@ -422,8 +421,7 @@ impl<'a> Generator<'a> {
         let ptr = self.wasm_local(ValType::I32); // I32
         // return I32 - number of written bytes
         let string_global = self.string_global(&text.into());
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let mut function = Function::new(self, "_repr_constant", &[value, ptr], &[ValType::I32]);
         let _ = function
             .extend_instructions(self)
@@ -448,8 +446,7 @@ impl<'a> Generator<'a> {
         // local
         let dest = self.wasm_local(ValType::I32); // I32
         // return I32 - number of written bytes
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let string_global = self.string_global(name);
         let mut function = Function::new(self, "_repr_composite", &[value, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
@@ -505,8 +502,7 @@ impl<'a> Generator<'a> {
         let value = self.wasm_local(ValType::I32);
         let ptr = self.wasm_local(ValType::I32);
         // return I32 - number of written bytes
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let string_vt = self.repr.string.val_type();
         let globals: Vec<GlobalId> = values.iter().map(|name| self.string_global(name)).collect();
         let mut function = Function::new(self, "_repr_enum", &[value, ptr], &[ValType::I32]);
@@ -544,8 +540,7 @@ impl<'a> Generator<'a> {
         let value = self.wasm_local(value_vt);
         let ptr = self.wasm_local(ValType::I32);
         // return I32 - number of written bytes
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         // The text of the null variant, whose fields have unit types,
         // is a constant.
         let null_text = self.union_layout(type_).null().map(|null_tag| {
@@ -576,9 +571,9 @@ impl<'a> Generator<'a> {
         let functions =
             self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::Repr(val_type_ref(record.type_id), key);
+                let generated = GeneratedFunction::Repr(val_type_ref(record.type_id), key);
                 let constructor = constructor.clone();
-                s.get_function_constructor(builtin, type_, index, move |s| {
+                s.function_generated_when_constructed(generated, type_, index, move |s| {
                     s.code_record_repr(&constructor.name, &labels(&constructor), record)
                 })
             });

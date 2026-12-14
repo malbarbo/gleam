@@ -27,8 +27,8 @@ impl Instructions<'_, '_> {
     /// Emits `builtin` over its arguments on the stack when it is a few
     /// instructions that need no locals, so that a call to it is replaced by
     /// them. Returns false, emitting nothing, for any other builtin.
-    pub(super) fn builtin_inline(&mut self, builtin: BuiltinFunctionExternal) -> bool {
-        use BuiltinFunctionExternal as B;
+    pub(super) fn builtin_inline(&mut self, builtin: CompilerBuiltin) -> bool {
+        use CompilerBuiltin as B;
         let _ = match builtin {
             B::IntBitwiseAnd => self.int_and(),
             B::IntBitwiseOr => self.int_or(),
@@ -119,12 +119,8 @@ impl Instructions<'_, '_> {
     /// `Words` are `i32`, a float whose bytes are taken is its bits, and the
     /// bits of a float are `i64` or `i32`, and the value of a cell is `i64`.
     /// Only builtins that `builtin_inline` emits convert their arguments.
-    pub(super) fn builtin_argument(
-        &mut self,
-        builtin: BuiltinFunctionExternal,
-        index: usize,
-    ) -> &mut Self {
-        use BuiltinFunctionExternal as B;
+    pub(super) fn builtin_argument(&mut self, builtin: CompilerBuiltin, index: usize) -> &mut Self {
+        use CompilerBuiltin as B;
         match (builtin, index) {
             // The bits of the float, shifted by the second argument.
             (B::Float64Byte, 0) => self.float_to_f64().f64_reinterpret(),
@@ -226,10 +222,10 @@ impl<'a> Generator<'a> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
-        builtin: BuiltinFunctionExternal,
+        builtin: CompilerBuiltin,
         arguments: &[TypedCallArg],
     ) -> bool {
-        use BuiltinFunctionExternal as B;
+        use CompilerBuiltin as B;
         if builtin == B::BytesGet {
             let [words, i] = arguments else {
                 panic!("wrong number of arguments of {builtin:?}")
@@ -270,7 +266,7 @@ impl<'a> Generator<'a> {
 
     /// A builtin that `builtin_inline` emits, as a function to call it as a
     /// value.
-    pub(super) fn code_builtin_inline(&mut self, builtin: BuiltinFunctionExternal) -> FunctionId {
+    pub(super) fn code_builtin_inline(&mut self, builtin: CompilerBuiltin) -> FunctionId {
         let (params, result) = builtin.type_();
         let params: Vec<_> = params
             .iter()

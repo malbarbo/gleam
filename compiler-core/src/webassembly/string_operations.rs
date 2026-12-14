@@ -72,7 +72,7 @@ impl<'a> Generator<'a> {
     /// The function of `<>`.
     pub(super) fn function_string_concat(&mut self) -> FunctionId {
         let string_vt = self.repr.string.val_type();
-        self.get_function_builtin(BuiltinFunction::StringConcat(string_vt), |s| {
+        self.function_generated(GeneratedFunction::StringConcat(string_vt), |s| {
             s.code_string_concat()
         })
     }

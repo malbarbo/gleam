@@ -60,9 +60,10 @@ impl<'a> Generator<'a> {
             }),
             ValueKind::Array(element) => self.function_eq(&type_, |s| s.code_array_eq(&element)),
             ValueKind::Struct { custom_type, args } => {
-                let builtin = BuiltinFunction::Equal(self.val_type(&type_), TypeKey::new(&type_));
+                let generated =
+                    GeneratedFunction::Equal(self.val_type(&type_), TypeKey::new(&type_));
                 let parent = type_.clone();
-                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                self.function_generated_when_constructed(generated, &type_, 0, move |s| {
                     let record = s.struct_record(&parent, &custom_type, &args);
                     s.code_record_eq(record, Some(&parent))
                 })
@@ -84,8 +85,8 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         code: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        let builtin = BuiltinFunction::Equal(self.val_type(type_), TypeKey::new(type_));
-        self.get_function_builtin(builtin, code)
+        let generated = GeneratedFunction::Equal(self.val_type(type_), TypeKey::new(type_));
+        self.function_generated(generated, code)
     }
 
     /// The equality of the fields of a struct, a tuple or a variant of the
@@ -152,9 +153,9 @@ impl<'a> Generator<'a> {
         let functions =
             self.union_functions(type_, custom_type, args, |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::Equal(val_type_ref(record.type_id), key);
+                let generated = GeneratedFunction::Equal(val_type_ref(record.type_id), key);
                 let parent = type_.clone();
-                s.get_function_constructor(builtin, type_, index, move |s| {
+                s.function_generated_when_constructed(generated, type_, index, move |s| {
                     s.code_record_eq(record, Some(&parent))
                 })
             });

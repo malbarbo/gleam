@@ -24,8 +24,7 @@ impl<'a> Generator<'a> {
         }
         let print = self.function_rust(PRINT);
         let arena_mark = self.function_rust(ARENA_MARK);
-        let string_to_memory =
-            self.get_function_builtin_external(BuiltinFunctionExternal::StringToMemory);
+        let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let (module, line) = self.source_location(echo.location().start);
         let file = self.program.source_file(&module);
         let suffix = if message.is_some() { ' ' } else { '\n' };

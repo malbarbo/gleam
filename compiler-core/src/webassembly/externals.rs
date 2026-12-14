@@ -76,7 +76,7 @@ pub(super) enum Implementation {
     StackOverflowTry,
     Array(ArrayFunction),
     /// Code that the compiler generates, the same for every use.
-    Compiler(BuiltinFunctionExternal),
+    Compiler(CompilerBuiltin),
 }
 
 impl Implementation {
@@ -102,8 +102,8 @@ fn implementations_list() -> impl Iterator<Item = (&'static str, Implementation)
     let array_functions = ArrayFunction::all()
         .iter()
         .map(|function| (function.name(), Implementation::Array(*function)));
-    let compiler = BuiltinFunctionExternal::iter()
-        .map(|builtin| (builtin.name(), Implementation::Compiler(builtin)));
+    let compiler =
+        CompilerBuiltin::iter().map(|builtin| (builtin.name(), Implementation::Compiler(builtin)));
     let implementations = all(RUNTIME, Implementation::Runtime)
         .chain(all(RUST, Implementation::Rust))
         .chain(all(RUST_NUMBERS, Implementation::RustNumbers))
@@ -332,7 +332,7 @@ impl<'a> Generator<'a> {
         &self,
         function: &TypedFunction,
         name: &EcoString,
-        builtin: BuiltinFunctionExternal,
+        builtin: CompilerBuiltin,
     ) -> Result<(), Error> {
         let (params, result) = builtin.type_();
         let types = function
@@ -489,7 +489,7 @@ impl<'a> Generator<'a> {
             Implementation::Compiler(builtin) => {
                 if matches!(
                     builtin,
-                    BuiltinFunctionExternal::FloatTruncate | BuiltinFunctionExternal::FloatRound
+                    CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
                 ) && self.config.int_overflow == WasmIntOverflow::Fail
                     && !self.program.is_runtime(module)
                 {
@@ -497,7 +497,7 @@ impl<'a> Generator<'a> {
                 }
                 // Created on first use, also for externals declared in
                 // imported modules.
-                self.get_function_builtin_external(builtin)
+                self.function_compiler_builtin(builtin)
             }
         }
     }

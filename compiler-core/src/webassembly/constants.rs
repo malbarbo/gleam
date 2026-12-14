@@ -449,7 +449,7 @@ impl<'a> Generator<'a> {
     /// function, which creates the strings and the literal bit arrays and then
     /// calls it, because the
     /// values it constructs may generate functions that use new strings (see
-    /// `get_function_constructor`).
+    /// `function_generated_when_constructed`).
     pub(super) fn code_constants(&mut self) -> FunctionId {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);

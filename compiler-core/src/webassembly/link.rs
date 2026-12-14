@@ -40,27 +40,27 @@ const CUSTOM_SECTIONS: &[&str] = &["producers", "target_features"];
 const MEMORY_EXPORT: &str = "memory";
 
 /// builtins-wasm, parsed once.
-static BUILTINS: LazyLock<Builtins> = LazyLock::new(|| Builtins::parse(BUILTINS_WASM));
+static RUST_MODULE: LazyLock<RustModule> = LazyLock::new(|| RustModule::parse(BUILTINS_WASM));
 
 pub(super) const BUILTINS_WASM: &[u8] = include_bytes!(
     "../../../builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm"
 );
 
-struct Builtins {
+struct RustModule {
     types: Vec<Signature>,
     /// The imported functions, first in the index space of the functions.
     imports: Vec<Import>,
     /// The defined functions, after the imported ones.
-    functions: Vec<Function>,
+    functions: Vec<RustFunction>,
     memory: u64,
     table: TableLimits,
     /// The active element segments, with their functions.
-    elements: Vec<Segment<Vec<u32>>>,
+    elements: Vec<RustSegment<Vec<u32>>>,
     /// The initial value of the stack pointer, the only global.
     global: i32,
     /// The active data segments, with the range of their bytes in
     /// `BUILTINS_WASM`.
-    data: Vec<Segment<Range<usize>>>,
+    data: Vec<RustSegment<Range<usize>>>,
     /// The name and the data of the custom sections that are kept.
     customs: Vec<(&'static str, &'static [u8])>,
 }
@@ -77,7 +77,7 @@ struct TableLimits {
     maximum: Option<u64>,
 }
 
-struct Segment<T> {
+struct RustSegment<T> {
     offset: i32,
     items: T,
 }
@@ -88,7 +88,7 @@ struct Import {
     type_: u32,
 }
 
-struct Function {
+struct RustFunction {
     name: Option<String>,
     export: Option<String>,
     type_: u32,
@@ -103,9 +103,9 @@ struct Function {
     data: bool,
 }
 
-impl Builtins {
+impl RustModule {
     fn parse(wasm: &'static [u8]) -> Self {
-        let mut builtins = Builtins {
+        let mut rust = RustModule {
             types: vec![],
             imports: vec![],
             functions: vec![],
@@ -127,7 +127,7 @@ impl Builtins {
                 Payload::TypeSection(reader) => {
                     for type_ in reader.into_iter_err_on_gc_types() {
                         let type_ = type_.expect("valid builtins wasm");
-                        builtins.types.push(Signature {
+                        rust.types.push(Signature {
                             params: type_.params().iter().map(val_type).collect(),
                             results: type_.results().iter().map(val_type).collect(),
                         });
@@ -139,7 +139,7 @@ impl Builtins {
                         let TypeRef::Func(type_) = import.ty else {
                             panic!("builtins wasm to import only functions");
                         };
-                        builtins.imports.push(Import {
+                        rust.imports.push(Import {
                             module: import.module.into(),
                             name: import.name.into(),
                             type_,
@@ -159,7 +159,7 @@ impl Builtins {
                         .ok()
                         .expect("builtins wasm to have one table")
                         .expect("valid builtins wasm");
-                    builtins.table = TableLimits {
+                    rust.table = TableLimits {
                         initial: table.ty.initial,
                         maximum: table.ty.maximum,
                     };
@@ -171,7 +171,7 @@ impl Builtins {
                         .ok()
                         .expect("builtins wasm to have one memory")
                         .expect("valid builtins wasm");
-                    builtins.memory = memory.initial;
+                    rust.memory = memory.initial;
                 }
                 Payload::GlobalSection(reader) => {
                     let global = reader
@@ -180,7 +180,7 @@ impl Builtins {
                         .ok()
                         .expect("builtins wasm to have one global")
                         .expect("valid builtins wasm");
-                    builtins.global = const_i32(&global.init_expr);
+                    rust.global = const_i32(&global.init_expr);
                 }
                 Payload::ExportSection(reader) => {
                     for export in reader {
@@ -203,7 +203,7 @@ impl Builtins {
                         let wasmparser::ElementItems::Functions(functions) = element.items else {
                             panic!("builtins wasm to have only function elements");
                         };
-                        builtins.elements.push(Segment {
+                        rust.elements.push(RustSegment {
                             offset: const_i32(&offset_expr),
                             items: functions
                                 .into_iter()
@@ -223,7 +223,7 @@ impl Builtins {
                             panic!("builtins wasm to have only active data");
                         };
                         let start = data.data.as_ptr() as usize - wasm.as_ptr() as usize;
-                        builtins.data.push(Segment {
+                        rust.data.push(RustSegment {
                             offset: const_i32(&offset_expr),
                             items: start..start + data.data.len(),
                         });
@@ -231,14 +231,14 @@ impl Builtins {
                 }
                 Payload::CodeSectionEntry(body) => {
                     let type_ = function_types
-                        .get(builtins.functions.len())
+                        .get(rust.functions.len())
                         .copied()
                         .expect("valid builtins wasm");
-                    builtins.functions.push(Function::parse(body, type_));
+                    rust.functions.push(RustFunction::parse(body, type_));
                 }
                 Payload::CustomSection(section) => {
                     if CUSTOM_SECTIONS.contains(&section.name()) {
-                        builtins.customs.push((section.name(), section.data()));
+                        rust.customs.push((section.name(), section.data()));
                     } else if let wasmparser::KnownCustom::Name(reader) = section.as_known() {
                         for subsection in reader {
                             if let Ok(wasmparser::Name::Function(map)) = subsection {
@@ -252,23 +252,23 @@ impl Builtins {
                 _ => {}
             }
         }
-        let imports = builtins.imports.len() as u32;
-        for (index, function) in builtins.functions.iter_mut().enumerate() {
+        let imports = rust.imports.len() as u32;
+        for (index, function) in rust.functions.iter_mut().enumerate() {
             let index = imports + index as u32;
             function.name = names.remove(&index);
             function.export = exports.remove(&index);
             function.data = addresses(&function.body).any(|address| {
-                builtins.data.iter().any(|segment| {
+                rust.data.iter().any(|segment| {
                     let start = segment.offset as u32 as u64;
                     (start..start + segment.items.len() as u64).contains(&address)
                 })
             });
         }
-        builtins
+        rust
     }
 
     /// The defined function `index`, `None` for an imported one.
-    fn function(&self, index: u32) -> Option<&Function> {
+    fn function(&self, index: u32) -> Option<&RustFunction> {
         let index = index.checked_sub(self.imports.len() as u32)?;
         Some(self.functions.get(index as usize).expect("function index"))
     }
@@ -302,9 +302,9 @@ impl Builtins {
     }
 }
 
-impl Function {
+impl RustFunction {
     fn parse(body: FunctionBody<'static>, type_: u32) -> Self {
-        let mut function = Function {
+        let mut function = RustFunction {
             name: None,
             export: None,
             type_,
@@ -416,16 +416,16 @@ impl Linker {
     /// Adds to `module` the memory and the custom sections of builtins-wasm
     /// and a stub for each of its exported functions.
     pub(super) fn new(module: &mut walrus::Module) -> Self {
-        let builtins = &*BUILTINS;
-        for &(name, data) in &builtins.customs {
+        let rust = &*RUST_MODULE;
+        for &(name, data) in &rust.customs {
             let _ = module.customs.add(walrus::RawCustomSection {
                 name: name.into(),
                 data: data.into(),
             });
         }
         let memory = add_memory(module);
-        let imports = builtins.imports.len() as u32;
-        let stubs = builtins
+        let imports = rust.imports.len() as u32;
+        let stubs = rust
             .functions
             .iter()
             .enumerate()
@@ -457,12 +457,11 @@ impl Linker {
     /// The type of the function `name` of the module `module` that
     /// builtins-wasm imports, if it imports one.
     pub(super) fn import_type(&self, module: &str, name: &str) -> Option<&'static Signature> {
-        let builtins = &*BUILTINS;
-        builtins
-            .imports
+        let rust = &*RUST_MODULE;
+        rust.imports
             .iter()
             .find(|import| import.module == module && import.name == name)
-            .map(|import| builtins.type_(import.type_))
+            .map(|import| rust.type_(import.type_))
     }
 
     /// Exports the memory of `module`, which keeps it through the dead code
@@ -471,21 +470,21 @@ impl Linker {
         export_memory(module, self.memory);
     }
 
-    /// The exported functions of builtins-wasm: their name, stub and type.
     /// The type of the function that `builtins-wasm` exports as `name`.
     pub(super) fn export_type(&self, name: &str) -> Option<&'static Signature> {
         self.exports()
             .find_map(|(export, _, signature)| (export == name).then_some(signature))
     }
 
+    /// The exported functions of builtins-wasm: their name, stub and type.
     pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &'static Signature)> {
-        let builtins = &*BUILTINS;
+        let rust = &*RUST_MODULE;
         self.stubs.iter().map(|&(index, id)| {
-            let function = builtins.function(index).expect("defined function");
+            let function = rust.function(index).expect("defined function");
             (
                 function.export.as_deref().expect("exported function"),
                 id,
-                builtins.type_(function.type_),
+                rust.type_(function.type_),
             )
         })
     }
@@ -493,7 +492,7 @@ impl Linker {
     /// Eliminates the dead code of `module` and declares in it the items of
     /// builtins-wasm that the surviving stubs reach, see `emit`.
     pub(super) fn link(self, module: &mut walrus::Module) -> Link {
-        let builtins = &*BUILTINS;
+        let rust = &*RUST_MODULE;
         walrus::passes::gc::run(module);
         let alive: HashSet<FunctionId> = module.funcs.iter().map(|f| f.id()).collect();
         let stubs: HashMap<u32, FunctionId> = self
@@ -515,11 +514,11 @@ impl Linker {
         };
         export_memory(module, memory);
 
-        let reached = builtins.reached(stubs.keys().copied().collect());
-        let uses = |use_: fn(&Function) -> bool| {
+        let reached = rust.reached(stubs.keys().copied().collect());
+        let uses = |use_: fn(&RustFunction) -> bool| {
             reached
                 .iter()
-                .filter_map(|&index| builtins.function(index))
+                .filter_map(|&index| rust.function(index))
                 .any(use_)
         };
         let (functions, types) = declare_functions(module, stubs, &reached);
@@ -555,7 +554,7 @@ pub(super) struct Link(Option<Arc<OnceLock<Indexes>>>);
 fn add_memory(module: &mut walrus::Module) -> MemoryId {
     module
         .memories
-        .add_local(false, false, BUILTINS.memory, None, None)
+        .add_local(false, false, RUST_MODULE.memory, None, None)
 }
 
 /// Exports `memory` from `module`, unless it is exported already.
@@ -575,17 +574,17 @@ fn declare_functions(
     stubs: HashMap<u32, FunctionId>,
     reached: &[u32],
 ) -> (HashMap<u32, FunctionId>, HashMap<u32, TypeId>) {
-    let builtins = &*BUILTINS;
+    let rust = &*RUST_MODULE;
     let mut functions = stubs;
     let mut types = HashMap::new();
     let mut type_id = |module: &mut walrus::Module, index: u32| {
         *types.entry(index).or_insert_with(|| {
-            let Signature { params, results } = builtins.type_(index);
+            let Signature { params, results } = rust.type_(index);
             module.types.add(params, results)
         })
     };
     for &index in reached {
-        match builtins.function(index) {
+        match rust.function(index) {
             Some(function) => {
                 for &type_ in &function.types {
                     let _ = type_id(module, type_);
@@ -595,7 +594,7 @@ fn declare_functions(
                     .or_insert_with(|| stub(module, function));
             }
             None => {
-                let import = builtins.import(index);
+                let import = rust.import(index);
                 let type_ = type_id(module, import.type_);
                 let (id, _) = module.add_import_func(&import.module, &import.name, type_);
                 let _ = functions.insert(index, id);
@@ -608,7 +607,7 @@ fn declare_functions(
 /// Adds to `module` the stack pointer of builtins-wasm, which the function
 /// `reset` sets to its initial value.
 fn add_stack_pointer(module: &mut walrus::Module, reset: Option<FunctionId>) -> GlobalId {
-    let initial = BUILTINS.global;
+    let initial = RUST_MODULE.global;
     let global = module.globals.add_local(
         ValType::I32,
         true,
@@ -631,11 +630,11 @@ fn add_stack_pointer(module: &mut walrus::Module, reset: Option<FunctionId>) -> 
 
 /// Adds to `module` the table of builtins-wasm, with its elements.
 fn add_table(module: &mut walrus::Module, functions: &HashMap<u32, FunctionId>) -> TableId {
-    let TableLimits { initial, maximum } = BUILTINS.table;
+    let TableLimits { initial, maximum } = RUST_MODULE.table;
     let table = module
         .tables
         .add_local(false, initial, maximum, RefType::FUNCREF);
-    for segment in &BUILTINS.elements {
+    for segment in &RUST_MODULE.elements {
         let functions = segment
             .items
             .iter()
@@ -654,7 +653,7 @@ fn add_table(module: &mut walrus::Module, functions: &HashMap<u32, FunctionId>) 
 
 /// Adds to `module` the data of builtins-wasm, in `memory`.
 fn add_data(module: &mut walrus::Module, memory: MemoryId) {
-    for segment in &BUILTINS.data {
+    for segment in &RUST_MODULE.data {
         let _ = module.data.add(
             DataKind::Active {
                 memory,
@@ -670,8 +669,8 @@ fn add_data(module: &mut walrus::Module, memory: MemoryId) {
 
 /// Adds to `module` a function with the signature of `function` and an
 /// `unreachable` body.
-fn stub(module: &mut walrus::Module, function: &Function) -> FunctionId {
-    let Signature { params, results } = BUILTINS.type_(function.type_);
+fn stub(module: &mut walrus::Module, function: &RustFunction) -> FunctionId {
+    let Signature { params, results } = RUST_MODULE.type_(function.type_);
     let mut builder = FunctionBuilder::new(&mut module.types, params, results);
     if let Some(name) = &function.name {
         let _ = builder.name(name.clone());
@@ -768,7 +767,7 @@ pub(super) fn emit(module: &mut walrus::Module, link: Link) -> Vec<u8> {
                 let code = code.as_mut().expect("code section");
                 match stubs.get(&index) {
                     Some(&builtin) => {
-                        let function = BUILTINS.function(builtin).expect("defined function");
+                        let function = RUST_MODULE.function(builtin).expect("defined function");
                         relocation
                             .parse_function_body(code, function.body.clone())
                             .expect("relocatable builtins wasm");

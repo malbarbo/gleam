@@ -110,12 +110,12 @@ impl<'a> Generator<'a> {
     /// `dynamic_cast(T)`, `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast(&mut self, type_: &Arc<Type>) -> FunctionId {
         let type_ = self.represent(type_);
-        let builtin = BuiltinFunction::DynamicCast(
+        let generated = GeneratedFunction::DynamicCast(
             self.val_type(&type_),
             self.val_type(&dynamic_type()),
             TypeKey::new(&type_),
         );
-        self.get_function_builtin(builtin, |s| s.code_dynamic_cast(&type_))
+        self.function_generated(generated, |s| s.code_dynamic_cast(&type_))
     }
 
     /// Makes the `Dynamic` of the value of type `type_` on the stack.
@@ -307,21 +307,21 @@ impl<'a> Generator<'a> {
         let key = TypeKey::new(type_);
         let table = [
             (
-                self.get_function_builtin(BuiltinFunction::DynamicEqual(key.clone()), |s| {
+                self.function_generated(GeneratedFunction::DynamicEqual(key.clone()), |s| {
                     s.code_dynamic_equal(type_)
                 }),
                 type_::fn_(vec![any_ref.clone(); 2], type_::bool()),
             ),
             (
-                self.get_function_builtin(
-                    BuiltinFunction::DynamicHash(self.repr.int.val_type(), key.clone()),
+                self.function_generated(
+                    GeneratedFunction::DynamicHash(self.repr.int.val_type(), key.clone()),
                     |s| s.code_dynamic_hash(type_),
                 ),
                 type_::fn_(vec![any_ref.clone()], type_::int()),
             ),
             (
-                self.get_function_builtin(
-                    BuiltinFunction::DynamicInspect(self.repr.string.val_type(), key.clone()),
+                self.function_generated(
+                    GeneratedFunction::DynamicInspect(self.repr.string.val_type(), key.clone()),
                     |s| s.code_dynamic_inspect(type_),
                 ),
                 type_::fn_(vec![any_ref.clone()], type_::string()),
@@ -331,9 +331,9 @@ impl<'a> Generator<'a> {
                 type_::fn_(vec![any_ref.clone()], dynamic_fields_type()),
             ),
             {
-                let builtin = BuiltinFunction::DynamicView(self.val_type(&reflection), key);
+                let generated = GeneratedFunction::DynamicView(self.val_type(&reflection), key);
                 (
-                    self.get_function_builtin(builtin, |s| s.code_dynamic_view(type_)),
+                    self.function_generated(generated, |s| s.code_dynamic_view(type_)),
                     type_::fn_(vec![any_ref.clone()], reflection),
                 )
             },
@@ -587,14 +587,14 @@ impl<'a> Generator<'a> {
         constructor: &TypedRecordConstructor,
         record: Record,
     ) -> FunctionId {
-        let builtin = BuiltinFunction::ConstructorView(
+        let generated = GeneratedFunction::ConstructorView(
             val_type_ref(record.type_id),
             self.val_type(&reflection_type()),
             TypeKey::variant(type_, &constructor.name),
         );
         let constructor = constructor.clone();
         let view_type = type_.clone();
-        self.get_function_constructor(builtin, type_, index, move |s| {
+        self.function_generated_when_constructed(generated, type_, index, move |s| {
             s.code_constructor_view(&view_type, &constructor, record)
         })
     }

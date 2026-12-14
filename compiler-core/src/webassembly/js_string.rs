@@ -6,7 +6,7 @@
 use super::*;
 
 /// The module of the builtins of the JS String Builtins proposal.
-const BUILTINS_MODULE: &str = "wasm:js-string";
+const JS_STRING_MODULE: &str = "wasm:js-string";
 
 /// The module of the string literals, set by `importedStringConstants` in
 /// `wasm_host.mjs`: an import of this module is the string of its name.
@@ -130,7 +130,7 @@ fn import(
     results: &[ValType],
 ) -> FunctionId {
     let type_ = module.types.add(params, results);
-    module.add_import_func(BUILTINS_MODULE, name, type_).0
+    module.add_import_func(JS_STRING_MODULE, name, type_).0
 }
 
 /// Adds `number` to `local`.

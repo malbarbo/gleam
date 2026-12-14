@@ -408,7 +408,7 @@ impl<'a> Generator<'a> {
         arguments: &[TypedCallArg],
         tail: bool,
     ) {
-        let Some(builtin) = self.builtins.external_of(id) else {
+        let Some(builtin) = self.builtins.compiler_of(id) else {
             let _ = instructions
                 .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
                 .call_maybe_tail(id, tail);

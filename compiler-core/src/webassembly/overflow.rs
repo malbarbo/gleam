@@ -74,7 +74,7 @@ impl Generator<'_> {
     /// in the conversion without the check.
     pub(super) fn function_checked_float_to_int(
         &mut self,
-        builtin: BuiltinFunctionExternal,
+        builtin: CompilerBuiltin,
         function: &TypedFunction,
         module: &EcoString,
     ) -> FunctionId {
@@ -87,7 +87,7 @@ impl Generator<'_> {
     fn code_checked_float_to_int(
         &mut self,
         name: &str,
-        builtin: BuiltinFunctionExternal,
+        builtin: CompilerBuiltin,
         function: &TypedFunction,
         module: &EcoString,
     ) -> FunctionId {
@@ -97,7 +97,7 @@ impl Generator<'_> {
         let result = self.wasm_local(float_vt);
         let mut code = Function::new(self, name, &[x], &[int_vt]);
         let mut instructions = code.extend_instructions(self);
-        if builtin == BuiltinFunctionExternal::FloatRound {
+        if builtin == CompilerBuiltin::FloatRound {
             self.push_float_rounded(&mut instructions, x);
         } else {
             let _ = instructions.local_get(x).float_trunc();

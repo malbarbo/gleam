@@ -42,9 +42,9 @@ impl<'a> Generator<'a> {
     /// The `hash` external with the type `fn(T) -> Int`.
     pub(super) fn function_hash_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
         let arg_type = only_param(fn_type);
-        let builtin =
-            BuiltinFunction::HashExternal(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        self.get_function_builtin(builtin, |s| s.code_hash_external(&arg_type))
+        let generated =
+            GeneratedFunction::HashExternal(self.val_type(&arg_type), TypeKey::new(&arg_type));
+        self.function_generated(generated, |s| s.code_hash_external(&arg_type))
     }
 
     fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {
@@ -102,7 +102,7 @@ impl<'a> Generator<'a> {
 
     /// `(i64) -> i32`: the two halves xored.
     fn function_fold_i64(&mut self) -> FunctionId {
-        self.get_function_builtin(BuiltinFunction::FoldI64, |s| {
+        self.function_generated(GeneratedFunction::FoldI64, |s| {
             // params
             let value = s.wasm_local(ValType::I64);
             let mut function = Function::new(s, "_fold_i64", &[value], &[ValType::I32]);
@@ -133,9 +133,10 @@ impl<'a> Generator<'a> {
                 self.function_hash(&type_, |s| s.code_array_hash(&element))
             }
             ValueKind::Struct { custom_type, args } => {
-                let builtin = BuiltinFunction::Hash(self.val_type(&type_), TypeKey::new(&type_));
+                let generated =
+                    GeneratedFunction::Hash(self.val_type(&type_), TypeKey::new(&type_));
                 let struct_type = type_.clone();
-                self.get_function_constructor(builtin, &type_, 0, move |s| {
+                self.function_generated_when_constructed(generated, &type_, 0, move |s| {
                     let record = s.struct_record(&struct_type, &custom_type, &args);
                     s.code_record_hash(record)
                 })
@@ -155,13 +156,13 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
         code: impl FnOnce(&mut Self) -> FunctionId,
     ) -> FunctionId {
-        let builtin = BuiltinFunction::Hash(self.val_type(type_), TypeKey::new(type_));
-        self.get_function_builtin(builtin, code)
+        let generated = GeneratedFunction::Hash(self.val_type(type_), TypeKey::new(type_));
+        self.function_generated(generated, code)
     }
 
     /// The finalizer of MurmurHash3, `(i32) -> i32`.
     pub(super) fn function_hash_mix(&mut self) -> FunctionId {
-        self.get_function_builtin(BuiltinFunction::HashMix, |s| s.code_hash_mix())
+        self.function_generated(GeneratedFunction::HashMix, |s| s.code_hash_mix())
     }
 
     fn code_hash_mix(&mut self) -> FunctionId {
@@ -279,9 +280,9 @@ impl<'a> Generator<'a> {
     /// `_hash_into(T)` of a union: `fn(T, h) -> h`, combining the hash of the
     /// value into `h`.
     fn function_union_hash_into(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let builtin = BuiltinFunction::HashInto(self.val_type(type_), TypeKey::new(type_));
+        let generated = GeneratedFunction::HashInto(self.val_type(type_), TypeKey::new(type_));
         let type_ = type_.clone();
-        self.get_function_builtin(builtin, |s| s.code_union_hash_into(&type_))
+        self.function_generated(generated, |s| s.code_union_hash_into(&type_))
     }
 
     /// Dispatches on the tag to the `_hash_into` of the variant, with a tail
@@ -294,9 +295,9 @@ impl<'a> Generator<'a> {
             &args,
             |s, index, constructor, record| {
                 let key = TypeKey::variant(type_, &constructor.name);
-                let builtin = BuiltinFunction::HashInto(val_type_ref(record.type_id), key);
+                let generated = GeneratedFunction::HashInto(val_type_ref(record.type_id), key);
                 let parent = type_.clone();
-                s.get_function_constructor(builtin, type_, index, move |s| {
+                s.function_generated_when_constructed(generated, type_, index, move |s| {
                     s.code_variant_hash_into(record, index as i32, &parent)
                 })
             },
