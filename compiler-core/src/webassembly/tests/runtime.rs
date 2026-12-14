@@ -36,6 +36,9 @@ fn insert_all(list: List(#(k, v)), dict: Dict(k, v)) -> Dict(k, v) {
 
 @external(webassembly, "builtins", "dict_delete")
 pub fn delete(dict: Dict(k, v), key: k) -> Dict(k, v)
+
+@external(webassembly, "builtins", "dict_combine")
+pub fn combine(a: Dict(k, v), b: Dict(k, v), fun: fn(v, v) -> v) -> Dict(k, v)
 "#;
 
 #[track_caller]
@@ -61,6 +64,35 @@ pub fn main() {
   let assert Ok("one") = dict.get(d, 1)
   let assert Error(Nil) = dict.get(d, 3)
   let assert 1 = dict.size(dict.delete(d, 1))
+}
+"#,
+    );
+}
+
+/// The function takes the value of the first dict before the one of the
+/// second, whichever is smaller.
+#[test]
+fn dict_combine_order_of_the_arguments() {
+    let _ = run_dict(
+        r#"
+import dict
+
+pub fn main() {
+  let small = dict.from_list([#(1, "a"), #(2, "b")])
+  let big = dict.from_list([#(2, "c"), #(3, "d"), #(4, "e")])
+  let join = fn(a, b) { a <> b }
+
+  let d = dict.combine(small, big, join)
+  let assert 4 = dict.size(d)
+  let assert Ok("a") = dict.get(d, 1)
+  let assert Ok("bc") = dict.get(d, 2)
+  let assert Ok("d") = dict.get(d, 3)
+
+  let d = dict.combine(big, small, join)
+  let assert 4 = dict.size(d)
+  let assert Ok("a") = dict.get(d, 1)
+  let assert Ok("cb") = dict.get(d, 2)
+  let assert Ok("d") = dict.get(d, 3)
 }
 "#,
     );
