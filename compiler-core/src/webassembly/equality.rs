@@ -8,21 +8,21 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(super) enum Eq {
+pub(super) enum EqMethod {
     Number(WasmNumber),
     Ref,
     Call(FunctionId),
 }
 
 impl<'a, 'b> Instructions<'a, 'b> {
-    pub(super) fn eq(&mut self, eq: Eq) -> &mut Self {
+    pub(super) fn eq(&mut self, eq: EqMethod) -> &mut Self {
         let op = match eq {
-            Eq::Number(WasmNumber::I32) => BinaryOp::I32Eq,
-            Eq::Number(WasmNumber::I64) => BinaryOp::I64Eq,
-            Eq::Number(WasmNumber::F32) => BinaryOp::F32Eq,
-            Eq::Number(WasmNumber::F64) => BinaryOp::F64Eq,
-            Eq::Ref => return self.ref_eq(),
-            Eq::Call(function) => return self.call(function),
+            EqMethod::Number(WasmNumber::I32) => BinaryOp::I32Eq,
+            EqMethod::Number(WasmNumber::I64) => BinaryOp::I64Eq,
+            EqMethod::Number(WasmNumber::F32) => BinaryOp::F32Eq,
+            EqMethod::Number(WasmNumber::F64) => BinaryOp::F64Eq,
+            EqMethod::Ref => return self.ref_eq(),
+            EqMethod::Call(function) => return self.call(function),
         };
         let _ = self.seq.as_mut().binop(op);
         self
@@ -30,33 +30,35 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     /// `[a, b] -> [Bool]`, returning the result: a tail call when the
     /// equality is a call.
-    fn eq_tail(&mut self, eq: Eq) -> &mut Self {
+    fn eq_tail(&mut self, eq: EqMethod) -> &mut Self {
         match eq {
-            Eq::Call(function) => self.return_call(function),
-            Eq::Number(_) | Eq::Ref => self.eq(eq),
+            EqMethod::Call(function) => self.return_call(function),
+            EqMethod::Number(_) | EqMethod::Ref => self.eq(eq),
         }
     }
 }
 
 impl<'a> Generator<'a> {
-    pub(super) fn function_eq(&mut self, type_: &Arc<Type>) -> Eq {
+    pub(super) fn eq_method(&mut self, type_: &Arc<Type>) -> EqMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return Eq::Number(self.repr.int.number()),
-            ValueKind::Float => return Eq::Number(self.repr.float.number()),
-            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Eq::Number(WasmNumber::I32),
-            ValueKind::Number(number) => return Eq::Number(number),
+            ValueKind::Int => return EqMethod::Number(self.repr.int.number()),
+            ValueKind::Float => return EqMethod::Number(self.repr.float.number()),
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => {
+                return EqMethod::Number(WasmNumber::I32);
+            }
+            ValueKind::Number(number) => return EqMethod::Number(number),
             // Functions are equal when they are the same closure.
-            ValueKind::Function { .. } => return Eq::Ref,
+            ValueKind::Function { .. } => return EqMethod::Ref,
             ValueKind::Runtime(runtime_type) => {
                 self.function_hook(runtime_type, Hook::Equal, &type_)
             }
-            ValueKind::String => self.function_equal(&type_, Self::code_string_eq),
-            ValueKind::Tuple(types) => self.function_equal(&type_, |s| {
+            ValueKind::String => self.function_eq(&type_, Self::code_string_eq),
+            ValueKind::Tuple(types) => self.function_eq(&type_, |s| {
                 let record = s.tuple_record(types);
                 s.code_record_eq(record, None)
             }),
-            ValueKind::Array(element) => self.function_equal(&type_, |s| s.code_array_eq(&element)),
+            ValueKind::Array(element) => self.function_eq(&type_, |s| s.code_array_eq(&element)),
             ValueKind::Struct { custom_type, args } => {
                 let builtin = BuiltinFunction::Equal(self.val_type(&type_), TypeKey::new(&type_));
                 let parent = type_.clone();
@@ -66,18 +68,18 @@ impl<'a> Generator<'a> {
                 })
             }
             ValueKind::Union { custom_type, args } => {
-                self.function_equal(&type_, |s| s.code_union_eq(&type_, &custom_type, &args))
+                self.function_eq(&type_, |s| s.code_union_eq(&type_, &custom_type, &args))
             }
-            ValueKind::Never => self.function_equal(&type_, |s| {
+            ValueKind::Never => self.function_eq(&type_, |s| {
                 let val_type = s.val_type(&type_);
                 s.code_never(&[val_type, val_type], &[BOOL_VALTYPE])
             }),
         };
-        Eq::Call(function)
+        EqMethod::Call(function)
     }
 
     /// The function that compares values of `type_`, with the body of `code`.
-    fn function_equal(
+    fn function_eq(
         &mut self,
         type_: &Arc<Type>,
         code: impl FnOnce(&mut Self) -> FunctionId,
@@ -121,7 +123,7 @@ impl<'a> Generator<'a> {
             .chain(last.and_then(|last| fields.get(last).map(|field| (last, field))));
         for (index, (type_, field_index)) in order {
             let field_index = *field_index;
-            let eq = self.function_eq(type_);
+            let eq = self.eq_method(type_);
             let _ = instructions
                 .local_get(a)
                 .struct_get(type_index, field_index)

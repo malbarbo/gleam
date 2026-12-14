@@ -113,11 +113,11 @@ impl Generator<'_> {
                 instructions.call(concat)
             }
             BinOp::Eq => {
-                let eq = self.function_eq(&left.type_());
+                let eq = self.eq_method(&left.type_());
                 instructions.eq(eq)
             }
             BinOp::NotEq => {
-                let eq = self.function_eq(&left.type_());
+                let eq = self.eq_method(&left.type_());
                 instructions.eq(eq).bool_not()
             }
         };

@@ -461,7 +461,7 @@ impl<'a> Generator<'a> {
     pub(super) fn code_array_eq(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
         let array_vt = val_type_ref(array_index);
-        let eq = self.function_eq(element);
+        let eq = self.eq_method(element);
         // params
         let a = self.wasm_local(array_vt);
         let b = self.wasm_local(array_vt);
@@ -511,7 +511,7 @@ impl<'a> Generator<'a> {
     pub(super) fn code_array_hash(&mut self, element: &Arc<Type>) -> FunctionId {
         let array_index = self.array_type_index(element);
         let array_vt = val_type_ref(array_index);
-        let hash = self.function_hash(element);
+        let hash = self.hash_method(element);
         let mix = self.function_hash_mix();
         // params
         let array = self.wasm_local(array_vt);
@@ -531,7 +531,7 @@ impl<'a> Generator<'a> {
                     let _ = loop_s
                         .hash_combine(h, |item| {
                             let _ = item.local_get(array).local_get(i).array_get(array_index);
-                            self.hash_instructions(item, hash);
+                            self.push_hash(item, hash);
                         })
                         .i32_inc(i);
                 },

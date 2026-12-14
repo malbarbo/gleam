@@ -405,7 +405,7 @@ impl<'a> Generator<'a> {
 
     /// `(anyref, anyref) -> i32`: the equality of two boxed values of type `T`.
     fn code_dynamic_equal(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let eq = self.function_eq(type_);
+        let eq = self.eq_method(type_);
         // params
         let a = self.wasm_local(ANYREF);
         let b = self.wasm_local(ANYREF);
@@ -422,7 +422,7 @@ impl<'a> Generator<'a> {
 
     /// `(anyref) -> Int`: the hash of a boxed value of type `T`.
     fn code_dynamic_hash(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let hash = self.function_hash(type_);
+        let hash = self.hash_method(type_);
         let int_vt = self.repr.int.val_type();
         // params
         let value = self.wasm_local(ANYREF);
@@ -430,7 +430,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
-        self.hash_instructions(&mut instructions, hash);
+        self.push_hash(&mut instructions, hash);
         let _ = instructions.i32_to_int();
         function.finish(self)
     }

@@ -177,7 +177,7 @@ impl<'a> Generator<'a> {
             }
             Pattern::String { value, .. } => {
                 let index = self.string_index(value);
-                let eq = self.function_eq(&type_::string());
+                let eq = self.eq_method(&type_::string());
                 let _ = instructions
                     .global_as_non_null(index)
                     .eq(eq)

@@ -15,7 +15,7 @@ pub(super) const HASH: &str = "hash";
 /// How to hash a value of a type: inline for the types that are numbers in
 /// wasm, by calling a generated function otherwise.
 #[derive(Clone, Copy)]
-pub(super) enum Hash {
+pub(super) enum HashMethod {
     /// The bits of a float.
     Number(WasmNumber),
     /// A function is equal only to the same closure, which has no stable value
@@ -48,7 +48,7 @@ impl<'a> Generator<'a> {
     }
 
     fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {
-        let hash = self.function_hash(arg_type);
+        let hash = self.hash_method(arg_type);
         let arg_vt = self.val_type(arg_type);
         let int_vt = self.repr.int.val_type();
         // params
@@ -56,32 +56,28 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "_hash", &[value], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
-        self.hash_instructions(&mut instructions, hash);
+        self.push_hash(&mut instructions, hash);
         let _ = instructions.i32_to_int();
         function.finish(self)
     }
 
     /// `[value] -> [i32]`.
-    pub(super) fn hash_instructions(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        hash: Hash,
-    ) {
+    pub(super) fn push_hash(&mut self, instructions: &mut Instructions<'_, '_>, hash: HashMethod) {
         let mix = self.function_hash_mix();
         let _ = match hash {
-            Hash::Number(WasmNumber::I32) => instructions.call(mix),
-            Hash::Constant => instructions.drop().i32_const(SEED),
-            Hash::Number(WasmNumber::I64) => {
+            HashMethod::Number(WasmNumber::I32) => instructions.call(mix),
+            HashMethod::Constant => instructions.drop().i32_const(SEED),
+            HashMethod::Number(WasmNumber::I64) => {
                 let fold = self.function_fold_i64();
                 instructions.call(fold).call(mix)
             }
             // `-0.0 + 0.0` is `0.0`, as `0.0 == -0.0`
-            Hash::Number(WasmNumber::F32) => instructions
+            HashMethod::Number(WasmNumber::F32) => instructions
                 .f32_const(0.0)
                 .f32_add()
                 .f32_reinterpret()
                 .call(mix),
-            Hash::Number(WasmNumber::F64) => {
+            HashMethod::Number(WasmNumber::F64) => {
                 let fold = self.function_fold_i64();
                 instructions
                     .f64_const(0.0)
@@ -90,8 +86,8 @@ impl<'a> Generator<'a> {
                     .call(fold)
                     .call(mix)
             }
-            Hash::Call(function) => instructions.call(function),
-            Hash::Hook(function) => {
+            HashMethod::Call(function) => instructions.call(function),
+            HashMethod::Hook(function) => {
                 let _ = instructions.call(function);
                 match self.repr.int {
                     WasmInt::I32 => instructions,
@@ -115,24 +111,26 @@ impl<'a> Generator<'a> {
         })
     }
 
-    pub(super) fn function_hash(&mut self, type_: &Arc<Type>) -> Hash {
+    pub(super) fn hash_method(&mut self, type_: &Arc<Type>) -> HashMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return Hash::Number(self.repr.int.number()),
-            ValueKind::Float => return Hash::Number(self.repr.float.number()),
-            ValueKind::Number(number) => return Hash::Number(number),
-            ValueKind::UtfCodepoint | ValueKind::Enum(_) => return Hash::Number(WasmNumber::I32),
-            ValueKind::Function { .. } => return Hash::Constant,
-            ValueKind::Runtime(runtime_type) => {
-                return Hash::Hook(self.function_hook(runtime_type, Hook::Hash, &type_));
+            ValueKind::Int => return HashMethod::Number(self.repr.int.number()),
+            ValueKind::Float => return HashMethod::Number(self.repr.float.number()),
+            ValueKind::Number(number) => return HashMethod::Number(number),
+            ValueKind::UtfCodepoint | ValueKind::Enum(_) => {
+                return HashMethod::Number(WasmNumber::I32);
             }
-            ValueKind::String => self.function_hash_of(&type_, Self::code_string_hash),
-            ValueKind::Tuple(types) => self.function_hash_of(&type_, |s| {
+            ValueKind::Function { .. } => return HashMethod::Constant,
+            ValueKind::Runtime(runtime_type) => {
+                return HashMethod::Hook(self.function_hook(runtime_type, Hook::Hash, &type_));
+            }
+            ValueKind::String => self.function_hash(&type_, Self::code_string_hash),
+            ValueKind::Tuple(types) => self.function_hash(&type_, |s| {
                 let record = s.tuple_record(types);
                 s.code_record_hash(record)
             }),
             ValueKind::Array(element) => {
-                self.function_hash_of(&type_, |s| s.code_array_hash(&element))
+                self.function_hash(&type_, |s| s.code_array_hash(&element))
             }
             ValueKind::Struct { custom_type, args } => {
                 let builtin = BuiltinFunction::Hash(self.val_type(&type_), TypeKey::new(&type_));
@@ -142,17 +140,17 @@ impl<'a> Generator<'a> {
                     s.code_record_hash(record)
                 })
             }
-            ValueKind::Union { .. } => self.function_hash_of(&type_, |s| s.code_union_hash(&type_)),
-            ValueKind::Never => self.function_hash_of(&type_, |s| {
+            ValueKind::Union { .. } => self.function_hash(&type_, |s| s.code_union_hash(&type_)),
+            ValueKind::Never => self.function_hash(&type_, |s| {
                 let val_type = s.val_type(&type_);
                 s.code_never(&[val_type], &[ValType::I32])
             }),
         };
-        Hash::Call(function)
+        HashMethod::Call(function)
     }
 
     /// The function that hashes a value of `type_`, with the body of `code`.
-    fn function_hash_of(
+    fn function_hash(
         &mut self,
         type_: &Arc<Type>,
         code: impl FnOnce(&mut Self) -> FunctionId,
@@ -244,7 +242,7 @@ impl<'a> Generator<'a> {
         let hashes = record
             .fields
             .iter()
-            .map(|field| (field.index, self.function_hash(&field.type_)))
+            .map(|field| (field.index, self.hash_method(&field.type_)))
             .collect_vec();
         let mut function = Function::new(self, "_hash_composite", &[value], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
@@ -254,7 +252,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions
                     .local_get(value)
                     .field_get(record.type_index, field);
-                self.hash_instructions(instructions, hash);
+                self.push_hash(instructions, hash);
             });
         }
         let _ = instructions.local_get(h).call(mix);
@@ -314,7 +312,7 @@ impl<'a> Generator<'a> {
             let hashes = self
                 .variant_record(type_, &custom_type, null_tag, &args)
                 .types()
-                .map(|type_| self.function_hash(type_))
+                .map(|type_| self.hash_method(type_))
                 .collect_vec();
             let _ = instructions.local_get(value).ref_is_null().if_(|body| {
                 let _ = body.hash_combine(h, |body| {
@@ -323,7 +321,7 @@ impl<'a> Generator<'a> {
                 for hash in hashes {
                     let _ = body.hash_combine(h, |body| {
                         let _ = body.i32_const(0);
-                        self.hash_instructions(body, hash);
+                        self.push_hash(body, hash);
                     });
                 }
                 let _ = body.local_get(h).return_();
@@ -356,7 +354,7 @@ impl<'a> Generator<'a> {
             .iter()
             .enumerate()
             .filter(|(position, _)| Some(*position) != last)
-            .map(|(_, field)| (field.index, self.function_hash(&field.type_)))
+            .map(|(_, field)| (field.index, self.hash_method(&field.type_)))
             .collect_vec();
         let mut function = Function::new(self, "_hash_into_variant", &[value, h], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
@@ -366,7 +364,7 @@ impl<'a> Generator<'a> {
         for (field, hash) in hashes {
             let _ = instructions.hash_combine(h, |instructions| {
                 let _ = instructions.local_get(value).field_get(type_index, field);
-                self.hash_instructions(instructions, hash);
+                self.push_hash(instructions, hash);
             });
         }
         if let Some(last) = last.and_then(|last| fields.get(last)) {
