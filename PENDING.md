@@ -14,9 +14,9 @@ What is open, one line each, with where its detail lives.
   `Generator`, the repeated decisions, and the names and params. The first four
   are done, in `plans/done/003-builtins-interface.md`,
   `plans/done/004-split-files.md`, `plans/done/005-types-and-state.md` and
-  `plans/done/006-repeated-decisions.md`. The last has no plan yet.
-  The findings of the review of 2026-10-29 that still hold are the input, in
-  `plans/review-findings.md`.
+  `plans/done/006-repeated-decisions.md`. The plan of the last is
+  `plans/007-names-and-params.md`. The findings of the review of 2026-10-29
+  that still hold are the input, in `plans/review-findings.md`.
 - **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
   and a `Stdio` too, in `engine/src/gleam.rs`, and `engine/build.rs` has to fix
   the commit of `gleam-stdlib` that goes with the one of the compiler. It waits
