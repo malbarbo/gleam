@@ -84,7 +84,7 @@ impl Generator<'_> {
         last: bool,
     ) {
         let size = SegmentSize::Constant(bits.size());
-        check_room(instructions, matching, &size, last);
+        check_room(instructions, matching, size, last);
         if bits.size() == 0 {
             // Nothing to compare.
         } else if bits.size() < instructions.int_bits() as u64 {
@@ -100,7 +100,7 @@ impl Generator<'_> {
                 ],
                 type_::int(),
             );
-            push_read_arguments(instructions, matching, &size);
+            push_read_arguments(instructions, matching, size);
             let _ = instructions
                 .bool_const(false)
                 .bool_const(false)
@@ -124,7 +124,7 @@ impl Generator<'_> {
                 .br_if(matching.match_.fail_target);
         }
         if !last {
-            self.advance(instructions, matching, &size);
+            self.advance(instructions, matching, size);
         }
     }
 
@@ -169,7 +169,7 @@ impl Generator<'_> {
         };
         let size = match size {
             Some(size) => {
-                check_room(instructions, matching, &size, last);
+                check_room(instructions, matching, size, last);
                 size
             }
             None => {
@@ -179,7 +179,7 @@ impl Generator<'_> {
         };
         // A float is read even when discarded, as it must be finite.
         if !value.is_discard() || matches!(kind, SegmentKind::Float(_)) {
-            self.read_segment(instructions, matching, segment, kind, &size);
+            self.read_segment(instructions, matching, segment, kind, size);
             if let Pattern::Float { value, .. } = value {
                 self.match_float_bits(instructions, matching, value);
             } else {
@@ -187,7 +187,7 @@ impl Generator<'_> {
             }
         }
         if !last {
-            self.advance(instructions, matching, &size);
+            self.advance(instructions, matching, size);
         }
     }
 
@@ -246,7 +246,7 @@ impl Generator<'_> {
         matching: &BitArrayMatch<'_>,
         segment: &TypedPatternBitArraySegment,
         kind: SegmentKind,
-        size: &SegmentSize,
+        size: SegmentSize,
     ) {
         let name = match kind {
             SegmentKind::Int(_) => "bit_array_read_int",
@@ -348,14 +348,14 @@ impl Generator<'_> {
             SegmentSize::Local(local)
         };
         if last {
-            check_room(instructions, matching, &size, true);
+            check_room(instructions, matching, size, true);
         }
         if !value.is_discard() {
             let _ = instructions.local_get(codepoint).int_to_i32();
             self.match_pattern(instructions, matching.match_, value);
         }
         if !last {
-            self.advance(instructions, matching, &size);
+            self.advance(instructions, matching, size);
         }
     }
 
@@ -459,15 +459,15 @@ impl Generator<'_> {
     }
 
     /// Returns `true` if the module checks `Int` overflow and the integer of
-    /// `size` bits that `value` binds may not fit in an `Int`, `false` otherwise. A literal that is read does not match when it does
-    /// not fit.
-    fn read_can_overflow(&self, value: &TypedPattern, size: &SegmentSize, signed: bool) -> bool {
+    /// `size` bits that `value` binds may not fit in an `Int`, `false`
+    /// otherwise. A literal that is read does not match when it does not fit.
+    fn read_can_overflow(&self, value: &TypedPattern, size: SegmentSize, signed: bool) -> bool {
         let int_bits = self.base.int.bits() as u64;
         self.checks_int_overflow()
             && !matches!(value, Pattern::Int { .. })
             && match size {
-                SegmentSize::Constant(size) if signed => *size > int_bits,
-                SegmentSize::Constant(size) => *size >= int_bits,
+                SegmentSize::Constant(size) if signed => size > int_bits,
+                SegmentSize::Constant(size) => size >= int_bits,
                 SegmentSize::Local(_) => true,
             }
     }
@@ -478,7 +478,7 @@ impl Generator<'_> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &BitArrayMatch<'_>,
-        size: &SegmentSize,
+        size: SegmentSize,
         endianness: Endianness,
         segment: &TypedPatternBitArraySegment,
     ) {
@@ -522,21 +522,20 @@ impl Generator<'_> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
-        size: &SegmentSize,
+        size: SegmentSize,
     ) {
         match size {
             SegmentSize::Constant(size) => {
-                matching.position.constant =
-                    (matching.position.constant + *size).min(self.int_max())
+                matching.position.constant = (matching.position.constant + size).min(self.int_max())
             }
             SegmentSize::Local(size) => {
                 matching.position.local = Some(match matching.position.local {
-                    None => *size,
+                    None => size,
                     Some(position) => {
                         let local = self.wasm_local(self.base.int.val_type());
                         let _ = instructions
                             .local_get(position)
-                            .local_get(*size)
+                            .local_get(size)
                             .int_add()
                             .local_set(local);
                         local
@@ -553,7 +552,7 @@ impl Generator<'_> {
 fn check_room(
     instructions: &mut Instructions<'_, '_>,
     matching: &BitArrayMatch<'_>,
-    size: &SegmentSize,
+    size: SegmentSize,
     last: bool,
 ) {
     let _ = instructions.local_get(matching.size);
@@ -575,7 +574,7 @@ fn check_room(
 fn push_read_arguments(
     instructions: &mut Instructions<'_, '_>,
     matching: &BitArrayMatch<'_>,
-    size: &SegmentSize,
+    size: SegmentSize,
 ) {
     push_bits_at(instructions, matching);
     push_size(instructions, size);

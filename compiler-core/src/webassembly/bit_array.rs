@@ -318,6 +318,7 @@ enum SizeOption {
     Local(LocalId),
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum SegmentSize {
     Constant(u64),
     Local(LocalId),
@@ -644,7 +645,7 @@ impl Generator<'_> {
             };
             if takes_size {
                 arguments.push(type_::int());
-                push_size(instructions, &part.size);
+                push_size(instructions, part.size);
             }
             if let Some(endianness) = part.kind.endianness() {
                 arguments.push(type_::bool());
@@ -720,7 +721,8 @@ impl Generator<'_> {
         // The size is computed in place when it is simple, and otherwise by a
         // function of the runtime, from the value and the size option, if
         // any.
-        match (kind, &size) {
+        let size = size.as_ref();
+        match (kind, size) {
             (SegmentKind::Int(_), None) => return Some(Segment::constant(value, 8, kind)),
             (SegmentKind::Float(_), None) => return Some(Segment::constant(value, 64, kind)),
             (SegmentKind::Codepoint(Encoding::Utf32(_)), _) => {
@@ -766,39 +768,19 @@ impl Generator<'_> {
                 push_codepoint_size(instructions, value, false, encoding);
             }
             (SegmentKind::Float(_), Some(_)) => {
-                self.push_runtime_segment_size(
-                    instructions,
-                    "bit_array_float_size",
-                    None,
-                    size.as_ref(),
-                );
+                self.push_runtime_segment_size(instructions, "bit_array_float_size", None, size);
             }
             (SegmentKind::Bits, Some(_)) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(
-                    instructions,
-                    "bit_array_bits_size",
-                    value,
-                    size.as_ref(),
-                );
+                self.push_runtime_segment_size(instructions, "bit_array_bits_size", value, size);
             }
             (SegmentKind::String(Encoding::Utf16(_)), _) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(
-                    instructions,
-                    "bit_array_utf16_size",
-                    value,
-                    size.as_ref(),
-                );
+                self.push_runtime_segment_size(instructions, "bit_array_utf16_size", value, size);
             }
             (SegmentKind::String(Encoding::Utf32(_)), _) => {
                 let value = Some((value, kind));
-                self.push_runtime_segment_size(
-                    instructions,
-                    "bit_array_utf32_size",
-                    value,
-                    size.as_ref(),
-                );
+                self.push_runtime_segment_size(instructions, "bit_array_utf32_size", value, size);
             }
         }
         let local = self.wasm_local(self.base.int.val_type());
@@ -936,9 +918,9 @@ pub(super) fn push_is_little(instructions: &mut Instructions<'_, '_>, endianness
     let _ = instructions.bool_const(!endianness.is_big());
 }
 
-pub(super) fn push_size(instructions: &mut Instructions<'_, '_>, size: &SegmentSize) {
+pub(super) fn push_size(instructions: &mut Instructions<'_, '_>, size: SegmentSize) {
     let _ = match size {
-        SegmentSize::Constant(size) => instructions.int_const(&(*size).into()),
-        SegmentSize::Local(size) => instructions.local_get(*size),
+        SegmentSize::Constant(size) => instructions.int_const(&size.into()),
+        SegmentSize::Local(size) => instructions.local_get(size),
     };
 }
