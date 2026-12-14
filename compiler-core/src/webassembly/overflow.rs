@@ -98,7 +98,7 @@ impl Generator<'_> {
         let mut code = Function::new(self, name, &[x], &[int_vt]);
         let mut instructions = code.extend_instructions(self);
         if builtin == BuiltinFunctionExternal::FloatRound {
-            self.float_rounded(&mut instructions, x);
+            self.push_float_rounded(&mut instructions, x);
         } else {
             let _ = instructions.local_get(x).float_trunc();
         }

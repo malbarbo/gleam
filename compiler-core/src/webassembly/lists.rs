@@ -69,7 +69,7 @@ impl Generator<'_> {
 
     /// Pushes the list of type `list_type` with `elements` and then `tail`, the
     /// empty list without it. `push` evaluates each one of them.
-    pub(super) fn list_literal<V>(
+    pub(super) fn push_list<V>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         list_type: &Arc<Type>,

@@ -32,14 +32,14 @@ impl<'a> Generator<'a> {
                         scope = scope.insert_local(info.hidden_name(&capture.name), local);
                     }
                     if info.is_value && !captures.is_empty() {
-                        self.local_function_value(&scope, instructions, &info);
+                        self.push_local_function_value(&scope, instructions, &info);
                         let val_type = self.val_type(&info.type_());
                         let local = self.wasm_local(val_type);
                         let _ = instructions.local_set(local);
                         scope = scope.insert_local(info.closure_name(), local);
                     }
                     if rest.is_empty() {
-                        self.local_function_value(&scope, instructions, &info);
+                        self.push_local_function_value(&scope, instructions, &info);
                     }
                 }
                 Statement::Assignment(assignment)
@@ -70,7 +70,7 @@ impl<'a> Generator<'a> {
         self.restore_call_line(line);
     }
 
-    pub(super) fn _expression(
+    pub(super) fn push_expression(
         &mut self,
         scope: Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -78,11 +78,11 @@ impl<'a> Generator<'a> {
         tail: bool,
     ) {
         let line = self.set_call_line(Some(expression.location().start));
-        self.expression_code(scope, instructions, expression, tail);
+        self.push_expression_without_line(scope, instructions, expression, tail);
         self.restore_call_line(line);
     }
 
-    fn expression_code(
+    fn push_expression_without_line(
         &mut self,
         scope: Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -110,7 +110,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let tail = tail.as_deref();
-                self.list_literal(
+                self.push_list(
                     instructions,
                     type_,
                     elements,
@@ -209,16 +209,16 @@ impl<'a> Generator<'a> {
                 name, constructor, ..
             } => match &constructor.variant {
                 ValueConstructorVariant::LocalVariable { location, .. } => {
-                    self.local_variable(&scope, instructions, name, *location);
+                    self.push_local_variable(&scope, instructions, name, *location);
                 }
                 ValueConstructorVariant::ModuleConstant { literal, .. } => {
-                    self.constant_value(instructions, literal, &expression.type_());
+                    self.push_constant_as(instructions, literal, &expression.type_());
                 }
                 ValueConstructorVariant::ModuleFn { module, name, .. } => {
-                    self.function_value(instructions, module, name, &expression.type_());
+                    self.push_function_value(instructions, module, name, &expression.type_());
                 }
                 ValueConstructorVariant::Record { name, .. } => {
-                    self.constructor_value(instructions, name, &expression.type_());
+                    self.push_constructor_value(instructions, name, &expression.type_());
                 }
             },
             TypedExpr::Call { fun, arguments, .. } => {
@@ -242,7 +242,7 @@ impl<'a> Generator<'a> {
                     let _ = instructions.global_get(closure);
                 } else {
                     let locals = self.captures_locals(&scope, &captures);
-                    self.closure_new(instructions, &closure, id, &captures, locals);
+                    self.push_new_closure(instructions, &closure, id, &captures, locals);
                 }
             }
             TypedExpr::Case {
@@ -295,13 +295,13 @@ impl<'a> Generator<'a> {
                 ..
             } => match constructor {
                 ModuleValueConstructor::Fn { .. } => {
-                    self.function_value(instructions, module_name, label, &expression.type_());
+                    self.push_function_value(instructions, module_name, label, &expression.type_());
                 }
                 ModuleValueConstructor::Record { name, .. } => {
-                    self.constructor_value(instructions, name, &expression.type_());
+                    self.push_constructor_value(instructions, name, &expression.type_());
                 }
                 ModuleValueConstructor::Constant { literal, .. } => {
-                    self.constant_value(instructions, literal, &expression.type_());
+                    self.push_constant_as(instructions, literal, &expression.type_());
                 }
             },
             TypedExpr::Invalid { .. } => {
@@ -479,7 +479,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The value of the local variable `name`, defined at `definition`.
-    pub(super) fn local_variable(
+    pub(super) fn push_local_variable(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -491,14 +491,14 @@ impl<'a> Generator<'a> {
                 info.is_value,
                 "local function {name} used as a value is not marked as one"
             );
-            self.local_function_value(scope, instructions, &info);
+            self.push_local_function_value(scope, instructions, &info);
         } else {
             let _ = instructions.local_get(scope.local(name));
         }
     }
 
     /// The closure of the function `name` of the module `module`.
-    fn function_value(
+    fn push_function_value(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         module: &EcoString,
@@ -511,7 +511,7 @@ impl<'a> Generator<'a> {
 
     /// The value of the constructor `name`, which is a closure when it has
     /// fields.
-    fn constructor_value(
+    fn push_constructor_value(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         name: &EcoString,

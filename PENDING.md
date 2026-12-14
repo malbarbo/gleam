@@ -37,7 +37,7 @@ What is open, one line each, with where its detail lives.
   `i32.popcnt` and `i64.popcnt`. Measure the operations of `Dict` before and
   after.
 - **The struct of a record constant** is made in two places: `record_constant`
-  for the one of a module, and `_constant` for one inside another value. To
+  for the one of a module, and `push_constant` for one inside another value. To
   send the first through `add_evaluated_const` would leave one, but changes the
   code of the programs.
 
@@ -70,7 +70,7 @@ What is open, one line each, with where its detail lives.
   `int_overflow = "fail"`: the smallest `Int` divided by -1 does not match, and
   in an expression or a guard it fails.
 - **A constant of a custom type or a list is made again in each use**:
-  `constant_value` writes the code of its value, and not the global of the
+  `push_constant_as` writes the code of its value, and not the global of the
   constant, which only other constants read.
 
 ## Checks

@@ -98,7 +98,7 @@ impl<'a> Generator<'a> {
             .filter(|(pattern, _)| !pattern.is_discard())
         {
             let _ = block_b.local_get(*subject_local);
-            self._pattern(&mut match_, block_b, pattern);
+            self.match_pattern(&mut match_, block_b, pattern);
         }
         // All patterns matched — check guard if present
         if let Some(guard) = guard {
@@ -169,7 +169,7 @@ impl<'a> Generator<'a> {
         scope
     }
 
-    pub(super) fn _clause_guard(
+    pub(super) fn push_clause_guard(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -234,7 +234,7 @@ impl<'a> Generator<'a> {
                 definition_location,
                 ..
             } => {
-                self.local_variable(scope, instructions, name, *definition_location);
+                self.push_local_variable(scope, instructions, name, *definition_location);
             }
             ClauseGuard::TupleIndex { tuple, index, .. } => {
                 let types = tuple.type_().tuple_types().expect("tuple type");
@@ -251,7 +251,7 @@ impl<'a> Generator<'a> {
                 self.record_field_get(instructions, &container.type_(), index);
             }
             ClauseGuard::ModuleSelect { literal, type_, .. } => {
-                self.constant_value(instructions, literal, type_);
+                self.push_constant_as(instructions, literal, type_);
             }
             ClauseGuard::Invalid { .. } => {
                 panic!("invalid guards should not reach code generation")

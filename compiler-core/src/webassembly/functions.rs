@@ -249,12 +249,7 @@ impl<'a> Generator<'a> {
             (Some(closure), [closure_local]) => {
                 // Copy the captures from the environment to their locals
                 let captures_locals = self.wasm_locals(&captures_val_types);
-                self.closure_environment_values(
-                    &mut instructions,
-                    &closure,
-                    *closure_local,
-                    captures,
-                );
+                self.push_environment_values(&mut instructions, &closure, *closure_local, captures);
                 for local in captures_locals.iter().rev() {
                     let _ = instructions.local_set(*local);
                 }

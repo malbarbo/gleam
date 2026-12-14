@@ -257,7 +257,7 @@ impl Literal for TypedPattern {
             Pattern::Int { int_value, .. } => Some(LiteralValue::Int(int_value.clone())),
             Pattern::String { value, .. } => Some(LiteralValue::String(value)),
             Pattern::BitArraySize(size) => size.compile_time_number().map(LiteralValue::Int),
-            // A float is matched by its value, see `pattern_segment`.
+            // A float is matched by its value, see `match_segment`.
             Pattern::Float { .. }
             | Pattern::Variable { .. }
             | Pattern::Assign { .. }
@@ -446,7 +446,7 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         segments: &[TypedExprBitArraySegment],
     ) {
-        self.bit_array(
+        self.push_bit_array(
             instructions,
             segments,
             &mut |generator, instructions, value| {
@@ -463,7 +463,7 @@ impl Generator<'_> {
         instructions: &mut Instructions<'_, '_>,
         segments: &[TypedConstantBitArraySegment],
     ) {
-        self.bit_array(
+        self.push_bit_array(
             instructions,
             segments,
             &mut |generator, instructions, value| {
@@ -474,7 +474,7 @@ impl Generator<'_> {
 
     /// Creates the bit array of `segments`, whose values and sizes are pushed
     /// by `evaluate`.
-    fn bit_array<V: Literal>(
+    fn push_bit_array<V: Literal>(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         segments: &[BitArraySegment<V, Arc<Type>>],
@@ -762,19 +762,19 @@ impl Generator<'_> {
                 push_codepoint_size(instructions, value, false, encoding);
             }
             (SegmentKind::Float(_), Some(_)) => {
-                self.runtime_segment_size(instructions, "bit_array_float_size", None, &size);
+                self.push_runtime_segment_size(instructions, "bit_array_float_size", None, &size);
             }
             (SegmentKind::Bits, Some(_)) => {
                 let value = Some((value, kind));
-                self.runtime_segment_size(instructions, "bit_array_bits_size", value, &size);
+                self.push_runtime_segment_size(instructions, "bit_array_bits_size", value, &size);
             }
             (SegmentKind::String(Encoding::Utf16(_)), _) => {
                 let value = Some((value, kind));
-                self.runtime_segment_size(instructions, "bit_array_utf16_size", value, &size);
+                self.push_runtime_segment_size(instructions, "bit_array_utf16_size", value, &size);
             }
             (SegmentKind::String(Encoding::Utf32(_)), _) => {
                 let value = Some((value, kind));
-                self.runtime_segment_size(instructions, "bit_array_utf32_size", value, &size);
+                self.push_runtime_segment_size(instructions, "bit_array_utf32_size", value, &size);
             }
         }
         let local = self.wasm_local(self.repr.int.val_type());
@@ -819,7 +819,7 @@ impl Generator<'_> {
 
     /// Pushes the size in bits of a segment, computed by the function `name` of
     /// the runtime from its `value`, if it takes it, and its size option.
-    fn runtime_segment_size(
+    fn push_runtime_segment_size(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         name: &str,

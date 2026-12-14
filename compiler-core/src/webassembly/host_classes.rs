@@ -85,7 +85,7 @@ impl<'a> Generator<'a> {
             .collect();
         let mut function = Function::new(self, "_to_js", &[value], &[EXTERNREF]);
         let mut instructions = function.extend_instructions(self);
-        self.variant_index(&mut instructions, type_, value);
+        self.push_variant_index(&mut instructions, type_, value);
         let _ = instructions.local_set(index);
         for (variant, (cast, conversion)) in variants.into_iter().enumerate() {
             let _ = instructions
@@ -196,7 +196,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Pushes the index of the variant of `value`, of the custom type `type_`.
-    fn variant_index(
+    fn push_variant_index(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         type_: &Arc<Type>,

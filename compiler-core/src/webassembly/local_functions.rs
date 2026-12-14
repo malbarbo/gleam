@@ -171,7 +171,7 @@ impl<'a> Generator<'a> {
     /// the closure created by the definition, or a new one when the function
     /// is not used as a value, but is the result of the block that defines
     /// it.
-    pub(super) fn local_function_value(
+    pub(super) fn push_local_function_value(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -191,7 +191,7 @@ impl<'a> Generator<'a> {
             let closure = self.closure_type(params, return_);
             let adapter = self.closure_adapter(id, &type_, &captures);
             let locals = self.local_function_captures_locals(scope, info);
-            self.closure_new(instructions, &closure, adapter, &captures, locals);
+            self.push_new_closure(instructions, &closure, adapter, &captures, locals);
         }
     }
 

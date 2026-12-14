@@ -326,7 +326,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Exports the values of the public enums of the main module for the host.
-    /// The program uses a value by its index, see `constructor_value`.
+    /// The program uses a value by its index, see `push_constructor_value`.
     pub(super) fn export_enum_values(&mut self) {
         for custom_type in &self.program.module.definitions.custom_types {
             if !custom_type.publicity.is_public() || !is_enum(custom_type) {

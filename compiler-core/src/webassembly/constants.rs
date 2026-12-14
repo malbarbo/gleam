@@ -26,7 +26,7 @@ impl<'a> Generator<'a> {
     pub(super) fn constants(&mut self) {
         for module_constant in &self.program.module.definitions.constants {
             // A generic constant is specialized by each use, see
-            // `constant_value`.
+            // `push_constant_as`.
             if is_generic_type(&module_constant.type_) {
                 continue;
             }
@@ -216,7 +216,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn _constant(
+    pub(super) fn push_constant(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -240,7 +240,7 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let tail = tail.as_deref();
-                self.list_literal(
+                self.push_list(
                     instructions,
                     type_,
                     elements,
@@ -306,12 +306,12 @@ impl<'a> Generator<'a> {
                 {
                     // In a guard, a variable of its clause or of the function.
                     Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
-                        self.local_variable(scope, instructions, name, *location);
+                        self.push_local_variable(scope, instructions, name, *location);
                     }
                     Some(ValueConstructorVariant::ModuleConstant {
                         literal, module, ..
                     }) if !self.has_global(module, literal) => {
-                        self.constant_value(instructions, literal, type_);
+                        self.push_constant_as(instructions, literal, type_);
                     }
                     Some(ValueConstructorVariant::ModuleConstant { .. }) => {
                         let global = self.constant_global(name);
@@ -373,7 +373,7 @@ impl<'a> Generator<'a> {
 
     /// Pushes the value of the constant `constant` used with type `type_`. A
     /// generic constant is specialized to the type of each use.
-    pub(super) fn constant_value(
+    pub(super) fn push_constant_as(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         constant: &TypedConstant,
@@ -381,9 +381,9 @@ impl<'a> Generator<'a> {
     ) {
         if is_generic_type(&constant.type_()) {
             let constant = Monomorphizer::with_bound(&constant.type_(), type_).constant(constant);
-            self._constant(&Scope::default(), instructions, &constant);
+            self.push_constant(&Scope::default(), instructions, &constant);
         } else {
-            self._constant(&Scope::default(), instructions, constant);
+            self.push_constant(&Scope::default(), instructions, constant);
         }
     }
 

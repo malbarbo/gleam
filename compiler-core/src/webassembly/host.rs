@@ -800,7 +800,7 @@ impl<'a> Generator<'a> {
                     .if_else(
                         closure_vt,
                         |then| {
-                            self.closure_new(then, &closure, code, &[capture], [value]);
+                            self.push_new_closure(then, &closure, code, &[capture], [value]);
                             let _ = then
                                 .local_tee(new)
                                 .extern_convert_any()
@@ -880,7 +880,7 @@ impl<'a> Generator<'a> {
             let mut function = Function::new(s, "_js_call", &params, &[result_vt]);
             let mut instructions = function.extend_instructions(s);
             let (closure_param, arguments) = params.split_first().expect("the closure");
-            s.closure_environment_values(&mut instructions, &closure, *closure_param, &[capture]);
+            s.push_environment_values(&mut instructions, &closure, *closure_param, &[capture]);
             let _ = instructions
                 .converted(arguments, to_js)
                 .call(call)

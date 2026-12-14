@@ -32,7 +32,7 @@ impl Generator<'_> {
     /// from its first bit, see the runtime module of bit arrays: consecutive
     /// literal segments are compared with the bits of their literal, and any
     /// other one checks that the bit array has its bits before reading them.
-    pub(super) fn pattern_bit_array(
+    pub(super) fn match_bit_array(
         &mut self,
         match_: &mut Match,
         instructions: &mut Instructions<'_, '_>,
@@ -57,7 +57,7 @@ impl Generator<'_> {
             }
             ends_with_literal = false;
             if literal.size > 0 {
-                self.pattern_literal(
+                self.match_literal(
                     instructions,
                     &mut matching,
                     std::mem::take(&mut literal),
@@ -65,10 +65,10 @@ impl Generator<'_> {
                 );
             }
             let last = index + 1 == segments.len();
-            self.pattern_segment(instructions, &mut matching, segment, last);
+            self.match_segment(instructions, &mut matching, segment, last);
         }
         if ends_with_literal {
-            self.pattern_literal(instructions, &mut matching, literal, true);
+            self.match_literal(instructions, &mut matching, literal, true);
         }
     }
 
@@ -76,7 +76,7 @@ impl Generator<'_> {
     /// bits of consecutive literal segments, the `last` ones of the pattern
     /// when it ends with them. The bits of a non-negative `Int` are compared
     /// with the integer that is read.
-    fn pattern_literal(
+    fn match_literal(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
@@ -130,7 +130,7 @@ impl Generator<'_> {
 
     /// Matches `segment`, which is not a literal, the `last` one of the
     /// pattern when it is.
-    fn pattern_segment(
+    fn match_segment(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
@@ -139,14 +139,14 @@ impl Generator<'_> {
     ) {
         let kind = SegmentKind::of(segment);
         if let SegmentKind::Codepoint(encoding) = kind {
-            return self.pattern_codepoint(instructions, matching, segment, encoding, last);
+            return self.match_codepoint(instructions, matching, segment, encoding, last);
         }
         let value = segment.value.as_ref();
         if let Pattern::Assign { name, pattern, .. } = value
             && let Pattern::String { value: string, .. } = pattern.as_ref()
         {
             let assigned = (name, pattern.as_ref(), string);
-            self.pattern_assigned_string(instructions, matching, segment, assigned, last);
+            self.match_assigned_string(instructions, matching, segment, assigned, last);
             return;
         }
         if let Pattern::Int { int_value, .. } = value
@@ -181,9 +181,9 @@ impl Generator<'_> {
         if !value.is_discard() || matches!(kind, SegmentKind::Float(_)) {
             self.read_segment(instructions, matching, segment, kind, &size);
             if let Pattern::Float { value, .. } = value {
-                self.pattern_float_bits(instructions, matching, value);
+                self.match_float_bits(instructions, matching, value);
             } else {
-                self._pattern(matching.match_, instructions, value);
+                self.match_pattern(matching.match_, instructions, value);
             }
         }
         if !last {
@@ -192,7 +192,7 @@ impl Generator<'_> {
     }
 
     /// Matches `segment`, the literal `string` of `pattern` with the name `name`.
-    fn pattern_assigned_string(
+    fn match_assigned_string(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
@@ -206,7 +206,7 @@ impl Generator<'_> {
         };
         let bits = Bits::of_literal(std::slice::from_ref(&literal), self.repr.float)
             .expect("literal string segment");
-        self.pattern_literal(instructions, matching, bits, last);
+        self.match_literal(instructions, matching, bits, last);
         let local = self.pattern_local(&segment.value);
         let index = self.string_index(string);
         let _ = instructions.global_as_non_null(index).local_set(local);
@@ -295,7 +295,7 @@ impl Generator<'_> {
     /// Fails the match when the float on the stack is not the literal `value`.
     /// It is equal to the literal when its bits are, so 0.0 and -0.0 are
     /// different.
-    fn pattern_float_bits(
+    fn match_float_bits(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &BitArrayMatch<'_>,
@@ -317,7 +317,7 @@ impl Generator<'_> {
 
     /// Matches the code point `segment`, whose size is the size of the code
     /// point that is read.
-    fn pattern_codepoint(
+    fn match_codepoint(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
@@ -357,7 +357,7 @@ impl Generator<'_> {
         }
         if !segment.value.is_discard() {
             let _ = instructions.local_get(codepoint).int_to_i32();
-            self._pattern(matching.match_, instructions, &segment.value);
+            self.match_pattern(matching.match_, instructions, &segment.value);
         }
         if !last {
             self.advance(instructions, matching, size);
@@ -388,7 +388,7 @@ impl Generator<'_> {
             };
         }
         let local = self.wasm_local(self.repr.int.val_type());
-        self.bit_array_size(&matching.match_.scope, instructions, size);
+        self.push_bit_array_size(&matching.match_.scope, instructions, size);
         self.multiply_by_unit(instructions, unit, size.location().start);
         let _ = instructions
             .local_tee(local)
@@ -399,7 +399,7 @@ impl Generator<'_> {
     }
 
     /// The value of `size`, with the operators of `Int`.
-    fn bit_array_size(
+    fn push_bit_array_size(
         &mut self,
         scope: &Scope,
         instructions: &mut Instructions<'_, '_>,
@@ -417,10 +417,10 @@ impl Generator<'_> {
             {
                 // A constant, maybe of another module.
                 Some(ValueConstructorVariant::ModuleConstant { literal, .. }) => {
-                    self.constant_value(instructions, literal, &type_::int());
+                    self.push_constant_as(instructions, literal, &type_::int());
                 }
                 Some(ValueConstructorVariant::LocalVariable { location, .. }) => {
-                    self.local_variable(scope, instructions, name, *location);
+                    self.push_local_variable(scope, instructions, name, *location);
                 }
                 Some(
                     ValueConstructorVariant::ModuleFn { .. }
@@ -428,15 +428,17 @@ impl Generator<'_> {
                 )
                 | None => panic!("the size {name} should be a constant or a local variable"),
             },
-            BitArraySize::Block { inner, .. } => self.bit_array_size(scope, instructions, inner),
+            BitArraySize::Block { inner, .. } => {
+                self.push_bit_array_size(scope, instructions, inner)
+            }
             BitArraySize::BinaryOperator {
                 operator,
                 left,
                 right,
                 location,
             } => {
-                self.bit_array_size(scope, instructions, left);
-                self.bit_array_size(scope, instructions, right);
+                self.push_bit_array_size(scope, instructions, left);
+                self.push_bit_array_size(scope, instructions, right);
                 let _ = match operator {
                     IntOperator::Add => {
                         return self.int_operation(instructions, IntOperation::Add, location.start);

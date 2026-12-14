@@ -466,7 +466,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         scope: &Scope,
         const_: &TypedConstant,
     ) -> &mut Self {
-        generator._constant(scope, self, const_);
+        generator.push_constant(scope, self, const_);
         self
     }
 
@@ -477,7 +477,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         consts: impl IntoIterator<Item = &'c TypedConstant>,
     ) -> &mut Self {
         for const_ in consts {
-            generator._constant(scope, self, const_);
+            generator.push_constant(scope, self, const_);
         }
         self
     }
@@ -488,7 +488,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         scope: Scope,
         expression: &TypedExpr,
     ) -> &mut Self {
-        generator._expression(scope, self, expression, false);
+        generator.push_expression(scope, self, expression, false);
         self
     }
 
@@ -502,7 +502,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         expression: &TypedExpr,
         tail: bool,
     ) -> &mut Self {
-        generator._expression(scope, self, expression, tail);
+        generator.push_expression(scope, self, expression, tail);
         self
     }
 
@@ -513,7 +513,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         expressions: impl IntoIterator<Item = &'c TypedExpr>,
     ) -> &mut Self {
         for expression in expressions {
-            generator._expression(scope.clone(), self, expression, false);
+            generator.push_expression(scope.clone(), self, expression, false);
         }
         self
     }
@@ -524,7 +524,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         match_: &mut Match,
         pattern: &TypedPattern,
     ) -> &mut Self {
-        generator._pattern(match_, self, pattern);
+        generator.match_pattern(match_, self, pattern);
         self
     }
 
@@ -542,7 +542,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         fields: Fields<'_>,
         elements: impl IntoIterator<Item = &'c Pattern<Arc<Type>>>,
     ) -> &mut Self {
-        generator._patterns(match_, self, fields, elements);
+        generator.match_patterns(match_, self, fields, elements);
         self
     }
 
@@ -552,7 +552,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         scope: &Scope,
         guard: &TypedClauseGuard,
     ) -> &mut Self {
-        generator._clause_guard(scope, self, guard);
+        generator.push_clause_guard(scope, self, guard);
         self
     }
 

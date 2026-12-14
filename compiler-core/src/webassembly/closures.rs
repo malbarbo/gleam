@@ -231,7 +231,7 @@ impl<'a> Generator<'a> {
             .collect_vec();
         let mut adapter = Function::new(self, &adapter_name, &all_params, &results);
         let mut instructions = adapter.extend_instructions(self);
-        self.closure_environment_values(&mut instructions, &closure, closure_param, captures);
+        self.push_environment_values(&mut instructions, &closure, closure_param, captures);
         for param in params {
             let _ = instructions.local_get(param);
         }
@@ -252,7 +252,7 @@ impl<'a> Generator<'a> {
         closure: &ClosureType,
         captures: &[Capture],
     ) -> TypeId {
-        // A capture of a unit type is not stored, see `closure_new`.
+        // A capture of a unit type is not stored, see `push_new_closure`.
         let captures_val_types = self.val_types(
             captures
                 .iter()
@@ -283,7 +283,7 @@ impl<'a> Generator<'a> {
     /// Pushes a new closure of `closure` with the code `code` and an
     /// environment with `captures`, whose values are in `locals`. The
     /// captures of unit types are not stored.
-    pub(super) fn closure_new(
+    pub(super) fn push_new_closure(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         closure: &ClosureType,
@@ -302,8 +302,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Pushes the values of `captures` from the environment of the closure
-    /// `closure_local`, created by `closure_new`.
-    pub(super) fn closure_environment_values(
+    /// `closure_local`, created by `push_new_closure`.
+    pub(super) fn push_environment_values(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         closure: &ClosureType,
