@@ -350,7 +350,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Registers the types of the runtime, which programs don't import.
-    pub(super) fn types_runtime(&mut self) {
+    pub(super) fn register_runtime_types(&mut self) {
         for runtime_module in self.program.runtime {
             self.add_module_types(&runtime_module.module);
         }

@@ -118,7 +118,7 @@ impl Generator<'_> {
     /// The record of the constructor at `index` of the union `type_`. The
     /// variant represented by null has the struct of the union, as none of its
     /// fields is stored. It does not record that the program constructs values
-    /// of the constructor, see `constructed`.
+    /// of the constructor, see `record_constructed`.
     pub(super) fn variant_record(
         &mut self,
         type_: &Arc<Type>,

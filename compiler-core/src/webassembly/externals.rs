@@ -193,24 +193,15 @@ const RUST: &[&str] = &[
 const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "arena_release"];
 
 impl<'a> Generator<'a> {
-    pub(super) fn functions_external(&mut self) -> Result<(), Error> {
-        let available: HashMap<EcoString, &'static Signature> = self
-            .linker
-            .exports()
-            .map(|(name, id, signature)| {
-                let _ = self.rust_functions.insert(name.into(), id);
-                (name.into(), signature)
-            })
-            .collect();
-
-        // Validate external function signatures
-        self.validate_externals(&available)
+    /// The functions of `builtins-wasm` that the program can call, by name.
+    pub(super) fn register_rust_functions(&mut self) {
+        for (name, id, _) in self.linker.exports() {
+            let _ = self.rust_functions.insert(name.into(), id);
+        }
     }
 
-    fn validate_externals(
-        &mut self,
-        available: &HashMap<EcoString, &'static Signature>,
-    ) -> Result<(), Error> {
+    /// Checks the external functions of the main module.
+    pub(super) fn validate_externals(&mut self) -> Result<(), Error> {
         for function in &self.program.module.definitions.functions {
             if let Some((module, name, location)) = &function.external_webassembly {
                 if module == WASI_MODULE {
@@ -226,7 +217,7 @@ impl<'a> Generator<'a> {
                         location: function.location,
                     });
                 }
-                self.validate_builtin(function, name, available)?;
+                self.validate_builtin(function, name)?;
             }
         }
         Ok(())
@@ -262,7 +253,6 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         // `fn(a) -> b`, whatever `b` is.
         let takes_any = match function.arguments.as_slice() {
@@ -278,9 +268,9 @@ impl<'a> Generator<'a> {
                 let (_, runtime_function) = self.program.runtime_function(name);
                 return self.validate_runtime_external(function, name, runtime_function);
             }
-            Implementation::Rust => return self.validate_rust_external(function, name, available),
+            Implementation::Rust => return self.validate_rust_external(function, name),
             Implementation::RustNumbers => {
-                return self.validate_rust_numbers_external(function, name, available);
+                return self.validate_rust_numbers_external(function, name);
             }
             Implementation::Array(array_function) => {
                 if !self.program.is_runtime(&self.program.module.name) {
@@ -397,14 +387,16 @@ impl<'a> Generator<'a> {
         &mut self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
-        let signature = available.get(name).expect("a function of builtins-wasm");
+        let signature = self
+            .linker
+            .export_type(name)
+            .expect("a function of builtins-wasm");
         let arguments = function_params_types(function);
         let return_ = &function.return_type;
         let is_valid = arguments.iter().all(|type_| self.is_external_type(type_))
             && (return_.is_nil() || self.is_external_type(return_))
-            && self.environment_signature(&arguments, return_) == **signature;
+            && self.environment_signature(&arguments, return_) == *signature;
         self.check_signature(function, name, is_valid, || wasm_signature(signature))
     }
 
@@ -412,7 +404,6 @@ impl<'a> Generator<'a> {
         &self,
         function: &TypedFunction,
         name: &EcoString,
-        available: &HashMap<EcoString, &'static Signature>,
     ) -> Result<(), Error> {
         let params = function_params_types(function);
         let Some(declared) = rust_signature(&params, &function.return_type) else {
@@ -425,13 +416,13 @@ impl<'a> Generator<'a> {
                 .into(),
             });
         };
-        let Some(exported) = available.get(name) else {
+        let Some(exported) = self.linker.export_type(name) else {
             return Err(Error::UnknownBuiltinFunction {
                 location: function.location,
                 name: name.clone(),
             });
         };
-        if declared != **exported {
+        if declared != *exported {
             return Err(Error::WrongBuiltinFunctionSignature {
                 location: function.location,
                 name: name.clone(),

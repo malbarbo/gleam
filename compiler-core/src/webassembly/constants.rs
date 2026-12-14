@@ -23,7 +23,7 @@ pub(super) enum WasmConst {
 }
 
 impl<'a> Generator<'a> {
-    pub(super) fn constants(&mut self) {
+    pub(super) fn register_constants(&mut self) {
         for module_constant in &self.program.module.definitions.constants {
             // A generic constant is specialized by each use, see
             // `push_constant_as`.
@@ -31,7 +31,7 @@ impl<'a> Generator<'a> {
                 continue;
             }
             // A constant that names a function of another target, see
-            // `functions`.
+            // `generate_functions`.
             if !module_constant
                 .implementations
                 .supports(Target::WebAssembly)

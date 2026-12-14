@@ -19,17 +19,12 @@ pub(super) enum Entry {
 }
 
 impl<'a> Generator<'a> {
-    pub(super) fn function_start(&mut self, constants: FunctionId) -> FunctionId {
-        self.code_command_start();
-        self.code_start(constants)
-    }
-
     /// Exports `_start`, the entry point of a WASI command, which calls
     /// `main`, or the function of `start` with `main`. `main` is not called
     /// by the start function, so the hosts that call `_start` or `main` after
     /// instantiating the module do not run it twice. A failure that nothing
     /// catches is printed by `_panic_exit`, see `panic`.
-    fn code_command_start(&mut self) {
+    pub(super) fn generate_command_start(&mut self) {
         let Some(entry) = self.entry else {
             return;
         };
@@ -69,7 +64,7 @@ impl<'a> Generator<'a> {
 
     /// The start function: configures the rust builtins, creates the strings
     /// and calls `constants`.
-    fn code_start(&mut self, constants: FunctionId) -> FunctionId {
+    pub(super) fn code_start(&mut self, constants: FunctionId) -> FunctionId {
         let mut function = Function::new(self, "$start", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         // the configuration of the rust builtins

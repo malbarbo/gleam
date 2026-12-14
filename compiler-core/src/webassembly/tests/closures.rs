@@ -22,7 +22,7 @@ fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
     let program = Program::new(&module.name, all_modules, &line_numbers, &[], hooks)
         .expect("a program without the runtime");
     let mut generator = Generator::new(&program, &config, false);
-    generator.types_prelude();
+    generator.register_prelude_types();
     test(&mut generator);
     let wasm = generator.wasm_module.emit_wasm();
     let _ = wasmparser::Validator::new()

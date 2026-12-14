@@ -472,6 +472,12 @@ impl Linker {
     }
 
     /// The exported functions of builtins-wasm: their name, stub and type.
+    /// The type of the function that `builtins-wasm` exports as `name`.
+    pub(super) fn export_type(&self, name: &str) -> Option<&'static Signature> {
+        self.exports()
+            .find_map(|(export, _, signature)| (export == name).then_some(signature))
+    }
+
     pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &'static Signature)> {
         let builtins = &*BUILTINS;
         self.stubs.iter().map(|&(index, id)| {

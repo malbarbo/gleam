@@ -23,7 +23,7 @@ pub(super) struct HookFunctions {
     pub(super) echo: Option<HookFunction>,
     /// The function that `string.inspect` calls, see `function_inspect_hook`.
     pub(super) inspect: Option<HookFunction>,
-    /// The function that `_start` calls with `main`, see `code_command_start`.
+    /// The function that `_start` calls with `main`, see `generate_command_start`.
     pub(super) start: Option<HookFunction>,
 }
 

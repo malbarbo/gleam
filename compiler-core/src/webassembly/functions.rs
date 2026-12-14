@@ -107,7 +107,7 @@ impl<'a> Generator<'a> {
         id
     }
 
-    pub(super) fn functions(&mut self) {
+    pub(super) fn generate_functions(&mut self) {
         for function in &self.program.module.definitions.functions {
             if !function.publicity.is_public() {
                 // Private functions are compiled by each use.

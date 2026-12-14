@@ -165,7 +165,7 @@ impl<'a> Generator<'a> {
     /// Registers the external types of every module. Only those of the
     /// module being generated are checked: an invalid external type of
     /// another module is left out, and fails where it is used.
-    pub(super) fn types_external(&mut self) -> Result<(), Error> {
+    pub(super) fn register_external_types(&mut self) -> Result<(), Error> {
         for module in self.program.all_modules() {
             let is_main = module.name == self.program.module.name;
             for custom_type in &module.definitions.custom_types {
@@ -276,7 +276,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    pub(super) fn types(&mut self) {
+    pub(super) fn register_types(&mut self) {
         for module in &self.program.modules {
             self.add_module_types(module);
         }
@@ -297,7 +297,7 @@ impl<'a> Generator<'a> {
         )
     }
 
-    pub(super) fn types_prelude(&mut self) {
+    pub(super) fn register_prelude_types(&mut self) {
         // Add Nil, Bool and Result. String was registered in `new`.
         self.add_custom_types(
             Self::prelude_custom_types()

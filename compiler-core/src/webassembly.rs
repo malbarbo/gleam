@@ -542,16 +542,18 @@ impl<'a> Generator<'a> {
         // The types of the runtime come before them too, as an external of
         // the runtime is checked with its types, like the `Bits` of a
         // `BitArray`.
-        self.types_external()?;
-        self.types_prelude();
-        self.types_runtime();
-        self.functions_external()?;
-        self.types();
+        self.register_external_types()?;
+        self.register_prelude_types();
+        self.register_runtime_types();
+        self.register_rust_functions();
+        self.validate_externals()?;
+        self.register_types();
         self.export_enum_values();
-        self.constants();
-        self.functions();
+        self.register_constants();
+        self.generate_functions();
         let constants = self.code_constants();
-        let start = self.function_start(constants);
+        self.generate_command_start();
+        let start = self.code_start(constants);
         match self.error.take() {
             Some(error) => Err(error),
             None => Ok(start),
