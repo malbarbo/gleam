@@ -276,8 +276,7 @@ impl<'a> Generator<'a> {
                     let value = Self::enum_value_index(&values, name);
                     let _ = instructions.i32_const(value as i32);
                 } else {
-                    let index = self.constructor_index(type_, name);
-                    let id = self.function_variant_constructor(type_, index);
+                    let id = self.function_constructor_named(name, type_);
                     let _ = instructions
                         .constants(
                             self,

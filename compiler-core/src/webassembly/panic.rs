@@ -190,7 +190,10 @@ impl<'a> Generator<'a> {
         match message {
             Some(message) => {
                 assert!(message.type_().is_string());
-                let ok = self.function_ok_variant_constructor(type_::string(), type_::nil());
+                let ok = self.function_constructor_named(
+                    "Ok",
+                    &type_::result(type_::string(), type_::nil()),
+                );
                 let _ = instructions.expression(self, scope, message).call(ok);
             }
             None => self.push_no_message(instructions),
@@ -223,7 +226,8 @@ impl<'a> Generator<'a> {
 
     /// Pushes the message of a failure without one.
     fn push_no_message(&mut self, instructions: &mut Instructions<'_, '_>) {
-        let error = self.function_error_variant_constructor(type_::string(), type_::nil());
+        let error =
+            self.function_constructor_named("Error", &type_::result(type_::string(), type_::nil()));
         let _ = instructions.nil_const().call(error);
     }
 
@@ -333,8 +337,7 @@ impl<'a> Generator<'a> {
     /// `builtins/failure` of the runtime.
     fn function_failure_constructor(&mut self, type_: &str, constructor: &str) -> FunctionId {
         let type_ = runtime_named_type(FAILURE_MODULE, type_, vec![]);
-        let index = self.constructor_index(&type_, constructor);
-        self.function_variant_constructor(&type_, index)
+        self.function_constructor_named(constructor, &type_)
     }
 
     /// Pushes the values of the `Cause` of `error`, at `start`.
@@ -605,13 +608,14 @@ impl<'a> Generator<'a> {
     /// it started, when it catches the failure and when an exception of
     /// another tag goes on.
     fn code_failure_catch(&mut self, function_type: &RunFunction) -> FunctionId {
-        let RunFunction { run, value, error } = function_type;
+        let RunFunction { run, value, .. } = function_type;
         let run_closure = self.closure_type([], value.clone());
-        let ok = self.function_ok_variant_constructor(value.clone(), error.clone());
-        let error = self.function_error_variant_constructor(value.clone(), error.clone());
+        let result = function_type.result();
+        let ok = self.function_constructor_named("Ok", &result);
+        let error = self.function_constructor_named("Error", &result);
         let run_vt = self.val_type(run);
         let value_vt = self.val_type(value);
-        let result_vt = self.val_type(&function_type.result());
+        let result_vt = self.val_type(&result);
         let failure_vt = self.val_type(&failure_type());
         let tag = self.failure_tag();
         let arena_mark = self.function_rust(ARENA_MARK);
@@ -690,13 +694,14 @@ impl<'a> Generator<'a> {
     /// builtins-wasm and the depth of the calls go back to where they were,
     /// since the trap ended the calls that would restore them.
     fn code_stack_overflow_try(&mut self, function_type: &RunFunction) -> FunctionId {
-        let RunFunction { run, value, error } = function_type;
+        let RunFunction { run, value, .. } = function_type;
         let run_closure = self.closure_type([], value.clone());
-        let ok = self.function_ok_variant_constructor(value.clone(), error.clone());
-        let error = self.function_error_variant_constructor(value.clone(), error.clone());
+        let result = function_type.result();
+        let ok = self.function_constructor_named("Ok", &result);
+        let error = self.function_constructor_named("Error", &result);
         let run_vt = self.val_type(run);
         let value_vt = self.val_type(value);
-        let result_vt = self.val_type(&function_type.result());
+        let result_vt = self.val_type(&result);
         // The cell has no value until `run` returns, so a reference is null
         // and a number is 0 until then.
         let (field_vt, non_null) = match value_vt {

@@ -163,7 +163,7 @@ impl<'a> Generator<'a> {
     /// of its values when it has no fields.
     pub(super) fn function_constructor_named(
         &mut self,
-        name: &EcoString,
+        name: &str,
         type_: &Arc<Type>,
     ) -> FunctionId {
         let return_ = type_.return_type().unwrap_or_else(|| type_.clone());

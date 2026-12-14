@@ -66,26 +66,6 @@ impl<'a> Generator<'a> {
         self.function_generated(generated, |s| s.code_variant_constructor(type_, index))
     }
 
-    pub(super) fn function_ok_variant_constructor(
-        &mut self,
-        ok: Arc<Type>,
-        error: Arc<Type>,
-    ) -> FunctionId {
-        let result = type_::result(ok, error);
-        let index = self.constructor_index(&result, "Ok");
-        self.function_variant_constructor(&result, index)
-    }
-
-    pub(super) fn function_error_variant_constructor(
-        &mut self,
-        ok: Arc<Type>,
-        error: Arc<Type>,
-    ) -> FunctionId {
-        let result = type_::result(ok, error);
-        let index = self.constructor_index(&result, "Error");
-        self.function_variant_constructor(&result, index)
-    }
-
     /// The constructor of the lists of type `list_type` that are not empty:
     /// `fn(rest, first) -> List(a)`.
     pub(super) fn function_cons_constructor(&mut self, list_type: &Arc<Type>) -> FunctionId {

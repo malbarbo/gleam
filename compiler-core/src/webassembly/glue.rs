@@ -308,8 +308,8 @@ impl<'a> Generator<'a> {
         error: &Arc<Type>,
     ) -> FunctionId {
         let result_vt = self.val_type(result_type);
-        let ok_fn = self.function_ok_variant_constructor(ok.clone(), error.clone());
-        let error_fn = self.function_error_variant_constructor(ok.clone(), error.clone());
+        let ok_fn = self.function_constructor_named("Ok", result_type);
+        let error_fn = self.function_constructor_named("Error", result_type);
         let lift_ok = self.lift_item(ok);
         let lift_error = self.lift_item(error);
         // params
