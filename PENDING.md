@@ -12,10 +12,6 @@ What is open, one line each, with where its detail lives.
 - **What the review of the backend left**: seven findings of low severity, in
   `plans/review-findings.md`. Its five fronts are done, in the plans 003 to 007
   of `plans/done/`.
-- **sgleam with this compiler**: `WebAssembly::new` takes a `CommandExecutor`
-  and a `Stdio` too, in `engine/src/gleam.rs`, and `engine/build.rs` has to fix
-  the commit of `gleam-stdlib` that goes with the one of the compiler. It waits
-  for the push of both.
 - **Who may declare each builtin**: the table of `webassembly/externals.rs`
   does not say if a function is for the standard library or only for the
   runtime, so the library could use `hash` or `string_to_memory`.
