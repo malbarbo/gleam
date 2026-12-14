@@ -19,15 +19,19 @@ use num_traits::ToPrimitive;
 /// of with its value.
 pub(super) const MAX_LITERAL_INT_SIZE: u64 = 1 << 16;
 
-/// The bits of a bit array, from the most significant bit of the first byte.
+/// The bits of a literal bit array, from the most significant bit of the first byte.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub(super) struct Bits {
+pub(super) struct LiteralBits {
     /// The bytes, whose bits after `size` are zero.
-    pub(super) bytes: Vec<u8>,
-    pub(super) size: u64,
+    bytes: Vec<u8>,
+    size: u64,
 }
 
-impl Bits {
+impl LiteralBits {
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+
     fn push_bit(&mut self, bit: bool) {
         if self.size.is_multiple_of(8) {
             self.bytes.push(0);
@@ -82,7 +86,7 @@ impl Bits {
         segment: &BitArraySegment<V, Arc<Type>>,
         float: WasmFloat,
     ) -> bool {
-        Bits::default().push_literal(segment, float)
+        LiteralBits::default().push_literal(segment, float)
     }
 
     /// The unsigned integer of the bits.
@@ -92,7 +96,7 @@ impl Bits {
         })
     }
 
-    fn push_bits(&mut self, bits: &Bits, size: u64) {
+    fn push_bits(&mut self, bits: &LiteralBits, size: u64) {
         for index in 0..size {
             self.push_bit(bits.bit(index));
         }
@@ -103,8 +107,8 @@ impl Bits {
     pub(super) fn of_literal<V: Literal>(
         segments: &[BitArraySegment<V, Arc<Type>>],
         float: WasmFloat,
-    ) -> Option<Bits> {
-        let mut bits = Bits::default();
+    ) -> Option<LiteralBits> {
+        let mut bits = LiteralBits::default();
         for segment in segments {
             bits.push_segment(segment, float)?;
         }
@@ -181,7 +185,7 @@ pub(super) enum LiteralValue<'a> {
     Int(BigInt),
     Float(f64),
     String(&'a EcoString),
-    BitArray(Bits),
+    BitArray(LiteralBits),
 }
 
 /// An expression or a constant that can be a literal of a bit array. A
@@ -203,7 +207,7 @@ impl Literal for TypedExpr {
             TypedExpr::Float { value, .. } => Some(LiteralValue::Float(float.literal_value(value))),
             TypedExpr::String { value, .. } => Some(LiteralValue::String(value)),
             TypedExpr::BitArray { segments, .. } => {
-                Bits::of_literal(segments, float).map(LiteralValue::BitArray)
+                LiteralBits::of_literal(segments, float).map(LiteralValue::BitArray)
             }
             TypedExpr::Var { constructor, .. } => constant_literal(&constructor.variant, float),
             TypedExpr::Block { .. }
@@ -235,7 +239,7 @@ impl Literal for TypedConstant {
             Constant::Float { value, .. } => Some(LiteralValue::Float(float.literal_value(value))),
             Constant::String { value, .. } => Some(LiteralValue::String(value)),
             Constant::BitArray { segments, .. } => {
-                Bits::of_literal(segments, float).map(LiteralValue::BitArray)
+                LiteralBits::of_literal(segments, float).map(LiteralValue::BitArray)
             }
             Constant::Var { constructor, .. } => constructor
                 .as_ref()
@@ -423,7 +427,7 @@ impl Encoding {
 #[derive(Default)]
 pub(super) struct BitArrays {
     /// The global of each one, see `bit_array_global`.
-    globals: IndexMap<Bits, GlobalId>,
+    globals: IndexMap<LiteralBits, GlobalId>,
     /// `bit_array_from_bytes` of the runtime, once a bit array is used.
     from_bytes: Option<FunctionId>,
 }
@@ -480,7 +484,7 @@ impl Generator<'_> {
         segments: &[BitArraySegment<V, Arc<Type>>],
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) {
-        if let Some(bits) = Bits::of_literal(segments, self.base.float) {
+        if let Some(bits) = LiteralBits::of_literal(segments, self.base.float) {
             let global = self.bit_array_global(bits);
             let _ = instructions.global_as_non_null(global);
             return;
@@ -545,7 +549,7 @@ impl Generator<'_> {
         segments: impl Iterator<Item = &'s BitArraySegment<V, Arc<Type>>>,
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) -> Vec<Segment> {
-        let mut literal = Bits::default();
+        let mut literal = LiteralBits::default();
         let mut parts = vec![];
         for segment in segments {
             if literal.push_literal(segment, self.base.float) {
@@ -689,7 +693,7 @@ impl Generator<'_> {
         let _ = instructions.field_get(record.type_id, record.field(index).index);
     }
 
-    fn literal_segment(&mut self, bits: Bits) -> Segment {
+    fn literal_segment(&mut self, bits: LiteralBits) -> Segment {
         let size = SegmentSize::Constant(bits.size);
         Segment {
             value: SegmentValue::Global(self.bit_array_global(bits)),
@@ -844,7 +848,7 @@ impl Generator<'_> {
 
     /// The global with the bit array of `bits`, which the start function
     /// creates (see `set_bit_array_globals`).
-    pub(super) fn bit_array_global(&mut self, bits: Bits) -> GlobalId {
+    pub(super) fn bit_array_global(&mut self, bits: LiteralBits) -> GlobalId {
         if let Some(id) = self.bit_arrays.globals.get(&bits) {
             return *id;
         }

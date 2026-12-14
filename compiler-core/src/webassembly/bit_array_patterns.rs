@@ -48,7 +48,7 @@ impl Generator<'_> {
         let _ = instructions.local_set(matching.bits);
         self.push_bit_size(instructions, matching.bits);
         let _ = instructions.local_set(matching.size);
-        let mut literal = Bits::default();
+        let mut literal = LiteralBits::default();
         let mut ends_with_literal = true;
         for (index, segment) in segments.iter().enumerate() {
             if is_literal_segment(segment) && literal.push_literal(segment, self.base.float) {
@@ -56,7 +56,7 @@ impl Generator<'_> {
                 continue;
             }
             ends_with_literal = false;
-            if literal.size > 0 {
+            if literal.size() > 0 {
                 self.match_literal(
                     instructions,
                     &mut matching,
@@ -80,14 +80,14 @@ impl Generator<'_> {
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         matching: &mut BitArrayMatch<'_>,
-        bits: Bits,
+        bits: LiteralBits,
         last: bool,
     ) {
-        let size = SegmentSize::Constant(bits.size);
+        let size = SegmentSize::Constant(bits.size());
         self.check_room(instructions, matching, &size, last);
-        if bits.size == 0 {
+        if bits.size() == 0 {
             // Nothing to compare.
-        } else if bits.size < instructions.int_bits() as u64 {
+        } else if bits.size() < instructions.int_bits() as u64 {
             let read = self.function_runtime(
                 BIT_ARRAY_MODULE,
                 "bit_array_read_int",
@@ -204,7 +204,7 @@ impl Generator<'_> {
             value: Box::new(pattern.clone()),
             ..segment.clone()
         };
-        let bits = Bits::of_literal(std::slice::from_ref(&literal), self.base.float)
+        let bits = LiteralBits::of_literal(std::slice::from_ref(&literal), self.base.float)
             .expect("literal string segment");
         self.match_literal(instructions, matching, bits, last);
         let local = self.pattern_local(&segment.value);

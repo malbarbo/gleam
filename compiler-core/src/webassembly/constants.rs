@@ -154,7 +154,7 @@ impl<'a> Generator<'a> {
                 let val_type = self.val_type(type_);
                 // A literal one is the global of its bits, and any other one
                 // is created by the start function.
-                match Bits::of_literal(segments, self.base.float) {
+                match LiteralBits::of_literal(segments, self.base.float) {
                     Some(bits) => {
                         let dest = self.add_const_at_start(const_name, val_type);
                         let src = self.bit_array_global(bits);

@@ -109,7 +109,7 @@ impl<'ast> Visit<'ast> for Validator {
         // As in an expression, a literal segment is matched with the
         // value of its literal.
         for segment in segments {
-            if !Bits::is_literal(segment, self.float) {
+            if !LiteralBits::is_literal(segment, self.float) {
                 self.visit_typed_pattern(&segment.value);
             }
             for option in &segment.options {
@@ -137,7 +137,7 @@ impl<'ast> Visit<'ast> for Validator {
     fn visit_typed_expr_bit_array_segment(&mut self, segment: &'ast TypedExprBitArraySegment) {
         // A literal integer is written from the value of its literal,
         // which does not need to fit in an Int.
-        if segment.type_.is_int() && Bits::is_literal(segment, self.float) {
+        if segment.type_.is_int() && LiteralBits::is_literal(segment, self.float) {
             for option in &segment.options {
                 self.visit_typed_bit_array_option(option);
             }
@@ -153,7 +153,7 @@ impl<'ast> Visit<'ast> for Validator {
     ) {
         // As in an expression.
         for segment in segments {
-            if !(segment.type_.is_int() && Bits::is_literal(segment, self.float)) {
+            if !(segment.type_.is_int() && LiteralBits::is_literal(segment, self.float)) {
                 self.visit_typed_constant(&segment.value);
             }
             if let Some(size) = segment.size() {
