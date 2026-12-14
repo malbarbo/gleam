@@ -475,7 +475,6 @@ impl<'a> Generator<'a> {
                 words,
                 string,
                 cell,
-                memory: linker.memory(),
             },
             linker,
             wasm_types,

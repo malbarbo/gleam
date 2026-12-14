@@ -47,6 +47,7 @@ impl Function {
     ) -> Instructions<'a, 'a> {
         Instructions {
             repr: generator.repr,
+            memory: generator.linker.memory(),
             calls: Calls {
                 stack_depth: self.stack_depth,
                 lines: generator.call_lines(),
@@ -63,6 +64,8 @@ impl Function {
 
 pub(super) struct Instructions<'a, 'b> {
     pub(super) repr: Representations,
+    /// The memory of builtins-wasm.
+    pub(super) memory: MemoryId,
     calls: Calls,
     pub(super) seq: SeqRef<'a, 'b>,
 }
@@ -89,8 +92,6 @@ pub(super) struct Representations {
     /// The `Cell` of the runtime, `(struct (field (mut i64)))`: an `Int`
     /// that can be changed.
     pub(super) cell: TypeId,
-    /// The memory of builtins-wasm.
-    pub(super) memory: MemoryId,
 }
 
 pub(super) enum SeqRef<'a, 'b> {
@@ -246,12 +247,12 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     fn load(&mut self, kind: LoadKind, arg: MemArg) -> &mut Self {
-        let _ = self.seq.as_mut().load(self.repr.memory, kind, arg);
+        let _ = self.seq.as_mut().load(self.memory, kind, arg);
         self
     }
 
     fn store(&mut self, kind: StoreKind, arg: MemArg) -> &mut Self {
-        let _ = self.seq.as_mut().store(self.repr.memory, kind, arg);
+        let _ = self.seq.as_mut().store(self.memory, kind, arg);
         self
     }
 
@@ -302,8 +303,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         let _ = self.seq.as_mut().if_else(
             ty,
-            |seq| sub_seq(self.repr, &self.calls, seq, then),
-            |seq| sub_seq(self.repr, &self.calls, seq, else_),
+            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, then),
+            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, else_),
         );
         self
     }
@@ -313,10 +314,9 @@ impl<'a, 'b> Instructions<'a, 'b> {
         ty: impl Into<InstrSeqType>,
         make_block: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let _ = self
-            .seq
-            .as_mut()
-            .block(ty, |seq| sub_seq(self.repr, &self.calls, seq, make_block));
+        let _ = self.seq.as_mut().block(ty, |seq| {
+            sub_seq(self.repr, self.memory, &self.calls, seq, make_block)
+        });
         self
     }
 
@@ -330,7 +330,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         let seq = self.seq.as_mut();
         let mut body = seq.dangling_instr_seq(ty);
-        sub_seq(self.repr, &self.calls, &mut body, make_body);
+        sub_seq(self.repr, self.memory, &self.calls, &mut body, make_body);
         let body = body.id();
         let _ = seq.instr(walrus::ir::TryTable { seq: body, catches });
         self
@@ -341,10 +341,9 @@ impl<'a, 'b> Instructions<'a, 'b> {
         ty: impl Into<InstrSeqType>,
         make_loop: impl FnOnce(&mut Instructions<'_, '_>),
     ) -> &mut Self {
-        let _ = self
-            .seq
-            .as_mut()
-            .loop_(ty, |seq| sub_seq(self.repr, &self.calls, seq, make_loop));
+        let _ = self.seq.as_mut().loop_(ty, |seq| {
+            sub_seq(self.repr, self.memory, &self.calls, seq, make_loop)
+        });
         self
     }
 
@@ -356,8 +355,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     ) -> &mut Self {
         loop_until(
             self.seq.as_mut(),
-            |seq| sub_seq(self.repr, &self.calls, seq, done),
-            |seq| sub_seq(self.repr, &self.calls, seq, body),
+            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, done),
+            |seq| sub_seq(self.repr, self.memory, &self.calls, seq, body),
         );
         self
     }
@@ -404,12 +403,14 @@ pub(super) fn loop_until(
 
 fn sub_seq(
     repr: Representations,
+    memory: MemoryId,
     calls: &Calls,
     seq: &mut InstrSeqBuilder<'_>,
     f: impl FnOnce(&mut Instructions<'_, '_>),
 ) {
     let mut s = Instructions {
         repr,
+        memory,
         calls: calls.clone(),
         seq: SeqRef::Borrowed(seq),
     };

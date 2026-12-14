@@ -9,12 +9,12 @@ use super::*;
 
 impl<'a, 'b> Instructions<'a, 'b> {
     fn memory_size(&mut self) -> &mut Self {
-        let _ = self.seq.as_mut().memory_size(self.repr.memory);
+        let _ = self.seq.as_mut().memory_size(self.memory);
         self
     }
 
     fn memory_grow(&mut self) -> &mut Self {
-        let _ = self.seq.as_mut().memory_grow(self.repr.memory);
+        let _ = self.seq.as_mut().memory_grow(self.memory);
         self
     }
 
