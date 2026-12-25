@@ -179,8 +179,8 @@ that fill the table. The panic handler still avoids
 `core::fmt`, which would bring a lot of code into every program that can panic.
 
 The code generator finds the exports by their names in the export section, so
-every export must stay a distinct function (LTO may otherwise merge identical
-bodies under one name).
+every export must stay a distinct function: the compiler fails when LTO merges
+two with the same body into one.
 
 The module imports `fd_write`, `proc_exit` and `random_get` from
 `wasi_snapshot_preview1`.

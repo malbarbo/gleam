@@ -186,14 +186,7 @@ impl RustModule {
                         .expect("valid builtins wasm");
                     rust.global = const_i32(&global.init_expr);
                 }
-                Payload::ExportSection(reader) => {
-                    for export in reader {
-                        let export = export.expect("valid builtins wasm");
-                        if export.kind == wasmparser::ExternalKind::Func {
-                            let _ = exports.insert(export.index, export.name.to_string());
-                        }
-                    }
-                }
+                Payload::ExportSection(reader) => exports = function_exports(reader),
                 Payload::ElementSection(reader) => {
                     for element in reader {
                         let element = element.expect("valid builtins wasm");
@@ -353,6 +346,25 @@ impl RustFunction {
 }
 
 /// The constant addresses that the code of a function can read or write: its
+/// The name of each exported function, by its index. Two exports of one
+/// function, as LTO makes of two functions with the same body, would leave
+/// one of the names without a function, so they fail.
+fn function_exports(reader: wasmparser::ExportSectionReader<'_>) -> HashMap<u32, String> {
+    let mut exports = HashMap::new();
+    for export in reader {
+        let export = export.expect("valid builtins wasm");
+        if export.kind == wasmparser::ExternalKind::Func
+            && let Some(other) = exports.insert(export.index, export.name.to_string())
+        {
+            panic!(
+                "builtins wasm to export {other} and {} as two functions",
+                export.name
+            );
+        }
+    }
+    exports
+}
+
 /// `i32.const` and the offsets of its loads and stores. A static of Rust is at
 /// an address in the data segments that the code has as one of them.
 fn addresses(body: &FunctionBody<'static>) -> impl Iterator<Item = u64> {
@@ -841,5 +853,45 @@ impl Reencode for Relocation<'_> {
 
     fn memory_index(&mut self, _memory: u32) -> Result<u32, ReencodeError<Infallible>> {
         Ok(self.indexes.memory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn export_section(names: &[(&str, u32)]) -> Vec<u8> {
+        let mut exports = wasm_encoder::ExportSection::new();
+        for &(name, index) in names {
+            let _ = exports.export(name, wasm_encoder::ExportKind::Func, index);
+        }
+        let mut module = wasm_encoder::Module::new();
+        let _ = module.section(&exports);
+        module.finish()
+    }
+
+    fn exports_of(wasm: &[u8]) -> HashMap<u32, String> {
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            if let Ok(Payload::ExportSection(reader)) = payload {
+                return function_exports(reader);
+            }
+        }
+        panic!("no export section")
+    }
+
+    #[test]
+    fn function_exports_by_index() {
+        let wasm = export_section(&[("a", 0), ("b", 1)]);
+        assert_eq!(
+            exports_of(&wasm),
+            HashMap::from([(0, "a".to_string()), (1, "b".to_string())])
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "builtins wasm to export a and b as two functions")]
+    fn two_exports_of_one_function_fail() {
+        let wasm = export_section(&[("a", 0), ("b", 0)]);
+        let _ = exports_of(&wasm);
     }
 }

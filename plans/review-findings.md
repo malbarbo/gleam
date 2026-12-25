@@ -24,9 +24,6 @@ deletes it from this file when it closes it.
   of a host object that holds a Dict of the stdlib shows the internals of the
   Dict. Pass the Dict class and its fold to the inspect of the host, as `kind`
   and `entries` already receive them, and print dict.from_list([...]).
-- **F207**, low, `builtins-wasm/src/lib.rs:118`: Two exports merged by LTO
-  would lose one name in silence. Let link.rs keep all the names of a
-  function, or fail when an index has two.
 
 ## Other
 
