@@ -25,15 +25,18 @@ fn main() {
     let rustflags =
         format!("-Clink-arg=--no-merge-data-segments\x1f--remap-path-prefix={cargo_home}=/cargo");
 
+    // The target directory is the one of this build, so a build of the
+    // builtins by hand, without these flags, does not change the module
+    // that the compiler includes (see `link.rs`).
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR, which cargo sets");
     assert!(
         Command::new("cargo")
             .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-            // The flags and the target directory of the outer build (for
-            // example, the instrumentation of a coverage build) are not for
-            // the builtins, which are included from their own target.
+            .args(["--target-dir", &out_dir])
+            // The flags of the outer build (for example, the instrumentation
+            // of a coverage build) are not for the builtins.
             .env("CARGO_ENCODED_RUSTFLAGS", rustflags)
             .env_remove("RUSTFLAGS")
-            .env_remove("CARGO_TARGET_DIR")
             // `cargo clippy` sets it, and the builtins it builds have other
             // code, which stays in the compiler.
             .env_remove("RUSTC_WORKSPACE_WRAPPER")

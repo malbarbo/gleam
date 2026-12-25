@@ -57,13 +57,6 @@ What is open, one line each, with where its detail lives.
   lack, and `wasmtime` (F160 of `plans/review-findings.md`).
 - **`#![allow]` on a whole module**: `clippy::wildcard_enum_match_arm` in
   `webassembly/link.rs`.
-- **A build of `builtins-wasm` by hand changes the compiler**: `build.rs` of
-  `compiler-core` embeds
-  `builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm`,
-  built with `--no-merge-data-segments`. A `cargo build` there without the
-  flag, as for `smoke.mjs`, overwrites it, and the compiler does not rebuild
-  it. The programs still work, with all the data of the runtime in each one.
-  The flag should live in `builtins-wasm`.
 
 ## Cleanup
 

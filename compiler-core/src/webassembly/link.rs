@@ -42,9 +42,12 @@ const MEMORY_EXPORT: &str = "memory";
 /// builtins-wasm, parsed once.
 static RUST_MODULE: LazyLock<RustModule> = LazyLock::new(|| RustModule::parse(BUILTINS_WASM));
 
-pub(super) const BUILTINS_WASM: &[u8] = include_bytes!(
-    "../../../builtins-wasm/target/wasm32-unknown-unknown/release/builtins_wasm.wasm"
-);
+/// builtins-wasm, which `build.rs` builds in the target directory of the
+/// compiler.
+pub(super) const BUILTINS_WASM: &[u8] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/wasm32-unknown-unknown/release/builtins_wasm.wasm"
+));
 
 struct RustModule {
     types: Vec<Signature>,
