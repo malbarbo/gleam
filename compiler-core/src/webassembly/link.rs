@@ -11,9 +11,6 @@
 //! builtins-wasm in place of the stubs. builtins-wasm is parsed only once,
 //! and its code never goes through walrus.
 
-// The matches on sections and instructions only care about a few of them.
-#![allow(clippy::wildcard_enum_match_arm)]
-
 use itertools::Itertools;
 use std::{
     borrow::Cow,
@@ -126,6 +123,10 @@ impl RustModule {
         let mut exports = HashMap::new();
         let mut names = HashMap::new();
         for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "The sections of builtins-wasm that the compiler reads are a few."
+            )]
             match payload.expect("valid builtins wasm") {
                 Payload::TypeSection(reader) => {
                     for type_ in reader.into_iter_err_on_gc_types() {
@@ -320,6 +321,10 @@ impl RustFunction {
         };
         let mut reader = body.get_operators_reader().expect("valid builtins wasm");
         while !reader.eof() {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "Only the instructions that refer to other items matter."
+            )]
             match reader.read().expect("valid builtins wasm") {
                 Operator::Call { function_index }
                 | Operator::ReturnCall { function_index }
@@ -354,6 +359,10 @@ fn addresses(body: &FunctionBody<'static>) -> impl Iterator<Item = u64> {
     let mut reader = body.get_operators_reader().expect("valid builtins wasm");
     std::iter::from_fn(move || {
         while !reader.eof() {
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "Only the instructions with an address matter."
+            )]
             match reader.read().expect("valid builtins wasm") {
                 Operator::I32Const { value } => return Some(value as u32 as u64),
                 Operator::I32Load { memarg }
@@ -392,7 +401,9 @@ fn val_type(type_: wasmparser::ValType) -> ValType {
         wasmparser::ValType::I64 => ValType::I64,
         wasmparser::ValType::F32 => ValType::F32,
         wasmparser::ValType::F64 => ValType::F64,
-        _ => panic!("builtins wasm to use only numeric types"),
+        wasmparser::ValType::V128 | wasmparser::ValType::Ref(_) => {
+            panic!("builtins wasm to use only numeric types")
+        }
     }
 }
 
@@ -764,6 +775,10 @@ pub(super) fn emit(module: &mut walrus::Module, link: Link) -> Vec<u8> {
     let mut index = imports;
     for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
         let payload = payload.expect("valid emitted wasm");
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "The sections that the compiler changes are a few, and the rest are copied."
+        )]
         match &payload {
             Payload::CodeSectionStart { .. } => code = Some(wasm_encoder::CodeSection::new()),
             Payload::CodeSectionEntry(body) => {
