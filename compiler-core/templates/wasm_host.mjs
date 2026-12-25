@@ -11,13 +11,13 @@ import {
   BitArray,
   CustomType,
   Error as GleamError,
+  isEqual,
   List,
   List$isNonEmpty,
-  Ok,
-  UtfCodepoint,
-  isEqual,
   makeError,
+  Ok,
   toList,
+  UtfCodepoint,
 } from "./prelude.mjs";
 
 // The fields of the error of kind `kind` of the JavaScript target, from its
@@ -34,7 +34,12 @@ function errorFields(kind, details) {
     let fields = { kind: assertKind };
     if (assertKind === "binary_operator") {
       const [operator, left, right] = rest;
-      fields = { ...fields, operator, left: expression(left), right: expression(right) };
+      fields = {
+        ...fields,
+        operator,
+        left: expression(left),
+        right: expression(right),
+      };
     } else if (assertKind === "function_call") {
       fields.arguments = rest[0].map(expression);
     } else {
@@ -87,7 +92,8 @@ export async function instantiate(url) {
     string_into_memory(value, address) {
       const string = js.to_string(value);
       // At most 3 bytes for each UTF-16 code unit.
-      return encoder.encodeInto(string, bytesAt(address, string.length * 3)).written;
+      return encoder.encodeInto(string, bytesAt(address, string.length * 3))
+        .written;
     },
     bit_array_from_memory: (address, byteSize, size, offset) =>
       new BitArray(
@@ -96,7 +102,9 @@ export async function instantiate(url) {
         offset,
       ),
     bit_array_into_memory(value, address) {
-      if (!(value instanceof BitArray)) throw new TypeError(`Not a BitArray: ${value}`);
+      if (!(value instanceof BitArray)) {
+        throw new TypeError(`Not a BitArray: ${value}`);
+      }
       bytesAt(address, value.rawBuffer.length).set(value.rawBuffer);
       return value.rawBuffer.length;
     },
@@ -155,7 +163,11 @@ export async function instantiate(url) {
     },
     object_entries: (value) => Object.entries(value).flat(1),
     entries: (fold, dict) =>
-      fold(dict, [], (entries, key, value) => (entries.push(key, value), entries)),
+      fold(
+        dict,
+        [],
+        (entries, key, value) => (entries.push(key, value), entries),
+      ),
     // The error of a `panic`, `todo`, `let assert` or `assert`, as on
     // JavaScript, from `failure_to_dynamic` (see `runtime/failure.gleam`).
     panic([kind, file, module, fn, line, message, details]) {
@@ -163,7 +175,9 @@ export async function instantiate(url) {
       throw makeError(kind, file, module, line, fn, message, extra);
     },
     unknown_variant(value) {
-      throw new TypeError(`Not a variant of the custom type: ${inspect(value)}`);
+      throw new TypeError(
+        `Not a variant of the custom type: ${inspect(value)}`,
+      );
     },
     equal: (a, b) => (isEqual(a, b) ? 1 : 0),
     hash,
@@ -174,7 +188,11 @@ export async function instantiate(url) {
     // a program that replaces `write` of `process.stdout` gets the output.
     fd_write(fd, iovs, iovs_len, nwritten) {
       const view = new DataView(memory.buffer);
-      const stream = fd === 1 ? process.stdout : fd === 2 ? process.stderr : undefined;
+      const stream = fd === 1
+        ? process.stdout
+        : fd === 2
+        ? process.stderr
+        : undefined;
       let written = 0;
       let text = "";
       for (let i = 0; i < iovs_len; i++) {
@@ -211,7 +229,9 @@ export async function instantiate(url) {
   // The builtins and the string literals that the runtime provides are not
   // imports, so these are left only when it does not have them.
   const builtins = ["wasm:js-string", "'"];
-  if (WebAssembly.Module.imports(module).some((i) => builtins.includes(i.module))) {
+  if (
+    WebAssembly.Module.imports(module).some((i) => builtins.includes(i.module))
+  ) {
     throw new Error(
       'This module was compiled with string = "js_string" and needs a runtime ' +
         "with the JavaScript string builtins of WebAssembly, " +
@@ -227,18 +247,25 @@ export async function instantiate(url) {
       // A relative path, which the compiler makes relative to the program,
       // is resolved from the program, like on JavaScript, and a path of a
       // package, like `pkg/index.js`, from the packages of the runtime.
-      const specifier = /^\.\.?\//.test(name) ? new URL(name, url).href : import.meta.resolve(name);
+      const specifier = /^\.\.?\//.test(name)
+        ? new URL(name, url).href
+        : import.meta.resolve(name);
       // It is imported through a module that exports it as `ns`, as `import`
       // takes a module that exports a function `then` for a promise.
       const source = `export * as ns from ${JSON.stringify(specifier)};`;
-      imports[name] = (await import(`data:text/javascript,${encodeURIComponent(source)}`)).ns;
+      imports[name] =
+        (await import(`data:text/javascript,${encodeURIComponent(source)}`)).ns;
     }
   }
   const missing = WebAssembly.Module.imports(module)
-    .filter((i) => i.kind === "function" && typeof imports[i.module]?.[i.name] !== "function")
+    .filter((i) =>
+      i.kind === "function" && typeof imports[i.module]?.[i.name] !== "function"
+    )
     .map((i) => `${i.module}.${i.name}`);
   if (missing.length > 0) {
-    throw new Error(`This host does not provide the functions ${missing.join(", ")}`);
+    throw new Error(
+      `This host does not provide the functions ${missing.join(", ")}`,
+    );
   }
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
@@ -248,10 +275,9 @@ export async function instantiate(url) {
 // A hash of `value` consistent with `isEqual`: of its text when it is not an
 // object, and of the name of its class otherwise.
 function hash(value) {
-  const text =
-    typeof value === "object" && value !== null
-      ? (Object.getPrototypeOf(value)?.constructor?.name ?? "")
-      : String(value);
+  const text = typeof value === "object" && value !== null
+    ? (Object.getPrototypeOf(value)?.constructor?.name ?? "")
+    : String(value);
   let hash = 0;
   for (let i = 0; i < text.length; i++) {
     hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
@@ -269,7 +295,9 @@ function inspect(value, seen = new Set()) {
   if (value === null) return "//js(null)";
   if (value === undefined) return "Nil";
   if (typeof value === "string") return inspectString(value);
-  if (typeof value === "bigint" || Number.isInteger(value)) return value.toString();
+  if (typeof value === "bigint" || Number.isInteger(value)) {
+    return value.toString();
+  }
   if (typeof value === "number") return floatToString(value);
   if (value instanceof UtfCodepoint) {
     return `//utfcodepoint(${String.fromCodePoint(value.value)})`;
@@ -279,7 +307,10 @@ function inspect(value, seen = new Set()) {
   if (value instanceof Date) return `//js(Date("${value.toISOString()}"))`;
   if (value instanceof globalThis.Error) return `//js(${value})`;
   if (typeof value === "function") {
-    const args = Array.from({ length: value.length }, (_, i) => String.fromCharCode(97 + i));
+    const args = Array.from(
+      { length: value.length },
+      (_, i) => String.fromCharCode(97 + i),
+    );
     return `//fn(${args.join(", ")}) { ... }`;
   }
   if (seen.has(value)) return "//js(circular reference)";
@@ -297,7 +328,9 @@ function inspect(value, seen = new Set()) {
     const name = value.constructor.name;
     text = fields.length ? `${name}(${fields.join(", ")})` : name;
   } else if (value instanceof Set) {
-    text = `//js(Set(${[...value].map((item) => inspect(item, seen)).join(", ")}))`;
+    text = `//js(Set(${
+      [...value].map((item) => inspect(item, seen)).join(", ")
+    }))`;
   } else {
     const name = Object.getPrototypeOf(value)?.constructor?.name || "Object";
     const props = Object.keys(value).map(
@@ -315,17 +348,28 @@ function floatToString(float) {
   const text = float.toString().replace("+", "");
   if (text.includes(".")) return text;
   const index = text.indexOf("e");
-  return index >= 0 ? text.slice(0, index) + ".0" + text.slice(index) : text + ".0";
+  return index >= 0
+    ? text.slice(0, index) + ".0" + text.slice(index)
+    : text + ".0";
 }
 
 function inspectString(string) {
-  const escapes = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\f": "\\f", "\\": "\\\\", '"': '\\"' };
+  const escapes = {
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\f": "\\f",
+    "\\": "\\\\",
+    '"': '\\"',
+  };
   let text = '"';
   for (const char of string.split("")) {
     if (char in escapes) {
       text += escapes[char];
     } else if (char < " " || (char > "~" && char < "\u{00A0}")) {
-      text += `\\u{${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}}`;
+      text += `\\u{${
+        char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")
+      }}`;
     } else {
       text += char;
     }
@@ -336,9 +380,13 @@ function inspectString(string) {
 // A list of printable ASCII codes is shown as the charlist of its text.
 function inspectList(list, seen) {
   const items = [];
-  for (let rest = list; List$isNonEmpty(rest); rest = rest.tail) items.push(rest.head);
+  for (let rest = list; List$isNonEmpty(rest); rest = rest.tail) {
+    items.push(rest.head);
+  }
   if (items.length === 0) return "[]";
-  if (items.every((item) => Number.isInteger(item) && item >= 32 && item <= 126)) {
+  if (
+    items.every((item) => Number.isInteger(item) && item >= 32 && item <= 126)
+  ) {
     return `charlist.from_string("${String.fromCharCode(...items)}")`;
   }
   return `[${items.map((item) => inspect(item, seen)).join(", ")}]`;
@@ -350,7 +398,9 @@ function inspectBitArray(bits) {
   for (let i = 0; i < bits.byteSize - 1; i++) bytes.push(bits.byteAt(i));
   const last = bits.byteAt(bits.byteSize - 1);
   const trailing = bits.bitSize % 8;
-  bytes.push(trailing === 0 ? last : `${last >> (8 - trailing)}:size(${trailing})`);
+  bytes.push(
+    trailing === 0 ? last : `${last >> (8 - trailing)}:size(${trailing})`,
+  );
   return `<<${bytes.join(", ")}>>`;
 }
 
@@ -363,7 +413,10 @@ export async function run(url) {
     instance.exports._start();
   } catch (error) {
     if (error?.gleam_error !== undefined) {
-      writeSync(2, `${error.gleam_error} at ${error.file}:${error.line}\n  ${error.message}\n`);
+      writeSync(
+        2,
+        `${error.gleam_error} at ${error.file}:${error.line}\n  ${error.message}\n`,
+      );
       process.exit(1);
     }
     if (!(error instanceof Exit)) throw error;
