@@ -54,6 +54,3 @@ What is open, one line each, with where its detail lives.
   advisories of `cargo deny`. A merge of the upstream fixes them. Its test jobs
   also need the target `wasm32-unknown-unknown`, which the `cross` containers
   lack, and `wasmtime` (F160 of `plans/review-findings.md`).
-- **`wasm_host.mjs` does not pass `deno fmt` and `deno lint`** (`prefer-const`
-  on `memory`). `AGENTS.md` names these tools only for TypeScript, and the
-  file, in JavaScript, is not in its "Exceptions".

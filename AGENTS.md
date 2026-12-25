@@ -291,6 +291,8 @@ ones of the backend, which has none:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --keep-going
 (cd builtins-wasm && cargo fmt -- --check && cargo clippy --all-targets)
+deno fmt --check compiler-core/templates/wasm_host.mjs
+deno lint compiler-core/templates/wasm_host.mjs
 ```
 
 `make -C test/language webassembly` takes the standard library and gleeunit
@@ -347,6 +349,10 @@ with the other targets has the prefix the upstream uses for it, such as
   of them compile a Gleam program and check what it prints, so they test the
   backend as a whole. A test of a function alone stays in the file of the
   function.
+- `compiler-core/templates/wasm_host.mjs` is JavaScript, not TypeScript:
+  `gleam run` hands it to `node` as it is, with the `prelude.mjs` of the
+  upstream. It passes `deno fmt` and `deno lint`; the `.mjs` of the upstream
+  do not have to.
 
 ### Reference
 

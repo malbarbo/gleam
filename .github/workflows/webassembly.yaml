@@ -66,6 +66,9 @@ jobs:
         with:
           node-version: "25"
 
+      - name: Setup Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+
       - name: Install wasmtime
         run: |
           set -e
@@ -97,6 +100,12 @@ jobs:
           if grep -E '^compiler-core/src/webassembly' clippy.txt; then
             exit 1
           fi
+        working-directory: ./gleam
+
+      - name: Format and lints of the host of the backend
+        run: |
+          deno fmt --check compiler-core/templates/wasm_host.mjs
+          deno lint compiler-core/templates/wasm_host.mjs
         working-directory: ./gleam
 
       - name: Tests of the backend
