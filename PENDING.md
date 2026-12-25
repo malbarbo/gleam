@@ -76,9 +76,6 @@ What is open, one line each, with where its detail lives.
   flag, as for `smoke.mjs`, overwrites it, and the compiler does not rebuild
   it. The programs still work, with all the data of the runtime in each one.
   The flag should live in `builtins-wasm`.
-- **The programs carry paths of the machine that built the compiler**: the
-  messages of the panics of Rust in `builtins_wasm.wasm` have the paths of
-  `~/.cargo` and `~/.rustup`.
 
 ## Cleanup
 

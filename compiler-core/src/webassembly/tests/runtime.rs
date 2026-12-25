@@ -505,6 +505,21 @@ pub fn main() {
     );
 }
 
+/// The messages of the panics of Rust in the builtins have the paths of the
+/// sources of the crates, which go into the programs, and must not tell the
+/// home directory of the machine that built the compiler.
+#[test]
+fn builtins_have_no_path_of_the_home_directory() {
+    let home = std::env::home_dir().expect("a home directory");
+    let home = home.to_str().expect("a home directory in UTF-8").as_bytes();
+    assert!(
+        !crate::webassembly::link::BUILTINS_WASM
+            .windows(home.len())
+            .any(|bytes| bytes == home),
+        "the builtins have a path of the home directory"
+    );
+}
+
 /// An external of `"builtins"` is found by name, so the names of the public
 /// types and functions of the runtime must be unique, and the functions must
 /// not have the name of a function of the Rust builtins.
