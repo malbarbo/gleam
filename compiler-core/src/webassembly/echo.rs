@@ -67,26 +67,16 @@ impl Generator<'_> {
                 .local_get(message)
                 .local_get(dest)
                 .call(string_to_memory)
-                // update end
-                .local_get(dest)
-                .i32_add()
-                .local_tee(dest)
-                // add new line
-                .byte_store(b'\n')
-                .i32_inc(dest);
+                .advance(dest)
+                .write_byte(dest, b'\n');
         }
 
         let _ = instructions
             .local_get(expr)
             .local_get(dest)
             .call(self.function_repr(echo.type_))
-            // update end
-            .local_get(dest)
-            .i32_add()
-            .local_tee(dest)
-            // add new line
-            .byte_store(b'\n')
-            .i32_inc(dest)
+            .advance(dest)
+            .write_byte(dest, b'\n')
             // call print
             .i32_const(STDERR)
             .call(arena_mark)

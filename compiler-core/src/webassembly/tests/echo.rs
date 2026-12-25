@@ -232,3 +232,56 @@ pub fn main() {
     let expected = "\u{1b}[90msrc/my/mod.gleam:6\u{1b}[39m [2, 3]\n1\n";
     assert_eq!(run_wasm(src, vec![]).stderr, expected);
 }
+
+/// The text of an `echo` that ends exactly at the end of the memory is
+/// followed by its `\n`, for which the memory grows. The program makes the
+/// message, and then the repr of the value, as long as needed to end at the
+/// end of a page past the memory, which the write grows to.
+#[test]
+fn echo_text_that_ends_at_the_end_of_the_memory() {
+    run_ok(
+        r#"
+@external(webassembly, "builtins", "I32")
+pub type I32
+
+@external(webassembly, "builtins", "i32_to_int")
+fn to_int(a: I32) -> Int
+
+@external(webassembly, "builtins", "arena_mark")
+fn arena_mark() -> I32
+
+fn repeat(s: String, n: Int) -> String {
+  case n {
+    0 -> ""
+    _ -> {
+      let half = repeat(s <> s, n / 2)
+      case n % 2 {
+        0 -> half
+        _ -> s <> half
+      }
+    }
+  }
+}
+
+/// The length that ends `prefix` bytes and then it at the end of the page
+/// `pages` pages after the arena, past the end of the memory.
+fn length(prefix: Int, pages: Int) -> Int {
+  let page = 65_536
+  let end = to_int(arena_mark()) + prefix
+  { end / page + pages } * page - end
+}
+
+pub fn main() {
+  // "\u{1b}[90msrc/my/mod.gleam:34\u{1b}[39m "
+  let message = repeat("a", length(30, 64))
+  echo 1 as message
+  // "\u{1b}[90msrc/my/mod.gleam:40\u{1b}[39m\n" and the two quotes, around
+  // the 8 bytes of `\u{0001}` for each byte, as many as the repr reserves
+  let bytes = length(32, 128)
+  let assert 0 = bytes % 8
+  let value = repeat("\u{0001}", bytes / 8)
+  echo value
+}
+"#,
+    );
+}
