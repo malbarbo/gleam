@@ -221,8 +221,11 @@ impl<'a> Generator<'a> {
                 ValueConstructorVariant::LocalVariable { location, .. } => {
                     self.push_local_variable(instructions, scope, name, *location);
                 }
-                ValueConstructorVariant::ModuleConstant { literal, .. } => {
-                    self.push_constant_as(instructions, literal, &expression.type_());
+                ValueConstructorVariant::ModuleConstant {
+                    literal, module, ..
+                } => {
+                    let type_ = expression.type_();
+                    self.push_module_constant(instructions, name, module, literal, &type_);
                 }
                 ValueConstructorVariant::ModuleFn { module, name, .. } => {
                     self.push_function_value(instructions, module, name, &expression.type_());

@@ -605,3 +605,77 @@ pub fn main() {
         result.stderr
     );
 }
+
+/// The operators of the body of the function that the module `wasm` exports
+/// as `name`.
+fn exported_body(wasm: &[u8], name: &str) -> Vec<String> {
+    let mut index = None;
+    let mut imports = 0;
+    let mut bodies = vec![];
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        let payload = payload.expect("valid wasm");
+        if let wasmparser::Payload::ImportSection(reader) = payload {
+            imports += reader
+                .into_imports()
+                .filter(|import| {
+                    matches!(
+                        import.as_ref().expect("valid wasm").ty,
+                        wasmparser::TypeRef::Func(_)
+                    )
+                })
+                .count();
+        } else if let wasmparser::Payload::ExportSection(reader) = payload {
+            for export in reader {
+                let export = export.expect("valid wasm");
+                if export.name == name && export.kind == wasmparser::ExternalKind::Func {
+                    index = Some(export.index as usize);
+                }
+            }
+        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
+            bodies.push(body);
+        }
+    }
+    let index = index.expect("the exported function") - imports;
+    let mut reader = bodies
+        .get(index)
+        .expect("the body of the exported function")
+        .get_operators_reader()
+        .expect("valid wasm");
+    let mut operators = vec![];
+    while !reader.eof() {
+        operators.push(format!("{:?}", reader.read().expect("valid wasm")));
+    }
+    operators
+}
+
+/// A use of a constant of the module reads its global, which the start
+/// function sets once, and does not make its value again.
+#[test]
+fn use_of_a_constant_reads_its_global() {
+    let wasm = super::compile_wasm(
+        r#"
+pub type P {
+  P(a: Int, b: List(Int))
+}
+
+const p = P(1, [2, 3])
+
+pub fn f() -> P {
+  p
+}
+"#,
+        vec![],
+    );
+    let body = exported_body(&wasm, "f");
+    assert!(
+        body.iter()
+            .any(|operator| operator.starts_with("GlobalGet")),
+        "{body:?}"
+    );
+    assert!(
+        !body
+            .iter()
+            .any(|operator| operator.starts_with("StructNew") || operator.starts_with("Call")),
+        "{body:?}"
+    );
+}

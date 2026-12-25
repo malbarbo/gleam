@@ -306,16 +306,8 @@ impl<'a> Generator<'a> {
                     }
                     Some(ValueConstructorVariant::ModuleConstant {
                         literal, module, ..
-                    }) if !self.has_global(module, literal) => {
-                        self.push_constant_as(instructions, literal, type_);
-                    }
-                    Some(ValueConstructorVariant::ModuleConstant { .. }) => {
-                        let global = self.constant_global(name);
-                        let _ = if self.is_ref_non_null(type_) {
-                            instructions.global_as_non_null(global)
-                        } else {
-                            instructions.global_get(global)
-                        };
+                    }) => {
+                        self.push_module_constant(instructions, name, module, literal, type_);
                     }
                     Some(
                         ValueConstructorVariant::ModuleFn { .. }
@@ -365,6 +357,28 @@ impl<'a> Generator<'a> {
         let _ = type_.fn_types()?;
         let target = constant_target(constant)?;
         Some(self.function_static_target(target, type_))
+    }
+
+    /// Pushes the value of the constant `name` of the module `module`, whose
+    /// value is `literal`, used with type `type_`: the global of the constant
+    /// when it has one, and its value otherwise, see `has_global`.
+    pub(super) fn push_module_constant(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        name: &EcoString,
+        module: &EcoString,
+        literal: &TypedConstant,
+        type_: &Arc<Type>,
+    ) {
+        if !self.has_global(module, literal) {
+            return self.push_constant_as(instructions, literal, type_);
+        }
+        let global = self.constant_global(name);
+        let _ = if self.is_ref_non_null(type_) {
+            instructions.global_as_non_null(global)
+        } else {
+            instructions.global_get(global)
+        };
     }
 
     /// Pushes the value of the constant `constant` used with type `type_`. A
