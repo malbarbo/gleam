@@ -63,9 +63,6 @@ What is open, one line each, with where its detail lives.
 - `bit_array_int_size`, `bit_array_utf8_size`, `bit_array_codepoint_utf8_size`
   and `bit_array_codepoint_utf16_size` of `runtime/bit_array.gleam` have no
   use.
-- `compiler-core/src/webassembly/tests/.bit_arrays.rs.pending-snap` is a
-  temporary file of `insta` that went into git by mistake (4b36589ec). Each run
-  of the tests changes it.
 - `TODO` describes the backend of March 2026: what it lists as open, such as
   closures and bit arrays, is done.
 - The generators of the fuzzing and the property tests are in
