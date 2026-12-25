@@ -31,7 +31,3 @@ deletes it from this file when it closes it.
   would fail on a pull request or a push to main, because nothing installs
   wasmtime and the cross containers have neither tool. Install wasmtime in
   .github/workflows/ci.yaml and exclude the backend tests in the cross rows.
-- **F215**, low, `compiler-core/src/build/package_loader.rs:171`: gleam check
-  and the language server compile all the dependencies again on each build,
-  though no program is generated. PackageLoader already has the field codegen:
-  CodegenRequired: bypass the cache only when it is Yes.

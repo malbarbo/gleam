@@ -167,9 +167,10 @@ where
                 // the output, making the cache invalid.
                 //
                 // The WebAssembly backend generates whole programs from the
-                // typed modules, which are not cached, so it compiles them all.
+                // typed modules, which are not cached, so it compiles them all
+                // when it generates code.
                 Input::Cached { module }
-                    if self.target == Target::WebAssembly
+                    if (self.target == Target::WebAssembly && self.codegen.is_required())
                         || self.stale_modules.includes_any(&module.dependencies) =>
                 {
                     tracing::debug!(module = %module.name, "stale_module_to_be_compiled");

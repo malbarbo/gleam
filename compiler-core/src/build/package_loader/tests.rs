@@ -85,6 +85,17 @@ fn run_loader_with_mode(
     artefact: &Utf8Path,
     mode: Mode,
 ) -> LoaderTestOutput {
+    run_loader_for(fs, root, artefact, mode, Target::JavaScript, CodegenRequired::Yes)
+}
+
+fn run_loader_for(
+    fs: InMemoryFileSystem,
+    root: &Utf8Path,
+    artefact: &Utf8Path,
+    mode: Mode,
+    target: Target,
+    codegen: CodegenRequired,
+) -> LoaderTestOutput {
     let mut defined = imbl::HashMap::new();
     let ids = UniqueIdGenerator::new();
     let (emitter, warnings) = WarningEmitter::vector();
@@ -95,10 +106,10 @@ fn run_loader_with_mode(
         mode,
         paths: ProjectPaths::new(root.into()),
         warnings: &emitter,
-        codegen: CodegenRequired::Yes,
+        codegen,
         artefact_directory: &artefact,
         package_name: &"my_package".into(),
-        target: Target::JavaScript,
+        target,
         stale_modules: &mut StaleTracker::default(),
         already_defined_modules: &mut defined,
         incomplete_modules: &mut HashSet::new(),
@@ -210,6 +221,30 @@ fn reading_cache() {
     let loaded = run_loader(fs, root, artefact);
     assert!(loaded.to_compile.is_empty());
     assert_eq!(loaded.cached, vec![EcoString::from("one")]);
+}
+
+/// The WebAssembly backend generates whole programs from the typed modules,
+/// which are not cached, so it compiles a cached module again, but only when
+/// it generates code.
+#[test]
+fn reading_cache_on_webassembly() {
+    let fs = InMemoryFileSystem::new();
+    let root = Utf8Path::new("/");
+    let artefact = Utf8Path::new("/artefact");
+
+    write_src(&fs, "/src/one.gleam", 0, TEST_SOURCE_1);
+    write_cache(&fs, "one", 0, vec![], TEST_SOURCE_1);
+
+    let run = |codegen| {
+        let target = Target::WebAssembly;
+        run_loader_for(fs.clone(), root, artefact, Mode::Dev, target, codegen)
+    };
+    let loaded = run(CodegenRequired::No);
+    assert!(loaded.to_compile.is_empty());
+    assert_eq!(loaded.cached, vec![EcoString::from("one")]);
+    let loaded = run(CodegenRequired::Yes);
+    assert_eq!(loaded.to_compile, vec![EcoString::from("one")]);
+    assert!(loaded.cached.is_empty());
 }
 
 #[test]
