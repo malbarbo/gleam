@@ -9,9 +9,10 @@ What is open, one line each, with where its detail lives.
 
 ## Next
 
-- **What the review of the backend left**: seven findings of low severity, in
-  `plans/review-findings.md`. Its five fronts are done, in the plans 003 to 007
-  of `plans/done/`.
+- **What the review of the backend left**: two findings of low severity, in
+  `plans/review-findings.md`: F090, the inspect of a `Dict` in a value of the
+  host, and F160, with `ci.yaml`. Its five fronts are done, in the plans 003 to
+  007 of `plans/done/`.
 - **Who may declare each builtin**: the table of `webassembly/externals.rs`
   does not say if a function is for the standard library or only for the
   runtime, so the library could use `hash` or `string_to_memory`.
