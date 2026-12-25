@@ -1,0 +1,26 @@
+diff --git a/src/exception.gleam b/src/exception.gleam
+index 2b8939e..ec3a0a1 100644
+--- a/src/exception.gleam
++++ b/src/exception.gleam
+@@ -26,6 +26,7 @@ pub type Exception {
+ ///
+ @external(erlang, "exception_ffi", "rescue")
+ @external(javascript, "./exception_ffi.mjs", "rescue")
++@external(webassembly, "./exception_ffi.mjs", "rescue")
+ pub fn rescue(body: fn() -> a) -> Result(a, Exception)
+ 
+ /// This function will run a cleanup function after the given body function, even
+@@ -48,6 +49,7 @@ pub fn rescue(body: fn() -> a) -> Result(a, Exception)
+ ///
+ @external(erlang, "exception_ffi", "defer")
+ @external(javascript, "./exception_ffi.mjs", "defer")
++@external(webassembly, "./exception_ffi.mjs", "defer")
+ pub fn defer(cleanup: fn() -> b, body: fn() -> a) -> a
+ 
+ /// This function will run a cleanup function after the given body function,
+@@ -59,4 +61,5 @@ pub fn defer(cleanup: fn() -> b, body: fn() -> a) -> a
+ ///
+ @external(erlang, "exception_ffi", "on_crash")
+ @external(javascript, "./exception_ffi.mjs", "on_crash")
++@external(webassembly, "./exception_ffi.mjs", "on_crash")
+ pub fn on_crash(cleanup: fn() -> b, body: fn() -> a) -> a

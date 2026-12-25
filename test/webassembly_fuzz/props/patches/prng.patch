@@ -1,0 +1,102 @@
+diff --git a/src/prng/random.gleam b/src/prng/random.gleam
+index 70dde78..20c0b4f 100644
+--- a/src/prng/random.gleam
++++ b/src/prng/random.gleam
+@@ -113,11 +113,17 @@ pub opaque type Generator(a) {
+ /// A seed is the value that is used by the random number generation algorithm
+ /// to come up with new pseudo-random values.
+ ///
+-pub type Seed
++pub opaque type Seed {
++  /// On WebAssembly a seed is its 32 bit state, the other targets use their
++  /// own representation.
++  Seed(state: Int)
++}
+ 
+ @external(erlang, "prng_ffi", "new_seed")
+ @external(javascript, "../prng_ffi.mjs", "new_seed")
+-pub fn new_seed(int: Int) -> Seed
++pub fn new_seed(int: Int) -> Seed {
++  Seed(next(truncate_32(next(0) + int)))
++}
+ 
+ // GETTING VALUES OUT OF GENERATORS --------------------------------------------
+ 
+@@ -184,7 +190,19 @@ pub fn int(from: Int, to: Int) -> Generator(Int) {
+ 
+ @external(erlang, "prng_ffi", "random_int")
+ @external(javascript, "../prng_ffi.mjs", "random_int")
+-fn random_int(seed: Seed, from: Int, to: Int) -> #(Int, Seed)
++fn random_int(seed: Seed, from: Int, to: Int) -> #(Int, Seed) {
++  let range = to - from + 1
++  case int.bitwise_and(range - 1, range) == 0 {
++    True -> {
++      let number = int.bitwise_and(seed_to_int(seed.state), range - 1)
++      #(truncate_32(number) + from, Seed(next(seed.state)))
++    }
++    False -> {
++      let threshold = truncate_32(truncate_32(-range) % range)
++      account_for_bias(threshold, seed.state, from, range)
++    }
++  }
++}
+ 
+ /// Generates floating point numbers in the given inclusive range.
+ ///
+@@ -203,7 +221,15 @@ pub fn float(from: Float, to: Float) -> Generator(Float) {
+ 
+ @external(erlang, "prng_ffi", "random_float")
+ @external(javascript, "../prng_ffi.mjs", "random_float")
+-fn random_float(seed: Seed, from: Float, to: Float) -> #(Float, Seed)
++fn random_float(seed: Seed, from: Float, to: Float) -> #(Float, Seed) {
++  let new_state = next(seed.state)
++  let high = int.bitwise_and(seed_to_int(seed.state), 0x03FFFFFF)
++  let low = int.bitwise_and(seed_to_int(new_state), 0x07FFFFFF)
++  let value =
++    { int.to_float(high) *. 134_217_728.0 +. int.to_float(low) }
++    /. 9_007_199_254_740_992.0
++  #(value *. { to -. from } +. from, Seed(next(new_state)))
++}
+ 
+ // PURE GLEAM BUILDERS ---------------------------------------------------------
+ 
+@@ -853,3 +879,39 @@ fn utf_codepoint_in_range(lower: Int, upper: Int) -> Generator(UtfCodepoint) {
+   //        unicode chars in the given range are pretty rare and we're not
+   //        getting stuck in the recursion for a long time
+ }
++
++// The algorithm of the FFI of the other targets, for WebAssembly.
++
++fn account_for_bias(
++  threshold: Int,
++  state: Int,
++  from: Int,
++  range: Int,
++) -> #(Int, Seed) {
++  let x = seed_to_int(state)
++  case x < threshold {
++    True -> account_for_bias(threshold, next(state), from, range)
++    False -> #(from + x % range, Seed(next(state)))
++  }
++}
++
++fn next(state: Int) -> Int {
++  truncate_32(state * 1_664_525 + 1_013_904_223)
++}
++
++fn seed_to_int(state: Int) -> Int {
++  let shifted_state =
++    int.bitwise_shift_right(state, int.bitwise_shift_right(state, 28) + 4)
++  // The bits as a signed 32 bit integer, multiplied as a float.
++  let signed = int.bitwise_exclusive_or(state, shifted_state)
++  let signed = case signed >= 0x80000000 {
++    True -> signed - 0x100000000
++    False -> signed
++  }
++  let word = truncate_32(float.truncate(int.to_float(signed) *. 277_803_737.0))
++  truncate_32(int.bitwise_exclusive_or(int.bitwise_shift_right(word, 22), word))
++}
++
++fn truncate_32(number: Int) -> Int {
++  int.bitwise_and(number, 0xFFFFFFFF)
++}

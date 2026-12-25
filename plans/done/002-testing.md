@@ -43,5 +43,5 @@ that runs on them and on WebAssembly, and whose outputs are compared.
 
 The four steps ran, and what they found became fixes and tests, such as
 fee513831, faffbe93e, 0fd1f6eac and 757e4c9a9. The generators of the fuzzing
-and the properties are in `../gleam-libs/fuzz` and `../gleam-libs/props`, each
-with a `README.md`, outside any git repository.
+and the properties are in `test/webassembly_fuzz` and its `props`, each with a
+`README.md`.

@@ -1,0 +1,9 @@
+name = "fuzz"
+version = "1.0.0"
+
+[dependencies]
+gleam_stdlib = { path = "../../../../gleam-stdlib" }
+
+[webassembly]
+int = "i64"
+string = "js_string"

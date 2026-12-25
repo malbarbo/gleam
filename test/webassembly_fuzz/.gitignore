@@ -1,0 +1,7 @@
+# The programs that run.sh generates and their outputs.
+/out/
+/proj-*/
+# The builds and the libraries that props/deps.sh clones.
+build/
+manifest.toml
+/props/deps/

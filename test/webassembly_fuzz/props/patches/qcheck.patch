@@ -1,0 +1,30 @@
+diff --git a/src/qcheck/internal/gleam_panic.gleam b/src/qcheck/internal/gleam_panic.gleam
+index 6a5d309..b75ead7 100644
+--- a/src/qcheck/internal/gleam_panic.gleam
++++ b/src/qcheck/internal/gleam_panic.gleam
+@@ -46,4 +46,5 @@ pub type ExpressionKind {
+ 
+ @external(erlang, "gleeunit_gleam_panic_ffi", "from_dynamic")
+ @external(javascript, "./gleeunit_gleam_panic_ffi.mjs", "from_dynamic")
++@external(webassembly, "./gleeunit_gleam_panic_ffi.mjs", "from_dynamic")
+ pub fn from_dynamic(data: dynamic.Dynamic) -> Result(GleamPanic, Nil)
+diff --git a/src/qcheck/internal/reporting.gleam b/src/qcheck/internal/reporting.gleam
+index f143314..55e6beb 100644
+--- a/src/qcheck/internal/reporting.gleam
++++ b/src/qcheck/internal/reporting.gleam
+@@ -164,4 +164,5 @@ fn read_file(path: String) -> Result(BitArray, dynamic.Dynamic) {
+ }
+ 
+ @external(javascript, "./read_file_ffi.mjs", "read_file")
++@external(webassembly, "./read_file_ffi.mjs", "read_file")
+ fn read_file_text(path: String) -> Result(String, dynamic.Dynamic)
+diff --git a/src/qcheck/test_error_message.gleam b/src/qcheck/test_error_message.gleam
+index 239dbe4..4bf2335 100644
+--- a/src/qcheck/test_error_message.gleam
++++ b/src/qcheck/test_error_message.gleam
+@@ -106,4 +106,5 @@ pub fn rescue(thunk: fn() -> a) -> Result(a, TestErrorMessage) {
+ 
+ @external(erlang, "qcheck_ffi", "rescue_error")
+ @external(javascript, "../qcheck_ffi.mjs", "rescue_error")
++@external(webassembly, "../qcheck_ffi.mjs", "rescue_error")
+ fn rescue_error(f: fn() -> a) -> Result(a, String)

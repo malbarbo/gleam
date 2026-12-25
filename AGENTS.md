@@ -263,6 +263,9 @@ request there, nor writes one for someone to send.
 - `benchmark/webassembly/`: the time of the functions of the standard library
   that use the runtime. `make` runs it, `make checked` with the options of
   sgleam, and `make compare BEFORE=a.tsv AFTER=b.tsv` compares two runs.
+- `test/webassembly_fuzz/`: the differential fuzzing of the backend against
+  Erlang and JavaScript, and `props/`, its property tests with `qcheck`. Each
+  `README.md` says how to run them.
 - `bugs/`: bugs in the parts of the compiler shared with the other targets.
 - The rest is the compiler of the upstream, described in
   `docs/compiler/README.md`.

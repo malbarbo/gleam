@@ -57,9 +57,3 @@ What is open, one line each, with where its detail lives.
 - **`wasm_host.mjs` does not pass `deno fmt` and `deno lint`** (`prefer-const`
   on `memory`). `AGENTS.md` names these tools only for TypeScript, and the
   file, in JavaScript, is not in its "Exceptions".
-
-## Cleanup
-
-- The generators of the fuzzing and the property tests are in
-  `../gleam-libs`, outside any git repository
-  (`plans/done/002-testing.md`).
