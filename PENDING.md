@@ -38,8 +38,6 @@ What is open, one line each, with where its detail lives.
   documentation says that it removes, as on Erlang and WebAssembly: they are
   not in `unicode_whitespaces` of `gleam_stdlib.mjs`. Fixed in the upstream
   library (`6c32f56`), not merged in the fork of `gleam-stdlib`.
-- **Warnings in `gleam/wasm/math`** of `gleam-stdlib`: "Unused function
-  argument" for the params of its functions, whose body only panics.
 - **A call through the closure of a recursive function** may stay a `call_ref`:
   `function_closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
