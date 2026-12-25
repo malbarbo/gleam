@@ -144,12 +144,6 @@ fn copy(bits: Bits, size: Int, capacity: Int) -> Bits {
 // `bit_array_write_*` functions, which return the position after what they
 // write. A size function fails when the segment cannot be created.
 
-/// The size of an integer segment of `size` bits: a negative size is an
-/// empty segment.
-pub fn bit_array_int_size(size: Int) -> Int {
-  max(size, 0)
-}
-
 pub fn bit_array_float_size(size: Int) -> Int {
   case size {
     16 | 32 | 64 -> size
@@ -163,10 +157,6 @@ pub fn bit_array_bits_size(bits: Bits, size: Int) -> Int {
     True -> panic as "Bit array segment size is larger than its value"
     False -> size
   }
-}
-
-pub fn bit_array_utf8_size(string: String) -> Int {
-  string_byte_size(string) * 8
 }
 
 pub fn bit_array_utf16_size(string: String) -> Int {
@@ -203,23 +193,6 @@ fn unicode_size_loop(
       }
       unicode_size_loop(bytes, index + utf8_length(byte), end, unit, acc + size)
     }
-  }
-}
-
-pub fn bit_array_codepoint_utf8_size(codepoint: UtfCodepoint) -> Int {
-  let codepoint = codepoint_to_int(codepoint)
-  case codepoint {
-    _ if codepoint < 0x80 -> 8
-    _ if codepoint < 0x800 -> 16
-    _ if codepoint < 0x10000 -> 24
-    _ -> 32
-  }
-}
-
-pub fn bit_array_codepoint_utf16_size(codepoint: UtfCodepoint) -> Int {
-  case codepoint_to_int(codepoint) < 0x10000 {
-    True -> 16
-    False -> 32
   }
 }
 
