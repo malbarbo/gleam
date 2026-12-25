@@ -50,7 +50,7 @@ PIECES = [
 ]
 
 
-def gleam_string(s):
+def gleam_string(s: str) -> str:
     out = []
     for ch in s:
         c = ord(ch)
@@ -67,15 +67,15 @@ def gleam_string(s):
     return '"' + "".join(out) + '"'
 
 
-def rand_text():
+def rand_text() -> str:
     return "".join(r.choice(PIECES) for _ in range(r.randint(0, 5)))
 
 
 class Vars:
-    def __init__(self):
-        self.lets = []
+    def __init__(self) -> None:
+        self.lets: list[tuple[str, str]] = []
 
-    def text(self):
+    def text(self) -> str:
         t = gleam_string(rand_text())
         if r.random() < 0.7:
             name = f"s{len(self.lets)}"
@@ -83,7 +83,7 @@ class Vars:
             return name
         return t
 
-    def int(self, lo=-3, hi=8):
+    def int(self, lo: int = -3, hi: int = 8) -> str:
         v = r.randint(lo, hi)
         if r.random() < 0.5:
             name = f"i{len(self.lets)}"
@@ -92,11 +92,14 @@ class Vars:
         return str(v) if v >= 0 else f"{{ {v} }}"
 
 
-def str_expr(vs, depth):
+def str_expr(vs: Vars, depth: int) -> str:
     """A String expression."""
     if depth <= 0 or r.random() < 0.2:
         return vs.text()
-    a = lambda: str_expr(vs, depth - 1)
+
+    def a() -> str:
+        return str_expr(vs, depth - 1)
+
     c = r.randrange(22)
     return [
         lambda: f"{a()} <> {a()}",
@@ -124,10 +127,13 @@ def str_expr(vs, depth):
     ][c]()
 
 
-def any_expr(vs, depth):
+def any_expr(vs: Vars, depth: int) -> str:
     """(expression, how to show it)."""
     c = r.randrange(14)
-    s = lambda: str_expr(vs, depth)
+
+    def s() -> str:
+        return str_expr(vs, depth)
+
     if c < 5:
         return f"show({s()})"
     return [
@@ -143,7 +149,7 @@ def any_expr(vs, depth):
     ][c - 5]()
 
 
-def bit_case(vs):
+def bit_case(vs: Vars) -> str:
     """bit_array.to_string of bytes that may be invalid."""
     data = [
         str(
@@ -176,7 +182,7 @@ def bit_case(vs):
     return f"rs(bit_array.to_string(<<{', '.join(data)}>>))"
 
 
-def case(k):
+def case(k: int) -> str:
     vs = Vars()
     if r.random() < 0.1:
         e = bit_case(vs)

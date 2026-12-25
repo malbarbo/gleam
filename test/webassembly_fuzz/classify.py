@@ -9,7 +9,12 @@ import sys
 with open(sys.argv[1]) as file:
     t = file.read()
 cases = re.split(r"^== ", t, flags=re.MULTILINE)[1:]
-val = lambda c, i: c.split("\n")[i][7:]
+
+
+def val(c: str, i: int) -> str:
+    return c.split("\n")[i][7:]
+
+
 same_js = [c for c in cases if val(c, 2) == val(c, 3)]
 other = [c for c in cases if val(c, 2) != val(c, 3)]
 print(len(cases), "wasm==js:", len(same_js), "wasm unlike both:", len(other))

@@ -19,7 +19,7 @@ class Out(Exception):
     pass
 
 
-def chk(v):
+def chk[N: (int, float)](v: N) -> N:
     if isinstance(v, float):
         if math.isinf(v) or math.isnan(v):
             raise Out
@@ -28,20 +28,20 @@ def chk(v):
     return v
 
 
-def tdiv(a, b):
+def tdiv(a: int, b: int) -> int:
     if b == 0:
         return 0
     q = abs(a) // abs(b)
     return q if (a >= 0) == (b >= 0) else -q
 
 
-def trem(a, b):
+def trem(a: int, b: int) -> int:
     if b == 0:
         return 0
     return a - b * tdiv(a, b)
 
 
-def int_leaf(vs):
+def int_leaf(vs: list[tuple[str, str]]) -> tuple[str, int]:
     c = r.random()
     if c < 0.3:
         v = r.choice(
@@ -81,7 +81,7 @@ def int_leaf(vs):
     return (str(v), v) if v >= 0 or r.random() < 0.5 else (f"{{ {v} }}", v)
 
 
-def flit(v):
+def flit(v: float) -> str:
     text = repr(v).replace("e+", "e")
     if "e" in text and "." not in text.split("e")[0]:
         m, e = text.split("e")
@@ -89,7 +89,7 @@ def flit(v):
     return text
 
 
-def float_leaf(vs):
+def float_leaf(vs: list[tuple[str, str]]) -> tuple[str, float]:
     c = r.random()
     if c < 0.4:
         v = r.choice(
@@ -133,7 +133,7 @@ def float_leaf(vs):
     return (text, v) if not text.startswith("-") else (f"{{ {text} }}", v)
 
 
-def int_expr(vs, depth):
+def int_expr(vs: list[tuple[str, str]], depth: int) -> tuple[str, int]:
     if depth <= 0 or r.random() < 0.25:
         return int_leaf(vs)
     c = r.random()
@@ -150,12 +150,12 @@ def int_expr(vs, depth):
             if bv is None:
                 bv = int(b)
         v = {
-            "+": lambda: av + bv,
-            "-": lambda: av - bv,
-            "*": lambda: av * bv,
-            "/": lambda: tdiv(av, bv),
-            "%": lambda: trem(av, bv),
-        }[op]()
+            "+": av + bv,
+            "-": av - bv,
+            "*": av * bv,
+            "/": tdiv(av, bv),
+            "%": trem(av, bv),
+        }[op]
         return f"{{ {a} {op} {b} }}", chk(v)
     if c < 0.5:
         a, av = int_expr(vs, depth - 1)
@@ -251,7 +251,7 @@ def int_expr(vs, depth):
     return f"b({a} {op} {b})", int(v)
 
 
-def float_expr(vs, depth):
+def float_expr(vs: list[tuple[str, str]], depth: int) -> tuple[str, float]:
     if depth <= 0 or r.random() < 0.25:
         return float_leaf(vs)
     c = r.random()
@@ -324,9 +324,9 @@ def float_expr(vs, depth):
     return f"float.clamp({a}, {flit(min(av, bv))}, {flit(max(av, bv))})", av
 
 
-def case(k):
+def case(k: int) -> str:
     for _ in range(100):
-        vs = []
+        vs: list[tuple[str, str]] = []
         try:
             if r.random() < 0.5:
                 e, _ = int_expr(vs, r.randint(1, 4))

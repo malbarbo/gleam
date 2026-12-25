@@ -8,7 +8,7 @@ seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
 
 
-def flit(v):
+def flit(v: float) -> str:
     t = repr(v).replace("e+", "e")
     if "e" in t and "." not in t.split("e")[0]:
         m, e = t.split("e")

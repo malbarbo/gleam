@@ -8,6 +8,7 @@ sometimes changed or replaced by random patterns of the type."""
 
 import random
 import sys
+from typing import Any
 
 seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
@@ -21,10 +22,16 @@ INT, FLOAT, STRING, BOOL, NIL, T, R = (
     ("T",),
     ("R",),
 )
+# A type is a tuple of its name and the types of its parameters, like
+# ("List", ("Int",)).
+Type = tuple[Any, ...]
+# Values are Python trees: ("Int", 3), ("List", [..]), ("Ctor", name, [args])...
+Value = tuple[Any, ...]
+
 STRS = ["", "a", "ab", "abc", "é", "日本", "a\\nb", "😀x", "b"]
 
 
-def rand_type(depth):
+def rand_type(depth: int) -> Type:
     if depth <= 0:
         return r.choice([INT, FLOAT, STRING, BOOL, T, INT])
     c = r.random()
@@ -39,7 +46,7 @@ def rand_type(depth):
     return ("Option", rand_type(depth - 1))
 
 
-def gtype(t):
+def gtype(t: Type) -> str:
     k = t[0]
     if k == "List":
         return f"List({gtype(t[1])})"
@@ -52,8 +59,7 @@ def gtype(t):
     return k
 
 
-# Values are Python trees: ("Int", 3), ("List", [..]), ("Ctor", name, [args])...
-def rand_value(t, depth=3):
+def rand_value(t: Type, depth: int = 3) -> Value:
     k = t[0]
     if k == "Int":
         return ("Int", r.choice([0, 1, -1, 2, 3, 7, 42, -5, 1000]))
@@ -104,7 +110,7 @@ def rand_value(t, depth=3):
     )
 
 
-def expr(v):
+def expr(v: Value) -> str:
     k = v[0]
     if k == "Int":
         return str(v[1])
@@ -120,7 +126,7 @@ def expr(v):
     return f"{name}({', '.join(expr(a) for a in args)})" if args else name
 
 
-def ctor_types(t, name):
+def ctor_types(t: Type, name: str) -> list[Type]:
     k = t[0]
     if k == "Result":
         return [t[1]] if name == "Ok" else [t[2]]
@@ -134,16 +140,16 @@ def ctor_types(t, name):
 
 
 class Pat:
-    def __init__(self):
-        self.vars = []  # (name, type)
+    def __init__(self) -> None:
+        self.vars: list[tuple[str, Type]] = []
 
-    def var(self, t):
+    def var(self, t: Type) -> str:
         name = f"v{len(self.vars)}"
         self.vars.append((name, t))
         return name
 
 
-def other_ctor(t, name):
+def other_ctor(t: Type, name: str) -> str:
     k = t[0]
     choices = {
         "Result": ["Ok", "Error"],
@@ -154,7 +160,9 @@ def other_ctor(t, name):
     return r.choice(choices)
 
 
-def pattern(t, v, p, depth=0, binds=True):
+def pattern(
+    t: Type, v: Value | None, p: Pat, depth: int = 0, binds: bool = True
+) -> str:
     """A pattern for the type `t`, derived from the value `v` (or None)."""
     c = r.random()
     if c < 0.12 + 0.1 * depth or (v is None and c < 0.4):
@@ -203,7 +211,10 @@ def pattern(t, v, p, depth=0, binds=True):
     tys = ctor_types(t, name)
     if not tys:
         return name
-    sub = lambda i: pattern(tys[i], args[i], p, depth + 1, binds)
+
+    def sub(i: int) -> str:
+        return pattern(tys[i], args[i], p, depth + 1, binds)
+
     if name == "D" and r.random() < 0.5:
         # labelled fields, sometimes with `..`
         order = [0, 1]
@@ -219,7 +230,7 @@ def pattern(t, v, p, depth=0, binds=True):
     return f"{name}({', '.join(sub(i) for i in range(len(tys)))})"
 
 
-def guard(p):
+def guard(p: Pat) -> str:
     """A guard on the bound variables (or nothing)."""
     usable = [
         (n, t)
@@ -256,7 +267,7 @@ def guard(p):
     return " if " + f" {r.choice(['&&', '||'])} ".join(parts)
 
 
-def case_case(k):
+def case_case(k: int) -> str:
     nsub = r.choice([1, 1, 1, 2])
     types = [rand_type(2) for _ in range(nsub)]
     values = [rand_value(t) for t in types]
@@ -302,7 +313,7 @@ def case_case(k):
     )
 
 
-def mutate(v):
+def mutate(v: Value) -> Value:
     k = v[0]
     if k == "Int":
         return ("Int", v[1] + r.choice([1, -1]))
@@ -325,7 +336,7 @@ def mutate(v):
     return v
 
 
-def eq_case(k):
+def eq_case(k: int) -> str:
     t = rand_type(3)
     v = rand_value(t)
     w = v if r.random() < 0.5 else mutate(v)

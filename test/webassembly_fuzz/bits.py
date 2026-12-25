@@ -16,11 +16,11 @@ seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
 
 
-def lit(v):
+def lit(v: int) -> str:
     return str(v)
 
 
-def int_value(bits):
+def int_value(bits: int) -> int:
     choice = r.random()
     lim = min(bits, 62)
     if choice < 0.3:
@@ -30,7 +30,7 @@ def int_value(bits):
     return r.randint(-(2**lim), 2**lim)
 
 
-def utf_len(text, enc):
+def utf_len(text: str, enc: str) -> int:
     if enc.startswith("utf8"):
         return 8 * len(text.encode("utf-8"))
     if enc.startswith("utf16"):
@@ -39,16 +39,16 @@ def utf_len(text, enc):
 
 
 class Vars:
-    def __init__(self):
-        self.lets = []
+    def __init__(self) -> None:
+        self.lets: list[tuple[str, str]] = []
 
-    def new(self, prefix, value):
+    def new(self, prefix: str, value: str) -> str:
         name = f"{prefix}{len(self.lets)}"
         self.lets.append((name, value))
         return name
 
 
-def construct_segment(vs, depth=0):
+def construct_segment(vs: Vars, depth: int = 0) -> tuple[str, int]:
     """Returns (segment, size in bits)."""
     kind = r.random()
     if kind < 0.55:
@@ -124,7 +124,7 @@ def construct_segment(vs, depth=0):
     return f"{name}:{enc}", utf_len(text, enc)
 
 
-def construct_case(k):
+def construct_case(k: int) -> str:
     vs = Vars()
     segs = [construct_segment(vs)[0] for _ in range(r.randint(1, 4))]
     body = [f"  let {name} = id({value})" for name, value in vs.lets]
@@ -132,7 +132,7 @@ def construct_case(k):
     return f"fn c{k}() -> String {{\n" + "\n".join(body) + "\n}\n"
 
 
-def random_bits(nbits):
+def random_bits(nbits: int) -> list[str]:
     """Pieces of a construction with `nbits` random bits."""
     chunks = []
     while nbits > 0:
@@ -143,7 +143,7 @@ def random_bits(nbits):
     return chunks
 
 
-def float_bits(size, little):
+def float_bits(size: int, little: bool) -> list[str]:
     if r.random() < 0.5:
         return random_bits(size)
     v = r.choice(
@@ -157,12 +157,15 @@ def float_bits(size, little):
     return [str(b) for b in data]
 
 
-def pattern_case(k):
-    pat, data, shown = [], [], []
-    prev_small = None  # (name, value) of a small unsigned integer already read
+def pattern_case(k: int) -> str:
+    pat: list[str] = []
+    data: list[str] = []
+    shown: list[str] = []
+    # (name, value) of a small unsigned integer already read
+    prev_small: tuple[str, int] | None = None
     nvar = 0
 
-    def var():
+    def var() -> str:
         nonlocal nvar
         nvar += 1
         return f"x{nvar}"
