@@ -7,6 +7,7 @@ Each case is a function `cK() -> String`; main prints "K <result>". Values go
 through `id` so that they do not become literals. In the patterns, the data
 is built from the pattern itself (so that it matches most of the time) and
 sometimes spoiled."""
+
 import random
 import struct
 import sys
@@ -51,7 +52,9 @@ def construct_segment(vs, depth=0):
     """Returns (segment, size in bits)."""
     kind = r.random()
     if kind < 0.55:
-        size = r.choice([1, 2, 3, 5, 7, 8, 8, 9, 12, 15, 16, 16, 24, 31, 32, 33, 48, 63, 64, 70])
+        size = r.choice(
+            [1, 2, 3, 5, 7, 8, 8, 9, 12, 15, 16, 16, 24, 31, 32, 33, 48, 63, 64, 70]
+        )
         unit = None
         if r.random() < 0.15:
             unit = r.choice([1, 2, 3, 8])
@@ -69,14 +72,30 @@ def construct_segment(vs, depth=0):
         return f"{value}:{'-'.join(opts)}", size * (unit or 1)
     if kind < 0.65:
         size = r.choice([16, 32, 64])
-        v = r.choice(["0.0", "-0.0", "1.5", "-2.25", "3.0e10", "1.0e-5", "65504.0", "123.456", "1.0e300"])
+        v = r.choice(
+            [
+                "0.0",
+                "-0.0",
+                "1.5",
+                "-2.25",
+                "3.0e10",
+                "1.0e-5",
+                "65504.0",
+                "123.456",
+                "1.0e300",
+            ]
+        )
         if size == 16 and v in ("3.0e10", "123.456", "1.0e-5", "1.0e300"):
             v = "0.5"
         if size == 32 and v == "1.0e300":
             v = "2.0"
         name = vs.new("f", v)
         end = r.choice(["", "-little", "-big"])
-        form = r.choice([f"float-size({size})", f"size({size})-float"]) if size != 64 else r.choice(["float", "float-size(64)"])
+        form = (
+            r.choice([f"float-size({size})", f"size({size})-float"])
+            if size != 64
+            else r.choice(["float", "float-size(64)"])
+        )
         return f"{name}:{form}{end}", size
     if kind < 0.75:
         text = r.choice(["A", "é", "€", "😀", "\u007f", "ࠀ", "￿", "\U00010000"])
@@ -84,8 +103,11 @@ def construct_segment(vs, depth=0):
         if r.random() < 0.3:
             # a code point in a variable (UtfCodepoint)
             name = vs.new("u", f"cp({ord(text)})")
-            return f"{name}:{enc.replace('-', '_codepoint-', 1) if '-' in enc else enc + '_codepoint'}", utf_len(text, enc)
-        return f"\"{text}\":{enc}", utf_len(text, enc)
+            return (
+                f"{name}:{enc.replace('-', '_codepoint-', 1) if '-' in enc else enc + '_codepoint'}",
+                utf_len(text, enc),
+            )
+        return f'"{text}":{enc}', utf_len(text, enc)
     if kind < 0.88 and depth < 2:
         # another bit array, aligned or not
         parts = [construct_segment(vs, depth + 1) for _ in range(r.randint(0, 2))]
@@ -97,7 +119,7 @@ def construct_segment(vs, depth=0):
         k = r.randint(0, length)
         return f"{name}:bits-size({k})", k
     text = r.choice(["", "ab", "é", "日本", "a😀"])
-    name = vs.new("t", f"\"{text}\"")
+    name = vs.new("t", f'"{text}"')
     enc = r.choice(["utf8", "utf8", "utf16", "utf32"])
     return f"{name}:{enc}", utf_len(text, enc)
 
@@ -124,7 +146,9 @@ def random_bits(nbits):
 def float_bits(size, little):
     if r.random() < 0.5:
         return random_bits(size)
-    v = r.choice([0.0, -0.0, 1.5, -2.25, 1e-3, 1e10, float("inf"), float("nan"), 65504.0, 5e-324])
+    v = r.choice(
+        [0.0, -0.0, 1.5, -2.25, 1e-3, 1e10, float("inf"), float("nan"), 65504.0, 5e-324]
+    )
     fmt = ("<" if little else ">") + {16: "e", 32: "f", 64: "d"}[size]
     try:
         data = struct.pack(fmt, v)
@@ -147,7 +171,9 @@ def pattern_case(k):
     for _ in range(r.randint(1, 4)):
         kind = r.random()
         if kind < 0.55:
-            size = r.choice([1, 2, 3, 4, 5, 7, 8, 8, 9, 12, 16, 16, 24, 31, 32, 33, 40, 48, 63, 64])
+            size = r.choice(
+                [1, 2, 3, 4, 5, 7, 8, 8, 9, 12, 16, 16, 24, 31, 32, 33, 40, 48, 63, 64]
+            )
             unit = 1
             if r.random() < 0.1:
                 unit = r.choice([2, 4, 8])
@@ -173,7 +199,9 @@ def pattern_case(k):
                 if signed and r.random() < 0.5:
                     v = -v
                 pat.append(f"{v}:{'-'.join(opts)}")
-                data.append(f"{v}:{'-'.join(o for o in opts if o not in ('signed', 'unsigned'))}")
+                data.append(
+                    f"{v}:{'-'.join(o for o in opts if o not in ('signed', 'unsigned'))}"
+                )
                 prev_small = None
                 continue
             x = var()
@@ -223,8 +251,8 @@ def pattern_case(k):
         else:
             text = r.choice(["A", "é", "€", "😀"])
             enc = r.choice(["utf8", "utf16", "utf32", "utf16-little", "utf32-little"])
-            pat.append(f"\"{text}\":{enc}")
-            data.append(f"\"{text}\":{enc}")
+            pat.append(f'"{text}":{enc}')
+            data.append(f'"{text}":{enc}')
     tail = r.choice(["", "", ", rest:bits", ", rest:bytes", ", _:bits", ", _:bytes"])
     if "rest" in tail:
         shown.append("bit_array.inspect(rest)")
@@ -235,31 +263,37 @@ def pattern_case(k):
         if data and r.random() < 0.5:
             data.pop(r.randrange(len(data)))
         else:
-            data.insert(r.randint(0, len(data)), f"{r.randint(0, 255)}:size({r.randint(1, 8)})")
-    result = " <> \" \" <> ".join(shown) if shown else '""'
+            data.insert(
+                r.randint(0, len(data)), f"{r.randint(0, 255)}:size({r.randint(1, 8)})"
+            )
+    result = ' <> " " <> '.join(shown) if shown else '""'
     guard = ""
     if shown and shown[0].startswith("int.") and r.random() < 0.2:
-        x = shown[0][len("int.to_string("):-1]
+        x = shown[0][len("int.to_string(") : -1]
         guard = f" if {x} > {r.randint(0, 5)}"
     body = [
         f"  let data = id(<<{', '.join(data)}>>)",
         f"  let n = id({outer_n})",
         "  case data {",
-        f"    <<{', '.join(pat)}{tail}>>{guard} -> \"match \" <> {result}",
-        "    _ -> \"no\"",
+        f'    <<{", ".join(pat)}{tail}>>{guard} -> "match " <> {result}',
+        '    _ -> "no"',
         "  }",
     ]
     return f"fn c{k}() -> String {{\n" + "\n".join(body) + "\n}\n"
 
 
-print("import gleam/bit_array\nimport gleam/float\nimport gleam/int\nimport gleam/io\nimport gleam/string\n")
+print(
+    "import gleam/bit_array\nimport gleam/float\nimport gleam/int\nimport gleam/io\nimport gleam/string\n"
+)
 print("fn id(x: a) -> a {\n  x\n}\n")
-print("fn cp(x: Int) -> UtfCodepoint {\n  let assert Ok(c) = string.utf_codepoint(x)\n  c\n}\n")
+print(
+    "fn cp(x: Int) -> UtfCodepoint {\n  let assert Ok(c) = string.utf_codepoint(x)\n  c\n}\n"
+)
 cases = []
 for k in range(n):
     cases.append(construct_case(k) if r.random() < 0.4 else pattern_case(k))
 print("\n".join(cases))
 print("pub fn main() {")
 for k in range(n):
-    print(f"  io.println(\"{k} \" <> c{k}())")
+    print(f'  io.println("{k} " <> c{k}())')
 print("}")

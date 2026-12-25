@@ -5,13 +5,22 @@ inspect.
 Usage: cases.py SEED N > fuzz.gleam
 The patterns are derived from the value (so that they match often) and
 sometimes changed or replaced by random patterns of the type."""
+
 import random
 import sys
 
 seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
 
-INT, FLOAT, STRING, BOOL, NIL, T, R = ("Int",), ("Float",), ("String",), ("Bool",), ("Nil",), ("T",), ("R",)
+INT, FLOAT, STRING, BOOL, NIL, T, R = (
+    ("Int",),
+    ("Float",),
+    ("String",),
+    ("Bool",),
+    ("Nil",),
+    ("T",),
+    ("R",),
+)
 STRS = ["", "a", "ab", "abc", "é", "日本", "a\\nb", "😀x", "b"]
 
 
@@ -57,7 +66,13 @@ def rand_value(t, depth=3):
     if k == "Nil":
         return ("Ctor", "Nil", [])
     if k == "List":
-        return ("List", [rand_value(t[1], depth - 1) for _ in range(r.randint(0, 3 if depth > 0 else 1))])
+        return (
+            "List",
+            [
+                rand_value(t[1], depth - 1)
+                for _ in range(r.randint(0, 3 if depth > 0 else 1))
+            ],
+        )
     if k == "Tuple":
         return ("Tuple", [rand_value(x, depth - 1) for x in t[1:]])
     if k == "Result":
@@ -79,7 +94,14 @@ def rand_value(t, depth=3):
         return ("Ctor", "B", [rand_value(INT)])
     if c < 0.7:
         return ("Ctor", "C", [rand_value(STRING), rand_value(T, depth - 1)])
-    return ("Ctor", "D", [rand_value(FLOAT), ("List", [rand_value(T, depth - 2) for _ in range(r.randint(0, 2))])])
+    return (
+        "Ctor",
+        "D",
+        [
+            rand_value(FLOAT),
+            ("List", [rand_value(T, depth - 2) for _ in range(r.randint(0, 2))]),
+        ],
+    )
 
 
 def expr(v):
@@ -123,8 +145,12 @@ class Pat:
 
 def other_ctor(t, name):
     k = t[0]
-    choices = {"Result": ["Ok", "Error"], "Option": ["Some", "None"], "T": ["A", "B", "C", "D"],
-               "Bool": ["True", "False"]}.get(k, [name])
+    choices = {
+        "Result": ["Ok", "Error"],
+        "Option": ["Some", "None"],
+        "T": ["A", "B", "C", "D"],
+        "Bool": ["True", "False"],
+    }.get(k, [name])
     return r.choice(choices)
 
 
@@ -157,7 +183,9 @@ def pattern(t, v, p, depth=0, binds=True):
         items = v[1]
         c = r.random()
         if c < 0.4:
-            return f"[{', '.join(pattern(t[1], x, p, depth + 1, binds) for x in items)}]"
+            return (
+                f"[{', '.join(pattern(t[1], x, p, depth + 1, binds) for x in items)}]"
+            )
         if c < 0.8 and binds:
             m = r.randint(0, len(items))
             head = [pattern(t[1], x, p, depth + 1, binds) for x in items[:m]]
@@ -182,16 +210,22 @@ def pattern(t, v, p, depth=0, binds=True):
         r.shuffle(order)
         if r.random() < 0.4:
             order = order[:1]
-        fields = [f"{'xy'[i]}: {sub(i)}" for i in order] + ([".."] if len(order) == 1 else [])
+        fields = [f"{'xy'[i]}: {sub(i)}" for i in order] + (
+            [".."] if len(order) == 1 else []
+        )
         return f"D({', '.join(fields)})"
     if name == "R" and r.random() < 0.5:
-        return f"R(..)" if r.random() < 0.3 else f"R(b: {sub(1)}, ..)"
+        return "R(..)" if r.random() < 0.3 else f"R(b: {sub(1)}, ..)"
     return f"{name}({', '.join(sub(i) for i in range(len(tys)))})"
 
 
 def guard(p):
     """A guard on the bound variables (or nothing)."""
-    usable = [(n, t) for n, t in p.vars if t[0] in ("Int", "Float", "String", "Bool", "Tuple", "R")]
+    usable = [
+        (n, t)
+        for n, t in p.vars
+        if t[0] in ("Int", "Float", "String", "Bool", "Tuple", "R")
+    ]
     if not usable or r.random() < 0.5:
         return ""
     parts = []
@@ -199,11 +233,15 @@ def guard(p):
         name, t = r.choice(usable)
         k = t[0]
         if k == "Int":
-            parts.append(f"{name} {r.choice(['>', '<', '>=', '==', '!='])} {r.choice([0, 1, 3, -1, 42])}")
+            parts.append(
+                f"{name} {r.choice(['>', '<', '>=', '==', '!='])} {r.choice([0, 1, 3, -1, 42])}"
+            )
         elif k == "Float":
-            parts.append(f"{name} {r.choice(['>.', '<.', '=='])} {r.choice(['0.0', '1.5', '-2.0'])}")
+            parts.append(
+                f"{name} {r.choice(['>.', '<.', '=='])} {r.choice(['0.0', '1.5', '-2.0'])}"
+            )
         elif k == "String":
-            parts.append(f"{name} {r.choice(['==', '!='])} \"{r.choice(STRS)}\"")
+            parts.append(f'{name} {r.choice(["==", "!="])} "{r.choice(STRS)}"')
         elif k == "Bool":
             parts.append(name if r.random() < 0.5 else f"!{name}")
         elif k == "R":
@@ -222,7 +260,10 @@ def case_case(k):
     nsub = r.choice([1, 1, 1, 2])
     types = [rand_type(2) for _ in range(nsub)]
     values = [rand_value(t) for t in types]
-    lets = [f"  let x{i}: {gtype(t)} = id({expr(v)})" for i, (t, v) in enumerate(zip(types, values))]
+    lets = [
+        f"  let x{i}: {gtype(t)} = id({expr(v)})"
+        for i, (t, v) in enumerate(zip(types, values))
+    ]
     clauses = []
     for c in range(r.randint(1, 4)):
         p = Pat()
@@ -231,7 +272,12 @@ def case_case(k):
             alts = []
             for _ in range(2):
                 q = Pat()
-                alts.append(", ".join(pattern(t, v if r.random() < 0.6 else None, q, binds=False) for t, v in zip(types, values)))
+                alts.append(
+                    ", ".join(
+                        pattern(t, v if r.random() < 0.6 else None, q, binds=False)
+                        for t, v in zip(types, values)
+                    )
+                )
             pats = " | ".join(alts)
         else:
             subs = []
@@ -243,11 +289,17 @@ def case_case(k):
             pats = ", ".join(subs)
         g = guard(p)
         shown = [f"string.inspect({n})" for n, _ in p.vars]
-        body = f"\"{c}\" <> " + (" <> \" \" <> ".join(shown) if shown else '""')
+        body = f'"{c}" <> ' + (' <> " " <> '.join(shown) if shown else '""')
         clauses.append(f"    {pats}{g} -> {body}")
-    clauses.append(f"    {', '.join('_' for _ in types)} -> \"none\"")
+    clauses.append(f'    {", ".join("_" for _ in types)} -> "none"')
     subj = ", ".join(f"x{i}" for i in range(nsub))
-    return f"fn c{k}() -> String {{\n" + "\n".join(lets) + f"\n  case {subj} {{\n" + "\n".join(clauses) + "\n  }\n}\n"
+    return (
+        f"fn c{k}() -> String {{\n"
+        + "\n".join(lets)
+        + f"\n  case {subj} {{\n"
+        + "\n".join(clauses)
+        + "\n  }\n}\n"
+    )
 
 
 def mutate(v):
@@ -278,7 +330,10 @@ def eq_case(k):
     v = rand_value(t)
     w = v if r.random() < 0.5 else mutate(v)
     c = r.random()
-    lets = [f"  let a: {gtype(t)} = id({expr(v)})", f"  let b: {gtype(t)} = id({expr(w)})"]
+    lets = [
+        f"  let a: {gtype(t)} = id({expr(v)})",
+        f"  let b: {gtype(t)} = id({expr(w)})",
+    ]
     if c < 0.5:
         e = "bool.to_string(a == b) <> bool.to_string(a != b)"
     elif c < 0.8:
@@ -288,7 +343,7 @@ def eq_case(k):
     return f"fn c{k}() -> String {{\n" + "\n".join(lets) + f"\n  {e}\n}}\n"
 
 
-PRELUDE = '''import gleam/bool
+PRELUDE = """import gleam/bool
 import gleam/io
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -307,11 +362,11 @@ pub type R {
 fn id(x: a) -> a {
   x
 }
-'''
+"""
 
 print(PRELUDE)
 print("\n".join(case_case(k) if r.random() < 0.7 else eq_case(k) for k in range(n)))
 print("pub fn main() {")
 for k in range(n):
-    print(f"  io.println(\"{k} \" <> c{k}())")
+    print(f'  io.println("{k} " <> c{k}())')
 print("}")

@@ -4,15 +4,50 @@
 Usage: strings.py SEED N > fuzz.gleam
 Strings are shown as lists of code points (`show`), so that line breaks and
 invisible characters do not get in the way of the comparison by lines."""
+
 import random
 import sys
 
 seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
 
-PIECES = ["a", "b", "Z", "0", " ", "  ", "\t", "\n", "\r\n", "é", "é", "ß", "İ", "ﬁ", "Σ",
-          "ς", " ", "﻿", "日本", "😀", "🇧🇷", "👨‍👩‍👧", "\u0000", "‍", "ab", "aba",
-          "\U0001F44D\U0001F3FD", "ǅ", " ", "ẍ", "Ⅻ", "́", "ñ", "Å", "가"]
+PIECES = [
+    "a",
+    "b",
+    "Z",
+    "0",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\r\n",
+    "é",
+    "é",
+    "ß",
+    "İ",
+    "ﬁ",
+    "Σ",
+    "ς",
+    " ",
+    "﻿",
+    "日本",
+    "😀",
+    "🇧🇷",
+    "👨‍👩‍👧",
+    "\u0000",
+    "‍",
+    "ab",
+    "aba",
+    "\U0001f44d\U0001f3fd",
+    "ǅ",
+    " ",
+    "ẍ",
+    "Ⅻ",
+    "́",
+    "ñ",
+    "Å",
+    "가",
+]
 
 
 def gleam_string(s):
@@ -23,7 +58,9 @@ def gleam_string(s):
             out.append('\\"')
         elif ch == "\\":
             out.append("\\\\")
-        elif c < 0x20 or c in (0x7F, 0x2028, 0xFEFF, 0x200D, 0xA0) or 0x300 <= c < 0x370:
+        elif (
+            c < 0x20 or c in (0x7F, 0x2028, 0xFEFF, 0x200D, 0xA0) or 0x300 <= c < 0x370
+        ):
             out.append(f"\\u{{{c:X}}}")
         else:
             out.append(ch)
@@ -78,8 +115,8 @@ def str_expr(vs, depth):
         lambda: f"string.capitalise({a()})",
         lambda: f"string.crop({a()}, {vs.text()})",
         lambda: f"string.repeat({a()}, {vs.int(0, 3)})",
-        lambda: f"string.join(string.split({a()}, {vs.text()}), \"|\")",
-        lambda: f"string.join(string.to_graphemes({a()}), \"|\")",
+        lambda: f'string.join(string.split({a()}, {vs.text()}), "|")',
+        lambda: f'string.join(string.to_graphemes({a()}), "|")',
         lambda: f"o(string.first({a()}))",
         lambda: f"o(string.last({a()}))",
         lambda: f"pair(string.split_once({a()}, {vs.text()}))",
@@ -108,8 +145,34 @@ def any_expr(vs, depth):
 
 def bit_case(vs):
     """bit_array.to_string of bytes that may be invalid."""
-    data = [str(r.choice([0x41, 0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0xF0, 0x9F, 0x98, 0x80, 0xFF, 0xC0, 0xED, 0xA0, 0x80, 0xEF, 0xBB, 0xBF, 0]))
-            for _ in range(r.randint(0, 6))]
+    data = [
+        str(
+            r.choice(
+                [
+                    0x41,
+                    0xC3,
+                    0xA9,
+                    0xE2,
+                    0x82,
+                    0xAC,
+                    0xF0,
+                    0x9F,
+                    0x98,
+                    0x80,
+                    0xFF,
+                    0xC0,
+                    0xED,
+                    0xA0,
+                    0x80,
+                    0xEF,
+                    0xBB,
+                    0xBF,
+                    0,
+                ]
+            )
+        )
+        for _ in range(r.randint(0, 6))
+    ]
     return f"rs(bit_array.to_string(<<{', '.join(data)}>>))"
 
 
@@ -124,7 +187,7 @@ def case(k):
     return f"fn c{k}() -> String {{\n" + "\n".join(body) + "\n}\n"
 
 
-PRELUDE = '''import gleam/bit_array
+PRELUDE = """import gleam/bit_array
 import gleam/int
 import gleam/io
 import gleam/list
@@ -192,11 +255,11 @@ fn prefix(s: String) -> String {
     _ -> "other"
   }
 }
-'''
+"""
 
 print(PRELUDE)
 print("\n".join(case(k) for k in range(n)))
 print("pub fn main() {")
 for k in range(n):
-    print(f"  io.println(\"{k} \" <> c{k}())")
+    print(f'  io.println("{k} " <> c{k}())')
 print("}")

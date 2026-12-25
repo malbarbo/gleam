@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """classify.py DIFFS: splits the cases of show.py into wasm == js and wasm
 unlike both."""
-import re, sys, collections
-t = open(sys.argv[1]).read()
-cases = re.split(r"^== ", t, flags=re.M)[1:]
+
+import collections
+import re
+import sys
+
+with open(sys.argv[1]) as file:
+    t = file.read()
+cases = re.split(r"^== ", t, flags=re.MULTILINE)[1:]
 val = lambda c, i: c.split("\n")[i][7:]
 same_js = [c for c in cases if val(c, 2) == val(c, 3)]
 other = [c for c in cases if val(c, 2) != val(c, 3)]
@@ -14,4 +19,5 @@ for name, group in (("unlike both", other), ("==js", same_js)):
         for f in set(re.findall(r"string\.(\w+)|bit_array\.(\w+)", c)):
             fn["".join(f)] += 1
     print(name, fn.most_common(25))
-open(sys.argv[1] + ".other", "w").write("".join("== " + c for c in sorted(other, key=len)))
+with open(sys.argv[1] + ".other", "w") as file:
+    file.write("".join("== " + c for c in sorted(other, key=len)))

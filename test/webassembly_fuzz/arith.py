@@ -5,6 +5,7 @@ Usage: arith.py SEED N > fuzz.gleam
 Each expression is evaluated here with the semantics of Gleam only to drop
 the ones that leave 64 bits (Int) or give inf or nan (Float), on which the
 targets differ by design. Erlang is the oracle."""
+
 import math
 import random
 import sys
@@ -43,7 +44,30 @@ def trem(a, b):
 def int_leaf(vs):
     c = r.random()
     if c < 0.3:
-        v = r.choice([0, 1, -1, 2, -2, 3, 7, -7, 10, 255, 256, 2**31 - 1, -(2**31), 2**32, 2**53, 2**53 + 1, 2**62, -(2**62), 2**63 - 1, -(2**63)])
+        v = r.choice(
+            [
+                0,
+                1,
+                -1,
+                2,
+                -2,
+                3,
+                7,
+                -7,
+                10,
+                255,
+                256,
+                2**31 - 1,
+                -(2**31),
+                2**32,
+                2**53,
+                2**53 + 1,
+                2**62,
+                -(2**62),
+                2**63 - 1,
+                -(2**63),
+            ]
+        )
     elif c < 0.7:
         v = r.randint(-100, 100)
     else:
@@ -68,7 +92,33 @@ def flit(v):
 def float_leaf(vs):
     c = r.random()
     if c < 0.4:
-        v = r.choice([0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -2.5, 0.1, 0.2, 1e-10, 1e10, 1e15, 1e16, 1e21, 1e22, 1.7976931348623157e308, 5e-324, 2.2250738585072014e-308, 123.456, 3.0e-5, 4.35])
+        v = r.choice(
+            [
+                0.0,
+                -0.0,
+                1.0,
+                -1.0,
+                0.5,
+                -0.5,
+                1.5,
+                2.5,
+                -2.5,
+                0.1,
+                0.2,
+                1e-10,
+                1e10,
+                1e15,
+                1e16,
+                1e21,
+                1e22,
+                1.7976931348623157e308,
+                5e-324,
+                2.2250738585072014e-308,
+                123.456,
+                3.0e-5,
+                4.35,
+            ]
+        )
     elif c < 0.7:
         v = round(r.uniform(-1000, 1000), r.randint(0, 6))
     else:
@@ -92,17 +142,35 @@ def int_expr(vs, depth):
         a, av = int_expr(vs, depth - 1)
         b, bv = int_expr(vs, depth - 1)
         if r.random() < 0.3:
-            b, bv = int_leaf(vs) if r.random() < 0.5 else (str(r.choice([0, 1, -1, 2, 3])), None)
+            b, bv = (
+                int_leaf(vs)
+                if r.random() < 0.5
+                else (str(r.choice([0, 1, -1, 2, 3])), None)
+            )
             if bv is None:
                 bv = int(b)
-        v = {"+": lambda: av + bv, "-": lambda: av - bv, "*": lambda: av * bv,
-             "/": lambda: tdiv(av, bv), "%": lambda: trem(av, bv)}[op]()
+        v = {
+            "+": lambda: av + bv,
+            "-": lambda: av - bv,
+            "*": lambda: av * bv,
+            "/": lambda: tdiv(av, bv),
+            "%": lambda: trem(av, bv),
+        }[op]()
         return f"{{ {a} {op} {b} }}", chk(v)
     if c < 0.5:
         a, av = int_expr(vs, depth - 1)
         return f"-{a}" if not a.startswith("-") else f"{{ 0 - {a} }}", chk(-av)
     if c < 0.65:
-        f = r.choice(["bitwise_and", "bitwise_or", "bitwise_exclusive_or", "shift_left", "shift_right", "bitwise_not"])
+        f = r.choice(
+            [
+                "bitwise_and",
+                "bitwise_or",
+                "bitwise_exclusive_or",
+                "shift_left",
+                "shift_right",
+                "bitwise_not",
+            ]
+        )
         a, av = int_expr(vs, depth - 1)
         if f == "bitwise_not":
             return f"int.bitwise_not({a})", chk(~av)
@@ -112,12 +180,20 @@ def int_expr(vs, depth):
             v = av << abs(k) if left else av >> abs(k)
             return f"int.bitwise_{f}({a}, {k})", chk(v)
         b, bv = int_expr(vs, depth - 1)
-        v = {"bitwise_and": av & bv, "bitwise_or": av | bv, "bitwise_exclusive_or": av ^ bv}[f]
+        v = {
+            "bitwise_and": av & bv,
+            "bitwise_or": av | bv,
+            "bitwise_exclusive_or": av ^ bv,
+        }[f]
         return f"int.{f}({a}, {b})", chk(v)
     if c < 0.75:
         f = r.choice(["modulo", "floor_divide", "remainder", "divide"])
         a, av = int_expr(vs, depth - 1)
-        b, bv = int_expr(vs, depth - 1) if r.random() < 0.7 else (str(r.choice([0, 1, -1, 3, -3])), None)
+        b, bv = (
+            int_expr(vs, depth - 1)
+            if r.random() < 0.7
+            else (str(r.choice([0, 1, -1, 3, -3])), None)
+        )
         if bv is None:
             bv = int(b)
         if bv == 0:
@@ -164,7 +240,14 @@ def int_expr(vs, depth):
         a, av = float_expr(vs, depth - 1)
         b, bv = float_expr(vs, depth - 1)
         op = op if op in ("==", "!=") else op + "."
-    v = {"<": av < bv, ">": av > bv, "<=": av <= bv, ">=": av >= bv, "==": av == bv, "!=": av != bv}[op.rstrip(".")]
+    v = {
+        "<": av < bv,
+        ">": av > bv,
+        "<=": av <= bv,
+        ">=": av >= bv,
+        "==": av == bv,
+        "!=": av != bv,
+    }[op.rstrip(".")]
     return f"b({a} {op} {b})", int(v)
 
 
@@ -188,10 +271,23 @@ def float_expr(vs, depth):
         a, av = int_expr(vs, depth - 1)
         return f"int.to_float({a})", float(av)
     if c < 0.85:
-        f = r.choice(["floor", "ceiling", "absolute_value", "min", "max", "square_root", "power", "to_precision"])
+        f = r.choice(
+            [
+                "floor",
+                "ceiling",
+                "absolute_value",
+                "min",
+                "max",
+                "square_root",
+                "power",
+                "to_precision",
+            ]
+        )
         a, av = float_expr(vs, depth - 1)
         if f in ("floor", "ceiling"):
-            return f"float.{f}({a})", float(math.floor(av) if f == "floor" else math.ceil(av))
+            return f"float.{f}({a})", float(
+                math.floor(av) if f == "floor" else math.ceil(av)
+            )
         if f == "absolute_value":
             return f"float.absolute_value({a})", abs(av)
         if f == "square_root":
@@ -203,7 +299,16 @@ def float_expr(vs, depth):
             return f"float.to_precision({a}, {k})", av
         b, bv = float_expr(vs, depth - 1)
         if f == "power":
-            b, bv = r.choice([("2.0", 2.0), ("0.5", 0.5), ("-1.0", -1.0), ("3.0", 3.0), ("0.0", 0.0), ("1.5", 1.5)])
+            b, bv = r.choice(
+                [
+                    ("2.0", 2.0),
+                    ("0.5", 0.5),
+                    ("-1.0", -1.0),
+                    ("3.0", 3.0),
+                    ("0.0", 0.0),
+                    ("1.5", 1.5),
+                ]
+            )
             try:
                 v = math.pow(av, bv)
             except (ValueError, OverflowError, ZeroDivisionError):
@@ -243,12 +348,16 @@ def case(k):
 
 print("import gleam/float\nimport gleam/int\nimport gleam/io\n")
 print("fn id(x: a) -> a {\n  x\n}\n")
-print("fn ok(x: Result(Int, Nil)) -> Int {\n  case x {\n    Ok(x) -> x\n    Error(_) -> -7\n  }\n}\n")
-print("fn okf(x: Result(Float, Nil)) -> Float {\n  case x {\n    Ok(x) -> x\n    Error(_) -> -7.0\n  }\n}\n")
+print(
+    "fn ok(x: Result(Int, Nil)) -> Int {\n  case x {\n    Ok(x) -> x\n    Error(_) -> -7\n  }\n}\n"
+)
+print(
+    "fn okf(x: Result(Float, Nil)) -> Float {\n  case x {\n    Ok(x) -> x\n    Error(_) -> -7.0\n  }\n}\n"
+)
 print("fn b(x: Bool) -> Int {\n  case x {\n    True -> 1\n    False -> 0\n  }\n}\n")
 cases = [case(k) for k in range(n)]
 print("\n".join(cases))
 print("pub fn main() {")
 for k in range(n):
-    print(f"  io.println(\"{k} \" <> c{k}())")
+    print(f'  io.println("{k} " <> c{k}())')
 print("}")
