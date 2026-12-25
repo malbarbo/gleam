@@ -7,8 +7,7 @@
 
 Contract between the WebAssembly code generator (`compiler-core/src/webassembly.rs` and `compiler-core/src/webassembly/`),
 the Rust runtime in this crate and the `@external(webassembly, ...)` annotations of
-the standard library. The design rationale lives in the stdlib proposal
-(`WASM_PRIMITIVES_RUST.md`); this file only fixes names, types and memory layout.
+the standard library. This file fixes their names, types and memory layout.
 
 A function that the standard library can declare has no `_` at the start of its
 name; one that only the generated code calls has it. The name is the type that
@@ -152,6 +151,10 @@ Not callable from Gleam; the compiler calls them from generated code.
 | Export | Signature | Meaning |
 |---|---|---|
 | `_utf_codepoint_repr` | `(codepoint: i32, ptr: i32) -> i32` | writes `//utfcodepoint(c)` at `ptr`, as on JavaScript, returns the length (used by `inspect`) |
+| `_print` | `(fd: i32, ptr: i32, len: u32) -> i32` | writes the `len` bytes at `ptr` to `fd`, looping on partial writes like `io_print`; returns the WASI errno (used by `echo` and the failures) |
+| `_exit` | `(code: i32) -> !` | ends the program with `code`, by `proc_exit` |
+| `_i32_to_str` / `_i64_to_str` | `(n, ptr: i32) -> u32` | writes the decimal text of `n` at `ptr`, returns the length |
+| `_f32_to_str` / `_f64_to_str` | `(f, ptr: i32) -> u32` | writes the text of `float_to_string` for `f` at `ptr`, returns the length |
 
 ### Memory of `gleam/wasm/memory`
 
@@ -171,16 +174,11 @@ The runtime has `memory_write_bits(bits: Bits, address: Int) -> Nil`, which
 copies a bit array of whole bytes to the memory, and
 `memory_read_bits(address: Int, size: Int) -> Bits`.
 
-The older exports (`_print`, `_exit`, `_i32_to_str`, `_i64_to_str`, `_f32_to_str`,
-`_f64_to_str`) keep their signatures. `_print` loops on partial writes, like `io_print`, and returns the
-WASI errno. `_f32_to_str`/`_f64_to_str` now write the `float_to_string` text (for
-`f32` and `f64` respectively).
-
-Indirect calls are fine (`memchr::memmem` uses them): the code generator keeps
-the active element segments that fill the table. The panic handler still avoids
+Indirect calls are fine: the code generator keeps the active element segments
+that fill the table. The panic handler still avoids
 `core::fmt`, which would bring a lot of code into every program that can panic.
 
-The code generator finds the exports by function name (the name section), so
+The code generator finds the exports by their names in the export section, so
 every export must stay a distinct function (LTO may otherwise merge identical
 bodies under one name).
 
