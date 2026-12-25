@@ -88,11 +88,12 @@ jobs:
         working-directory: ./gleam
 
       # Only the warnings in the backend count: the code of the upstream
-      # does not have to pass `--all-targets`.
+      # does not have to pass `--all-targets`, and clippy fails on it, as its
+      # tests call `unwrap`, which `lib.rs` denies. A compile error fails the
+      # tests that follow.
       - name: Lints of the backend
-        shell: bash
         run: |
-          cargo clippy -p gleam-core --all-targets --message-format=short 2>&1 | tee clippy.txt
+          cargo clippy -p gleam-core --all-targets --message-format=short 2>&1 | tee clippy.txt || true
           if grep -E '^compiler-core/src/webassembly' clippy.txt; then
             exit 1
           fi
