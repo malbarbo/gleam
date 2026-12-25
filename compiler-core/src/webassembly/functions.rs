@@ -243,6 +243,7 @@ impl<'a> Generator<'a> {
         if counts_stack_depth {
             code.count_stack_depth(self.stack_depth().depth);
         }
+        code.record_call_lines(self);
         let mut instructions = code.extend_instructions(self);
         let captures_locals = match (closure, first_locals.as_slice()) {
             (None, captures_locals) => captures_locals.to_vec(),

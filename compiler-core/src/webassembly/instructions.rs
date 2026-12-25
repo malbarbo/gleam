@@ -13,6 +13,8 @@ pub(super) struct Function {
     /// The depth of the calls, when the function counts itself in it, see
     /// `stack`.
     stack_depth: Option<GlobalId>,
+    /// The lines of the calls, when the function records them, see `lines`.
+    lines: Option<Rc<lines::CallLines>>,
 }
 
 impl Function {
@@ -32,6 +34,7 @@ impl Function {
             fb,
             params: params.to_vec(),
             stack_depth: None,
+            lines: None,
         }
     }
 
@@ -39,6 +42,13 @@ impl Function {
     /// calls `stack_depth`, see `stack`.
     pub(super) fn count_stack_depth(&mut self, stack_depth: GlobalId) {
         self.stack_depth = Some(stack_depth);
+    }
+
+    /// Makes the function record the lines of its calls, when the module
+    /// records them, see `lines`. A function that the compiler writes, such
+    /// as an equality, has no lines.
+    pub(super) fn record_call_lines(&mut self, generator: &Generator<'_>) {
+        self.lines = generator.call_lines();
     }
 
     pub(super) fn extend_instructions<'a>(
@@ -50,7 +60,7 @@ impl Function {
             memory: generator.linker.memory(),
             calls: Calls {
                 stack_depth: self.stack_depth,
-                lines: generator.call_lines(),
+                lines: self.lines.clone(),
             },
             seq: SeqRef::Owned(self.fb.func_body()),
         }

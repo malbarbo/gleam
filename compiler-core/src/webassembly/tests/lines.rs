@@ -132,3 +132,25 @@ fn offsets_are_calls() {
         assert!(calls.contains(call), "{call:?} is not a call");
     }
 }
+
+/// The functions that the compiler writes, such as an equality, have no
+/// lines, so their calls get none, even when they are generated while a call
+/// of the program is.
+#[test]
+fn generated_functions_have_no_calls() {
+    let src = r#"pub type T {
+  T(name: String, next: List(T))
+}
+
+pub fn main() {
+  T("a", []) == T("b", [])
+}
+"#;
+    let lines = lines(src, with_lines()).expect("section");
+    for (index, _) in lines.calls.keys() {
+        assert!(
+            lines.functions.contains_key(index),
+            "a call of the function {index}, which has no lines"
+        );
+    }
+}
