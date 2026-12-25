@@ -138,6 +138,8 @@ export async function instantiate(url) {
       closures.set(f, closure);
     },
     call: (f, ...args) => f(...args),
+    // The codes are the ones that `kind` of `runtime/js.gleam` documents and
+    // `js_dynamic_from_with` reads: a change here changes them there.
     kind(value, dict) {
       if (typeof value === "number") return Number.isInteger(value) ? 1 : 2;
       if (typeof value === "string") return 3;

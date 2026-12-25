@@ -27,10 +27,6 @@ deletes it from this file when it closes it.
 - **F207**, low, `builtins-wasm/src/lib.rs:118`: Two exports merged by LTO
   would lose one name in silence. Let link.rs keep all the names of a
   function, or fail when an index has two.
-- **F246**, low, `compiler-core/templates/wasm_host.mjs:150`: The codes of
-  kind are kept equal by hand in two files and documented only in js.gleam.
-  Add a comment in the host that points to that list, or name the codes on
-  both sides.
 
 ## Other
 
