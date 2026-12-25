@@ -38,9 +38,6 @@ deletes it from this file when it closes it.
   would fail on a pull request or a push to main, because nothing installs
   wasmtime and the cross containers have neither tool. Install wasmtime in
   .github/workflows/ci.yaml and exclude the backend tests in the cross rows.
-- **F204**, low, `.github/workflows/ci.yaml:10`: The job for `builtins-wasm`
-  exists, but the CI runs only on a pull request or a push to main, so never
-  on this branch. Add `sgleam-wasm` to the branches of `push`.
 - **F206**, low, `builtins-wasm/ABI.md:203`: Remove the references to the
   missing document and to memchr, replace the 'older exports' paragraph with a
   table of signatures, and describe the lookup by the export section.

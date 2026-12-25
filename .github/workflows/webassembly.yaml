@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
+
+# The checks of the WebAssembly backend, on the branch of the fork that
+# sgleam uses. `ci.yaml` of the upstream does not run there: it checks the
+# whole compiler, and its jobs fail for reasons of the upstream code.
+name: webassembly
+on:
+  push:
+    branches:
+      - sgleam-wasm
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  WASMTIME_VERSION: v48.0.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webassembly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: gleam
+
+      # The language tests take the standard library and gleeunit from these
+      # two forks, which have the code of the WebAssembly target.
+      - name: Checkout gleam-stdlib
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: malbarbo/gleam-stdlib
+          ref: sgleam-wasm
+          path: gleam-stdlib
+
+      - name: Checkout gleeunit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: malbarbo/gleeunit
+          ref: wasm
+          path: gleeunit
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "25"
+
+      - name: Install wasmtime
+        run: |
+          set -e
+          name="wasmtime-${WASMTIME_VERSION}-x86_64-linux"
+          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/${name}.tar.xz" | tar xJf -
+          echo "$PWD/${name}" >> "$GITHUB_PATH"
+
+      - name: Handle Rust dependencies caching
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: v1-webassembly
+          workspaces: |
+            gleam
+            gleam/builtins-wasm
+
+      # rustfmt follows the `mod` declarations, so the entry of the backend
+      # checks all its files. The rest of the compiler is the upstream's.
+      - name: Format of the backend
+        run: rustfmt --edition 2024 --check compiler-core/src/webassembly.rs
+        working-directory: ./gleam
+
+      # Only the warnings in the backend count: the code of the upstream
+      # does not have to pass `--all-targets`.
+      - name: Lints of the backend
+        shell: bash
+        run: |
+          cargo clippy -p gleam-core --all-targets --message-format=short 2>&1 | tee clippy.txt
+          if grep -E '^compiler-core/src/webassembly' clippy.txt; then
+            exit 1
+          fi
+        working-directory: ./gleam
+
+      - name: Tests of the backend
+        run: cargo test -p gleam-core --lib webassembly
+        working-directory: ./gleam
+
+      - name: Format and lints of builtins-wasm
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+        working-directory: ./gleam/builtins-wasm
+
+      - name: Tests of builtins-wasm
+        run: cargo test
+        working-directory: ./gleam/builtins-wasm
+
+      - name: test/language on WebAssembly
+        run: make webassembly STDLIB="$GITHUB_WORKSPACE/gleam-stdlib" GLEEUNIT="$GITHUB_WORKSPACE/gleeunit"
+        working-directory: ./gleam/test/language

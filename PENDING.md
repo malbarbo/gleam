@@ -66,9 +66,11 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
-- **The CI never runs on this branch** (F204 of `plans/review-findings.md`):
-  it runs on a pull request or a push to `main`, so a failure of `smoke.mjs`
-  of `builtins-wasm` went unseen for a month.
+- **`ci.yaml` fails on this branch**, from the code of the upstream with Rust
+  1.101: a lint of clippy in `hexpm`, the format of `dependency.rs`, and the
+  advisories of `cargo deny`. A merge of the upstream fixes them. Its test jobs
+  also need the target `wasm32-unknown-unknown`, which the `cross` containers
+  lack, and `wasmtime` (F160 of `plans/review-findings.md`).
 - **`#![allow]` on a whole module**: `clippy::wildcard_enum_match_arm` in
   `webassembly/link.rs`.
 - **A build of `builtins-wasm` by hand changes the compiler**: `build.rs` of

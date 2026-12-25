@@ -287,8 +287,11 @@ cargo clippy --workspace --all-targets --keep-going
 
 `make -C test/language webassembly` takes the standard library and gleeunit
 from the sibling checkouts `../gleam-stdlib` (branch `sgleam-wasm`) and
-`../gleeunit` (branch `wasm`). Run it, and the tests of `builtins-wasm`,
-before closing a plan.
+`../gleeunit` (branch `wasm` of `malbarbo/gleeunit`). Run it, and the tests
+of `builtins-wasm`, before closing a plan.
+
+`.github/workflows/webassembly.yaml` runs these checks of the backend on
+each push to `sgleam-wasm`; `ci.yaml` of the upstream does not run there.
 
 `cargo build -p gleam-cli` does not link the `gleam` binary: use
 `cargo build -p gleam`.
