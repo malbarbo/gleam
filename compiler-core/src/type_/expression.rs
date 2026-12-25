@@ -352,7 +352,8 @@ impl<'a, 'b> ExprTyper<'a, 'b> {
             // The standard library uses a lot of FFI, but as we are the
             // maintainers we know that it can be trusted to be pure.
             Purity::TrustedPure
-        } else if uses_externals {
+        } else if uses_externals || !implementations.supports(environment.target) {
+            // A function without code for the target may do anything there.
             Purity::Impure
         } else {
             Purity::Pure

@@ -3590,6 +3590,28 @@ pub fn main() {
 }
 
 #[test]
+fn function_without_implementation_for_target_is_impure() {
+    assert_no_warnings!(
+        (
+            "check",
+            r#"
+@external(javascript, "./ffi.mjs", "eq")
+pub fn eq(a: x, b: x) -> Bool
+"#
+        ),
+        r#"
+import check
+
+@external(erlang, "erlang", "something")
+pub fn main() -> Nil {
+  check.eq(1, 1)
+  Nil
+}
+"#
+    );
+}
+
+#[test]
 fn pure_pipeline_raises_warning() {
     assert_warning!(
         "
