@@ -60,8 +60,6 @@ What is open, one line each, with where its detail lives.
 
 ## Cleanup
 
-- `TODO` describes the backend of March 2026: what it lists as open, such as
-  closures and bit arrays, is done.
 - The generators of the fuzzing and the property tests are in
   `../gleam-libs`, outside any git repository
   (`plans/done/002-testing.md`).
