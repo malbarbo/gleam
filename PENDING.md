@@ -48,9 +48,6 @@ What is open, one line each, with where its detail lives.
   `function_closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
   function. Inferred from the code, not reproduced.
-- **A division in the size of a bit array pattern** is not checked with
-  `int_overflow = "fail"`: the smallest `Int` divided by -1 does not match, and
-  in an expression or a guard it fails.
 - **A constant of a custom type or a list is made again in each use**:
   `push_constant_as` writes the code of its value, and not the global of the
   constant, which only other constants read.

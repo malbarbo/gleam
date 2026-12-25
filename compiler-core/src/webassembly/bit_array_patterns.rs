@@ -444,14 +444,16 @@ impl Generator<'_> {
                     IntOperator::Multiply => {
                         return self.int_operation(instructions, IntOperation::Mul, location.start);
                     }
-                    IntOperator::Divide | IntOperator::Remainder => {
+                    IntOperator::Divide => {
                         let dividend = self.wasm_local(self.base.int.val_type());
                         let divisor = self.wasm_local(self.base.int.val_type());
-                        if *operator == IntOperator::Divide {
-                            instructions.int_div(dividend, divisor)
-                        } else {
-                            instructions.int_rem(dividend, divisor)
-                        }
+                        let operation = IntOperation::Div { dividend, divisor };
+                        return self.int_operation(instructions, operation, location.start);
+                    }
+                    IntOperator::Remainder => {
+                        let dividend = self.wasm_local(self.base.int.val_type());
+                        let divisor = self.wasm_local(self.base.int.val_type());
+                        instructions.int_rem(dividend, divisor)
                     }
                 };
             }

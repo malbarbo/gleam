@@ -261,6 +261,17 @@ fn bit_array_segment_size() {
 }",
         4,
     );
+    overflows_at(
+        "pub fn main() {
+  let n = min()
+  let d = -1
+  case <<1>> {
+    <<_:size(n / d), _:bits>> -> 1
+    _ -> 0
+  }
+}",
+        5,
+    );
     runs(
         "pub fn main() {
   let n = 2
