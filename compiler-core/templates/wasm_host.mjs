@@ -64,6 +64,8 @@ export class Exit extends Error {
 // module. They receive and return the values of the JavaScript target, which
 // the module converts with the functions of `gleam:js`.
 export async function instantiate(url) {
+  // deno-lint-ignore prefer-const -- set once the instance exists, which needs
+  // the imports that read it.
   let memory;
   // Grows the memory to have `size` bytes from `address`, and gives them.
   const bytesAt = (address, size) => {
@@ -171,7 +173,7 @@ export async function instantiate(url) {
     // The error of a `panic`, `todo`, `let assert` or `assert`, as on
     // JavaScript, from `failure_to_dynamic` (see `runtime/failure.gleam`).
     panic([kind, file, module, fn, line, message, details]) {
-      let extra = errorFields(kind, details);
+      const extra = errorFields(kind, details);
       throw makeError(kind, file, module, line, fn, message, extra);
     },
     unknown_variant(value) {
