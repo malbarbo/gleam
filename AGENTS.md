@@ -234,6 +234,11 @@ This is a fork of the Gleam compiler with a WebAssembly backend, which
 generates code for WasmGC. sgleam depends on the branch `sgleam-wasm` of this
 fork (`engine/Cargo.toml` there), so a push to it reaches sgleam.
 
+The branch takes the upstream only from a release tag, such as `v1.19.2`,
+never from `main`: merge the newest final release, not a release candidate.
+It also has 35 commits of `main` after `v1.19.0`, from a merge made before
+this rule.
+
 The conventions of the upstream come first. `AGENTS.md`, `CLAUDE.md`,
 `PENDING.md` and `plans/` belong to the fork and never go into a branch for
 the upstream. `CONTRIBUTING.md` says that the upstream takes no contribution
