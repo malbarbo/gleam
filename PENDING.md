@@ -32,13 +32,14 @@ What is open, one line each, with where its detail lives.
   for the one of a module, and `push_constant` for one inside another value. To
   send the first through `add_evaluated_const` would leave one, but changes the
   code of the programs.
+- **The fork of `gleam-stdlib` is on v1.0.5** of the upstream, and v1.3.2 is
+  out. Its merge stops in 20 conflicts: v1.2.0 rewrote the externals of
+  `gleam/dynamic/decode`, which the fork implements in Gleam for WebAssembly,
+  and v1.3.0 the slices and `split` of `gleam/string`. It needs a plan, with a
+  measurement of the decoders. `string.trim` (`6c32f56`) is cherry-picked.
 
 ## Bugs
 
-- **`string.trim` on JavaScript** keeps U+200E and U+200F, which its
-  documentation says that it removes, as on Erlang and WebAssembly: they are
-  not in `unicode_whitespaces` of `gleam_stdlib.mjs`. Fixed in the upstream
-  library (`6c32f56`), not merged in the fork of `gleam-stdlib`.
 - **A call through the closure of a recursive function** may stay a `call_ref`:
   `function_closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
