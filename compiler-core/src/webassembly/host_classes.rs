@@ -36,14 +36,6 @@ impl HostValue {
             }
         }
     }
-
-    /// The struct to which a value of the union is cast.
-    fn cast(&self) -> Option<TypeId> {
-        match self {
-            HostValue::Enum | HostValue::Struct(_) | HostValue::Null(_) => None,
-            HostValue::Variant(record) => Some(record.type_id),
-        }
-    }
 }
 
 impl<'a> Generator<'a> {
@@ -72,35 +64,70 @@ impl<'a> Generator<'a> {
         let value_vt = self.val_type(type_);
         // params
         let value = self.wasm_local(value_vt);
-        // locals
-        let index = self.wasm_local(ValType::I32);
-        let variants: Vec<_> = self
-            .host_variants(type_)
-            .into_iter()
-            .enumerate()
-            .map(|(index, variant)| {
-                let cast = variant.value.cast();
-                (cast, self.function_variant_to_js(type_, index, variant))
-            })
-            .collect();
+        let (custom_type, args) = self.custom_type_expect(type_);
         let mut function = Function::new(self, "_to_js", &[value], &[EXTERNREF]);
         let mut instructions = function.extend_instructions(self);
-        self.push_variant_index(&mut instructions, type_, value);
-        let _ = instructions.local_set(index);
-        for (variant, (cast, conversion)) in variants.into_iter().enumerate() {
-            let _ = instructions
-                .local_get(index)
-                .i32_const(variant as i32)
-                .i32_eq()
-                .if_(|then| {
-                    let _ = then.local_get(value);
-                    if let Some(type_id) = cast {
-                        let _ = then.ref_cast_non_null(HeapType::Concrete(type_id));
-                    }
-                    let _ = then.return_call(conversion);
-                });
+        match custom_type {
+            CustomType::Enum { .. } => {
+                for (index, variant) in self.host_variants(type_).into_iter().enumerate() {
+                    let conversion = self.function_variant_to_js(type_, index, variant);
+                    let _ = instructions
+                        .local_get(value)
+                        .i32_const(index as i32)
+                        .i32_eq()
+                        .if_(|then| {
+                            let _ = then.local_get(value).return_call(conversion);
+                        });
+                }
+                let _ = instructions.unreachable();
+            }
+            CustomType::Struct { .. } => {
+                let [variant] = self
+                    .host_variants(type_)
+                    .try_into()
+                    .ok()
+                    .expect("one variant");
+                let conversion = self.function_variant_to_js(type_, 0, variant);
+                let _ = instructions.local_get(value).return_call(conversion);
+            }
+            CustomType::Union { custom_type } => {
+                if let Some(null) = self.union_layout(type_).null() {
+                    let variant = HostVariant {
+                        constructor: constructor_at(&custom_type, null).name.clone(),
+                        value: HostValue::Null(self.variant_record(
+                            type_,
+                            &custom_type,
+                            null,
+                            &args,
+                        )),
+                    };
+                    let conversion = self.function_variant_to_js(type_, null, variant);
+                    let _ = instructions.local_get(value).ref_is_null().if_(|then| {
+                        let _ = then.local_get(value).return_call(conversion);
+                    });
+                }
+                let functions = self.union_functions(
+                    type_,
+                    &custom_type,
+                    &args,
+                    |s, index, constructor, record| {
+                        let variant = HostVariant {
+                            constructor: constructor.name.clone(),
+                            value: HostValue::Variant(record),
+                        };
+                        s.function_variant_to_js(type_, index, variant)
+                    },
+                );
+                let _ = instructions.union_tag(&functions, value).union_tail_call(
+                    functions,
+                    &[value],
+                    &[],
+                );
+            }
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
+                panic!("a custom type with variants")
+            }
         }
-        let _ = instructions.unreachable();
         function.finish(self)
     }
 
@@ -192,55 +219,6 @@ impl<'a> Generator<'a> {
             CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
                 panic!("a custom type with variants")
             }
-        }
-    }
-
-    /// Pushes the index of the variant of `value`, of the custom type `type_`.
-    fn push_variant_index(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        type_: &Arc<Type>,
-        value: LocalId,
-    ) {
-        let (custom_type, _) = self.custom_type_expect(type_);
-        let custom_type = match custom_type {
-            CustomType::Enum { .. } => {
-                let _ = instructions.local_get(value);
-                return;
-            }
-            CustomType::Struct { .. } => {
-                let _ = instructions.i32_const(0);
-                return;
-            }
-            CustomType::Union { custom_type } => custom_type,
-            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Array => {
-                panic!("a custom type with variants")
-            }
-        };
-        let layout = self.union_layout(type_);
-        let supertype = self.union_type_id(type_, &custom_type);
-        let not_null = |instructions: &mut Instructions<'_, '_>| match layout.tag {
-            UnionTag::Tagged { .. } => {
-                let _ = instructions
-                    .local_get(value)
-                    .ref_as_non_null()
-                    .union_tag_get(supertype);
-            }
-            UnionTag::NullOrOther { other, .. } => {
-                let _ = instructions.i32_const(other as i32);
-            }
-        };
-        match layout.null() {
-            Some(null) => {
-                let _ = instructions.local_get(value).ref_is_null().if_else(
-                    ValType::I32,
-                    |then| {
-                        let _ = then.i32_const(null as i32);
-                    },
-                    not_null,
-                );
-            }
-            None => not_null(instructions),
         }
     }
 

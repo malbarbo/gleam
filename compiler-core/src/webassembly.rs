@@ -115,7 +115,7 @@ use start::Entry;
 use stdlib::Shift;
 use string::*;
 use types::*;
-use unions::{UnionFunctions, UnionTag};
+use unions::UnionFunctions;
 use wasm_types::*;
 use words::*;
 
