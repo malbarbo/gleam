@@ -30,8 +30,10 @@ What is open, one line each, with where its detail lives.
   it.
 - **The collector takes about 75% of the time of `list.sort`** of 200000 ints
   on the wasmtime CLI, which uses the copying collector, by `perf record`.
-  sgleam runs `gc-drc` or WAMR, not measured: measure there before changing
-  the allocations.
+  sgleam runs the copying collector too since its `7ef9802f8` (0.39 s for the
+  sort, compile included, where `gc-drc` took 0.94 s), and on WAMR the
+  collector had about 16% of the samples. Measure the share of the collector
+  in sgleam before changing the allocations of the backend.
 - **The benchmark of the decoders across plan 008**, not measured for the
   load of other jobs: `make` and `make checked` of `benchmark/webassembly`
   with `../gleam-stdlib` on `b538aa7`, `36b262d` (v1.1.0) and `fd75293`
