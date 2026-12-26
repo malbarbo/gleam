@@ -7,11 +7,22 @@
 
 import { readFileSync } from "node:fs";
 
-function f(x) {
-  const s = x.toString().replace("+", "");
-  if (s.indexOf(".") >= 0) return s;
-  const i = s.indexOf("e");
-  return i >= 0 ? s.slice(0, i) + ".0" + s.slice(i) : s + ".0";
+// Copied from `gleam_stdlib.mjs`.
+function float_to_string(float) {
+  const string = float.toString().replace("+", "");
+  if (string.indexOf(".") >= 0) {
+    return string;
+  } else {
+    const index = string.indexOf("e");
+    if (index >= 0) {
+      return string.slice(0, index) + ".0" + string.slice(index);
+    } else if (globalThis.Number.isInteger(float)) {
+      return string + ".0";
+    } else {
+      // For NaN and Infinity we return it as JS representation.
+      return "//js(" + string + ")";
+    }
+  }
 }
 
 const bits = new BigUint64Array(1);
@@ -20,6 +31,6 @@ const out = [];
 for (const line of readFileSync(0, "utf8").split("\n")) {
   if (!line) continue;
   bits[0] = BigInt("0x" + line);
-  out.push(f(float[0]));
+  out.push(float_to_string(float[0]));
 }
 process.stdout.write(out.join("\n") + "\n");
