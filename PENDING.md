@@ -32,10 +32,6 @@ What is open, one line each, with where its detail lives.
   on the wasmtime CLI, which uses the copying collector, by `perf record`.
   sgleam runs `gc-drc` or WAMR, not measured: measure there before changing
   the allocations.
-- **The struct of a record constant** is made in two places: `record_constant`
-  for the one of a module, and `push_constant` for one inside another value. To
-  send the first through `add_evaluated_const` would leave one, but changes the
-  code of the programs.
 - **The fork of `gleam-stdlib` is on v1.0.5** of the upstream, and v1.3.2 is
   out. Its merge stops in 20 conflicts: v1.2.0 rewrote the externals of
   `gleam/dynamic/decode`, which the fork implements in Gleam for WebAssembly,

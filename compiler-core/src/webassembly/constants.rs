@@ -14,12 +14,6 @@ pub(super) enum WasmConst {
         global_id: GlobalId,
         value: Box<TypedConstant>,
     },
-    Struct {
-        global_id: GlobalId,
-        type_id: TypeId,
-        tag: Option<i32>,
-        elements: Vec<TypedConstant>,
-    },
 }
 
 impl<'a> Generator<'a> {
@@ -143,14 +137,12 @@ impl<'a> Generator<'a> {
             }
             Constant::Record {
                 type_,
-                arguments,
                 name,
                 record_constructor,
                 ..
             } => {
                 let name = record_constant_name(name, record_constructor.as_deref());
-                let arguments = arguments.iter().flatten().map(|argument| &argument.value);
-                self.record_constant(const_name, type_, name, arguments)
+                self.record_constant(module_constant, type_, name)
             }
             Constant::Var {
                 name,
@@ -212,15 +204,16 @@ impl<'a> Generator<'a> {
         self.closure_of(function, type_)
     }
 
-    /// The global of the constant `const_name` whose value is the constructor
-    /// `name` of `type_` with `arguments`.
-    fn record_constant<'c>(
+    /// The global of `module_constant`, whose value is the constructor `name`
+    /// of `type_`. Wasm creates an enum and a null variant, and the start
+    /// function the struct of any other one, as it does in another value.
+    fn record_constant(
         &mut self,
-        const_name: &EcoString,
+        module_constant: &TypedModuleConstant,
         type_: &Arc<Type>,
         name: &EcoString,
-        arguments: impl Iterator<Item = &'c TypedConstant>,
     ) -> GlobalId {
+        let const_name = &module_constant.name;
         if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
             let value = Self::enum_value_index(&values, name);
             let value = ConstExpr::Value(Value::I32(value as i32));
@@ -235,9 +228,7 @@ impl<'a> Generator<'a> {
                 const_expr_ref_null(record.type_id),
                 false,
             ),
-            ConstructedValue::Struct { tag } => {
-                self.add_struct_const(const_name, &record, tag, arguments)
-            }
+            ConstructedValue::Struct { .. } => self.add_evaluated_const(module_constant),
         }
     }
 
@@ -424,26 +415,6 @@ impl<'a> Generator<'a> {
         self.add_global(name, val_type, zero, true)
     }
 
-    /// The global of a constant that the start function sets to the struct of
-    /// `record` with `values`.
-    fn add_struct_const<'c>(
-        &mut self,
-        name: &EcoString,
-        record: &Record,
-        tag: Option<i32>,
-        values: impl Iterator<Item = &'c TypedConstant>,
-    ) -> GlobalId {
-        let type_id = record.type_id;
-        let global_id = self.add_const_at_start(name, val_type_ref(type_id));
-        self.consts.push(WasmConst::Struct {
-            global_id,
-            type_id,
-            tag,
-            elements: record.stored(values).cloned().collect(),
-        });
-        global_id
-    }
-
     /// The global of `module_constant`, whose value the start function evaluates.
     fn add_evaluated_const(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
         let val_type = self.val_type(&module_constant.type_);
@@ -486,20 +457,6 @@ impl<'a> Generator<'a> {
                 WasmConst::Constant { global_id, value } => {
                     let _ = instructions
                         .constant(self, &Scope::default(), &value)
-                        .global_set(global_id);
-                }
-                WasmConst::Struct {
-                    global_id,
-                    type_id,
-                    tag,
-                    elements,
-                } => {
-                    if let Some(tag) = tag {
-                        let _ = instructions.i32_const(tag);
-                    }
-                    let _ = instructions
-                        .constants(self, &Scope::default(), &elements)
-                        .struct_new(type_id)
                         .global_set(global_id);
                 }
             }
