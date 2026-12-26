@@ -927,6 +927,71 @@ export function same(a, b) {
     );
 }
 
+/// `dynamic_index` of a plain object of the host finds only its own
+/// enumerable string properties, the ones of `Object.entries`, and an object
+/// that is not plain cannot be indexed.
+#[test]
+fn host_index() {
+    run_with_host(
+        r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+@external(webassembly, "builtins", "dynamic_cast")
+fn cast(a: a) -> Dynamic
+@external(webassembly, "builtins", "dynamic_index")
+fn index(data: Dynamic, key: Dynamic) -> Result(Result(Dynamic, Nil), String)
+@external(webassembly, "./ffi.mjs", "object")
+fn object() -> Dynamic
+@external(webassembly, "./ffi.mjs", "bare")
+fn bare() -> Dynamic
+@external(webassembly, "./ffi.mjs", "parsed")
+fn parsed() -> Dynamic
+@external(webassembly, "./ffi.mjs", "instance")
+fn instance() -> Dynamic
+
+pub fn main() {
+    let o = object()
+    let assert Ok(Error(Nil)) = index(o, cast(0))
+    let assert Ok(Ok(zero)) = index(o, cast("0"))
+    let assert True = zero == cast("x")
+    let assert Ok(Error(Nil)) = index(o, cast("toString"))
+    let assert Ok(Error(Nil)) = index(o, cast("__proto__"))
+    let assert Ok(Error(Nil)) = index(o, cast("hidden"))
+    let assert Ok(Ok(u)) = index(o, cast("u"))
+    let assert True = u == cast(Nil)
+    let assert Ok(Ok(items)) = index(o, cast("items"))
+    let assert True = items == cast(#(1, 2))
+    let assert Ok(Ok(got)) = index(o, cast("got"))
+    let assert True = got == cast(3)
+    let assert Ok(Error(Nil)) = index(o, cast(1.5))
+    let assert Ok(Ok(a)) = index(bare(), cast("a"))
+    let assert True = a == cast(1)
+    let assert Ok(Ok(p)) = index(parsed(), cast("__proto__"))
+    let assert True = p == cast(4)
+    let assert Error("Dict") = index(instance(), cast("a"))
+    let assert Error("Indexable") = index(instance(), cast(0))
+}
+"#,
+        r#"
+export function object() {
+  const object = { 0: "x", u: undefined, items: [1, 2], get got() { return 3; } };
+  Object.defineProperty(object, "hidden", { value: 5, enumerable: false });
+  return object;
+}
+export function bare() {
+  const object = Object.create(null);
+  object.a = 1;
+  return object;
+}
+export const parsed = () => JSON.parse('{"__proto__": 4}');
+class Point {
+  constructor() { this.a = 1; }
+}
+export const instance = () => new Point();
+"#,
+    );
+}
+
 /// A value of a type variable bound to nothing is a value of the host, as on
 /// JavaScript.
 #[test]
