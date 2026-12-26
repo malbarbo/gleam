@@ -37,10 +37,12 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **A call through the closure of a recursive function** may stay a `call_ref`:
-  `function_closure_adapter` copies what is known about the result of the
-  function when it makes the adapter, which may be before the code of the
-  function. Inferred from the code, not reproduced.
+- **A specialization made inside the body of its function argument** may keep
+  a `call_ref`: in `fn make(n) { case n { 0 -> add_one _ -> { apply(make, n - 1)
+  add_one } } }` with `fn apply(f, n) { f(n)(5) }`, `apply$make` is generated
+  before `record_return` knows what `make` returns, so `f(n)(5)` calls the
+  result through its closure. Rare; a fix would find the returned identity
+  before the body, or generate the specialization again.
 
 ## Checks
 
