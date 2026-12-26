@@ -197,13 +197,22 @@ pub(super) fn program_modules<'a, 'h>(
     hooks: impl IntoIterator<Item = &'h HookFunction>,
     all_modules: &HashMap<EcoString, &'a TypedModule>,
 ) -> Vec<&'a TypedModule> {
-    let mut seen = HashSet::new();
-    let mut program = vec![];
     let mut modules: Vec<_> = hooks
         .into_iter()
         .map(|hook| find_module(all_modules, &hook.module))
         .collect();
     modules.push(module);
+    imported_modules(modules, all_modules)
+}
+
+/// The modules of `modules` and the modules that these import, directly or
+/// not, each once, starting with the last of `modules`.
+pub(super) fn imported_modules<'a>(
+    mut modules: Vec<&'a TypedModule>,
+    all_modules: &HashMap<EcoString, &'a TypedModule>,
+) -> Vec<&'a TypedModule> {
+    let mut seen = HashSet::new();
+    let mut program = vec![];
     while let Some(module) = modules.pop() {
         if !seen.insert(&module.name) {
             continue;
