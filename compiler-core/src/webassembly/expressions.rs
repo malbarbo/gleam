@@ -222,10 +222,13 @@ impl<'a> Generator<'a> {
                     self.push_local_variable(instructions, scope, name, *location);
                 }
                 ValueConstructorVariant::ModuleConstant {
-                    literal, module, ..
+                    literal,
+                    module,
+                    name: constant_name,
+                    ..
                 } => {
                     let type_ = expression.type_();
-                    self.push_module_constant(instructions, name, module, literal, &type_);
+                    self.push_module_constant(instructions, constant_name, module, literal, &type_);
                 }
                 ValueConstructorVariant::ModuleFn { module, name, .. } => {
                     self.push_function_value(instructions, module, name, &expression.type_());

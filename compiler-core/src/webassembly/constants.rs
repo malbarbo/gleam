@@ -145,12 +145,13 @@ impl<'a> Generator<'a> {
                 self.record_constant(module_constant, type_, name)
             }
             Constant::Var {
-                name,
-                type_,
-                constructor,
-                ..
+                type_, constructor, ..
             } => {
-                let Some(ValueConstructorVariant::ModuleConstant { module, .. }) = constructor
+                let Some(ValueConstructorVariant::ModuleConstant {
+                    module,
+                    name: constant_name,
+                    ..
+                }) = constructor
                     .as_deref()
                     .map(|constructor| &constructor.variant)
                 else {
@@ -158,7 +159,7 @@ impl<'a> Generator<'a> {
                 };
                 let val_type = self.val_type(type_);
                 let dest = self.add_const_at_start(const_name, val_type);
-                let src = self.constant_global(module, name);
+                let src = self.constant_global(module, constant_name);
                 self.consts.push(WasmConst::Global { dest, src });
                 dest
             }
@@ -316,9 +317,18 @@ impl<'a> Generator<'a> {
                         self.push_local_variable(instructions, scope, name, *location);
                     }
                     Some(ValueConstructorVariant::ModuleConstant {
-                        literal, module, ..
+                        literal,
+                        module,
+                        name: constant_name,
+                        ..
                     }) => {
-                        self.push_module_constant(instructions, name, module, literal, type_);
+                        self.push_module_constant(
+                            instructions,
+                            constant_name,
+                            module,
+                            literal,
+                            type_,
+                        );
                     }
                     Some(
                         ValueConstructorVariant::ModuleFn { .. }
@@ -480,12 +490,15 @@ impl<'ast> Visit<'ast> for ConstantsUsed {
         &mut self,
         _location: &'ast SrcSpan,
         _module: &'ast Option<(EcoString, SrcSpan)>,
-        name: &'ast EcoString,
+        _name: &'ast EcoString,
         constructor: &'ast Option<Box<ValueConstructor>>,
         _type_: &'ast Arc<Type>,
     ) {
         if let Some(ValueConstructorVariant::ModuleConstant {
-            literal, module, ..
+            literal,
+            module,
+            name,
+            ..
         }) = constructor
             .as_deref()
             .map(|constructor| &constructor.variant)

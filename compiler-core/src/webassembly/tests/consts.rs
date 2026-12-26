@@ -760,3 +760,63 @@ pub fn f() -> P {
         "{body:?}"
     );
 }
+
+/// A constant imported under an alias is found by its real name, in an
+/// expression, in a constant and in a guard.
+#[test]
+fn aliased_imported_constants() {
+    let result = run_wasm(
+        r#"
+import other.{answer as a, greeting as g}
+
+const x = g
+
+const y = a
+
+fn classify(s: String, n: Int) -> String {
+    case s {
+        _ if s == g -> "greeting"
+        _ if n == a -> "answer"
+        _ -> "other"
+    }
+}
+
+pub fn main() {
+    echo g
+    echo x
+    echo y
+    echo classify("hi", 0)
+    echo classify("no", 42)
+    echo classify("no", 0)
+}
+"#,
+        vec![(
+            "my_package",
+            "other",
+            r#"
+pub const greeting = "hi"
+
+pub const answer = 42
+"#,
+        )],
+    );
+    assert!(result.status.success(), "{}", result.stderr);
+    let stderr = result.stderr_without_colour();
+    let echoed: Vec<&str> = stderr
+        .lines()
+        .filter(|line| !line.starts_with("src/"))
+        .collect();
+    assert_eq!(
+        echoed,
+        [
+            "\"hi\"",
+            "\"hi\"",
+            "42",
+            "\"greeting\"",
+            "\"answer\"",
+            "\"other\""
+        ],
+        "{}",
+        result.stderr
+    );
+}
