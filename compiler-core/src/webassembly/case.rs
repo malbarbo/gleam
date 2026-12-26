@@ -250,8 +250,14 @@ impl<'a> Generator<'a> {
                 let _ = instructions.clause_guard(self, scope, container);
                 self.record_field_get(instructions, &container.type_(), index);
             }
-            ClauseGuard::ModuleSelect { literal, type_, .. } => {
-                self.push_constant_as(instructions, literal, type_);
+            ClauseGuard::ModuleSelect {
+                label,
+                module_name,
+                literal,
+                type_,
+                ..
+            } => {
+                self.push_module_constant(instructions, label, module_name, literal, type_);
             }
             ClauseGuard::Invalid { .. } => {
                 panic!("invalid guards should not reach code generation")

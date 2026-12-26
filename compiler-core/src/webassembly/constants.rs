@@ -38,43 +38,58 @@ impl<'a> Generator<'a> {
             {
                 continue;
             }
-            let _ = self.module_constant(module_constant);
+            let module = self.program.module.name.clone();
+            let _ = self.module_constant(&module, module_constant);
         }
     }
 
-    /// Whether a constant of the module `module` with the value `literal` has
-    /// a global. The value of any other one is made in each use.
-    fn has_global(&self, module: &EcoString, literal: &TypedConstant) -> bool {
-        *module == self.program.module.name && !is_generic_type(&literal.type_())
+    /// Whether a constant with the value `literal` has a global. The value of
+    /// a generic one is made in each use, specialized to its type.
+    fn has_global(literal: &TypedConstant) -> bool {
+        !is_generic_type(&literal.type_())
     }
 
-    /// The global of the constant `name` of the main module, which is not
+    /// The global of the constant `name` of the module `module`, which is not
     /// generic, see `has_global`.
-    fn constant_global(&mut self, name: &EcoString) -> GlobalId {
+    fn constant_global(&mut self, module: &EcoString, name: &EcoString) -> GlobalId {
         let constant = self
             .program
-            .module
+            .module_named(module)
             .definitions
             .constants
             .iter()
             .find(|constant| constant.name == *name)
-            .unwrap_or_else(|| panic!("the constant {name} should be in the main module"));
-        self.module_constant(constant)
+            .unwrap_or_else(|| panic!("the constant {name} should be in the module {module}"));
+        self.module_constant(module, constant)
     }
 
-    /// The global of the constant `module_constant` of the main module,
-    /// created on first use.
-    fn module_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
-        if let Some(global) = self.constants.get(&module_constant.name) {
+    /// The global of the constant `module_constant` of the module `module`,
+    /// created on first use. Only the constants of the main module are
+    /// exported.
+    fn module_constant(
+        &mut self,
+        module: &EcoString,
+        module_constant: &TypedModuleConstant,
+    ) -> GlobalId {
+        let key = (module.clone(), module_constant.name.clone());
+        if let Some(global) = self.constants.get(&key) {
             return *global;
+        }
+        // The start function sets the globals in the order they are created,
+        // so the ones this constant reads come first.
+        for (module, name) in constants_used(&module_constant.value) {
+            let _ = self.constant_global(&module, &name);
         }
         let global = self.create_constant(module_constant);
         let name = &module_constant.name;
-        if module_constant.publicity.is_public() {
+        if *module == self.program.module.name && module_constant.publicity.is_public() {
             let _ = self.wasm_module.exports.add(name, global);
         }
-        let previous = self.constants.insert(name.clone(), global);
-        assert!(previous.is_none(), "the constant {name} has two globals");
+        let previous = self.constants.insert(key, global);
+        assert!(
+            previous.is_none(),
+            "the constant {module}.{name} has two globals"
+        );
         global
     }
 
@@ -85,19 +100,13 @@ impl<'a> Generator<'a> {
             constructor: Some(constructor),
             ..
         } = &*module_constant.value
-            && let ValueConstructorVariant::ModuleConstant {
-                literal, module, ..
-            } = &constructor.variant
-            && !self.has_global(module, literal)
+            && let ValueConstructorVariant::ModuleConstant { literal, .. } = &constructor.variant
+            && !Self::has_global(literal)
         {
-            // A constant that names a constant of another module, or a generic
-            // one, has the value of its literal, specialized to its type.
-            let literal = if is_generic_type(&literal.type_()) {
-                Monomorphizer::with_bound(&literal.type_(), &module_constant.type_)
-                    .constant(literal)
-            } else {
-                literal.clone()
-            };
+            // A constant that names a generic one has the value of its literal,
+            // specialized to its type.
+            let literal = Monomorphizer::with_bound(&literal.type_(), &module_constant.type_)
+                .constant(literal);
             return self.create_constant(&TypedModuleConstant {
                 value: Box::new(literal),
                 ..module_constant.clone()
@@ -143,10 +152,21 @@ impl<'a> Generator<'a> {
                 let arguments = arguments.iter().flatten().map(|argument| &argument.value);
                 self.record_constant(const_name, type_, name, arguments)
             }
-            Constant::Var { name, type_, .. } => {
+            Constant::Var {
+                name,
+                type_,
+                constructor,
+                ..
+            } => {
+                let Some(ValueConstructorVariant::ModuleConstant { module, .. }) = constructor
+                    .as_deref()
+                    .map(|constructor| &constructor.variant)
+                else {
+                    panic!("the constant {const_name} should name a constant")
+                };
                 let val_type = self.val_type(type_);
                 let dest = self.add_const_at_start(const_name, val_type);
-                let src = self.constant_global(name);
+                let src = self.constant_global(module, name);
                 self.consts.push(WasmConst::Global { dest, src });
                 dest
             }
@@ -370,10 +390,10 @@ impl<'a> Generator<'a> {
         literal: &TypedConstant,
         type_: &Arc<Type>,
     ) {
-        if !self.has_global(module, literal) {
+        if !Self::has_global(literal) {
             return self.push_constant_as(instructions, literal, type_);
         }
-        let global = self.constant_global(name);
+        let global = self.constant_global(module, name);
         let _ = if self.is_ref_non_null(type_) {
             instructions.global_as_non_null(global)
         } else {
@@ -485,6 +505,51 @@ impl<'a> Generator<'a> {
             }
         }
         function.finish(self)
+    }
+}
+
+/// The constants with a global that `constant` names, by module and name, see
+/// `has_global`.
+fn constants_used(constant: &TypedConstant) -> Vec<(EcoString, EcoString)> {
+    let mut used = ConstantsUsed(Vec::new());
+    used.visit_typed_constant(constant);
+    used.0
+}
+
+struct ConstantsUsed(Vec<(EcoString, EcoString)>);
+
+impl<'ast> Visit<'ast> for ConstantsUsed {
+    fn visit_typed_constant_var(
+        &mut self,
+        _location: &'ast SrcSpan,
+        _module: &'ast Option<(EcoString, SrcSpan)>,
+        name: &'ast EcoString,
+        constructor: &'ast Option<Box<ValueConstructor>>,
+        _type_: &'ast Arc<Type>,
+    ) {
+        if let Some(ValueConstructorVariant::ModuleConstant {
+            literal, module, ..
+        }) = constructor
+            .as_deref()
+            .map(|constructor| &constructor.variant)
+            && Generator::has_global(literal)
+        {
+            self.0.push((module.clone(), name.clone()));
+        }
+    }
+
+    // The visitor of the compiler does not enter the segments of a bit array.
+    fn visit_typed_constant_bit_array(
+        &mut self,
+        _location: &'ast SrcSpan,
+        segments: &'ast [TypedConstantBitArraySegment],
+    ) {
+        for segment in segments {
+            self.visit_typed_constant(&segment.value);
+            if let Some(size) = segment.size() {
+                self.visit_typed_constant(size);
+            }
+        }
     }
 }
 

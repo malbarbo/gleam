@@ -321,7 +321,13 @@ impl<'a> Generator<'a> {
                     self.push_constructor_value(instructions, name, &expression.type_());
                 }
                 ModuleValueConstructor::Constant { literal, .. } => {
-                    self.push_constant_as(instructions, literal, &expression.type_());
+                    self.push_module_constant(
+                        instructions,
+                        label,
+                        module_name,
+                        literal,
+                        &expression.type_(),
+                    );
                 }
             },
             TypedExpr::Invalid { .. } => {

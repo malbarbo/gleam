@@ -648,6 +648,87 @@ fn exported_body(wasm: &[u8], name: &str) -> Vec<String> {
     operators
 }
 
+/// A use of a constant of another module reads its global, as one of the main
+/// module does.
+#[test]
+fn use_of_a_constant_of_another_module_reads_its_global() {
+    let wasm = super::compile_wasm(
+        r#"
+import thepackage/helpers
+
+pub fn f() -> helpers.P {
+  helpers.p
+}
+"#,
+        vec![(
+            "thepackage",
+            "thepackage/helpers",
+            r#"
+pub type P {
+  P(a: Int, b: List(Int))
+}
+
+pub const p = P(1, [2, 3])
+"#,
+        )],
+    );
+    let body = exported_body(&wasm, "f");
+    assert!(
+        body.iter()
+            .any(|operator| operator.starts_with("GlobalGet")),
+        "{body:?}"
+    );
+    assert!(
+        !body
+            .iter()
+            .any(|operator| operator.starts_with("StructNew") || operator.starts_with("Call")),
+        "{body:?}"
+    );
+}
+
+/// The start function sets the global of a constant of another module after
+/// the ones it reads, wherever they are written: in a segment of a bit array,
+/// a record, a list, a tuple, or as the whole value.
+#[test]
+fn constants_of_another_module_read_constants_set_before() {
+    let result = run_wasm(
+        r#"
+import thepackage/helpers
+
+pub fn main() {
+    assert helpers.all == #(<<"x":utf8>>, helpers.P("x", ["x"]), [helpers.P("x", ["x"])], "x")
+    assert helpers.p == helpers.P("x", ["x"])
+    0
+}
+"#,
+        vec![(
+            "thepackage",
+            "thepackage/helpers",
+            r#"
+pub type P {
+  P(name: String, names: List(String))
+}
+
+pub const all = #(bits, p, [p], alias)
+
+pub const bits = <<name:utf8>>
+
+pub const alias = name
+
+pub const p = P(name, [name])
+
+// Not a literal, so the start function sets it.
+const name = "x" <> ""
+"#,
+        )],
+    );
+    assert!(
+        result.status.success(),
+        "WASM execution failed:\n{}",
+        result.stderr
+    );
+}
+
 /// A use of a constant of the module reads its global, which the start
 /// function sets once, and does not make its value again.
 #[test]

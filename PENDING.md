@@ -44,8 +44,6 @@ What is open, one line each, with where its detail lives.
   `function_closure_adapter` copies what is known about the result of the
   function when it makes the adapter, which may be before the code of the
   function. Inferred from the code, not reproduced.
-- **A constant of another module is made again in each use**: only the
-  constants of the main module of a program have a global, see `has_global`.
 
 ## Checks
 

@@ -415,9 +415,9 @@ struct Generator<'a> {
     strings: IndexMap<EcoString, GlobalId>,
     bit_arrays: BitArrays,
     consts: Vec<WasmConst>,
-    /// The global of each constant of the main module. A function constant has
-    /// the global of the closure of the function.
-    constants: HashMap<EcoString, GlobalId>,
+    /// The global of each constant that is not generic, by module and name. A
+    /// function constant has the global of the closure of the function.
+    constants: HashMap<(EcoString, EcoString), GlobalId>,
     /// The functions, by their names in the WebAssembly module. A function is
     /// added before its code is generated, so its recursive calls find it.
     functions: HashMap<EcoString, FunctionId>,
@@ -553,6 +553,12 @@ impl<'a> Generator<'a> {
         let constants = self.code_constants();
         self.generate_command_start();
         let start = self.code_start(constants);
+        // The constants that the functions read are created with them, before
+        // the function of the constants, see `code_constants`.
+        assert!(
+            self.consts.is_empty(),
+            "a constant created after the function of the constants"
+        );
         match self.error.take() {
             Some(error) => Err(error),
             None => Ok(start),
