@@ -253,10 +253,8 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, name, &[value], &[result_vt]);
         let mut instructions = function.extend_instructions(self);
         if direction == Direction::FromJs
-            && !matches!(
-                conversion,
-                Conversion::Same | Conversion::DynamicFromJs { .. }
-            )
+            && self.casts_to_other(type_)
+            && !matches!(conversion, Conversion::Same)
         {
             self.return_wasm_value(&mut instructions, value, type_);
         }

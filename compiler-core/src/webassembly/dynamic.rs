@@ -258,6 +258,9 @@ impl<'a> Generator<'a> {
     }
 
     fn dynamic_cast_plan(&mut self, type_: &Arc<Type>) -> Cast {
+        if self.casts_to_other(type_) {
+            return self.dynamic_cast_other(type_);
+        }
         match self.hooked_type(type_) {
             Some(RuntimeType::Dynamic) => Cast::Same,
             Some(RuntimeType::Bits) => {
@@ -276,7 +279,7 @@ impl<'a> Generator<'a> {
                 ),
                 cast: self.function_dynamic("dynamic_string", &type_::string()),
             },
-            Some(RuntimeType::JsValue) => self.dynamic_cast_other(type_),
+            Some(RuntimeType::JsValue) => unreachable!("cast to DOther above"),
             None if type_.is_int() => Cast::Call(self.function_dynamic("dynamic_int", type_)),
             None if type_.is_utf_codepoint() => {
                 Cast::Call(self.function_dynamic("dynamic_utf_codepoint", type_))
@@ -301,8 +304,28 @@ impl<'a> Generator<'a> {
                         .collect();
                     Cast::Tuple { type_id, casts }
                 } else {
-                    self.dynamic_cast_other(type_)
+                    unreachable!("cast to DOther above")
                 }
+            }
+        }
+    }
+
+    /// Whether a value of `type_` is cast to `Dynamic` in a `DOther`, the
+    /// only variant that can cross to the host in its box and back.
+    pub(super) fn casts_to_other(&self, type_: &Arc<Type>) -> bool {
+        match self.hooked_type(type_) {
+            Some(RuntimeType::JsValue) => true,
+            Some(_) => false,
+            None => {
+                !(type_.is_int()
+                    || type_.is_utf_codepoint()
+                    || type_.is_float()
+                    || type_.is_string()
+                    || type_.is_bool()
+                    || type_.is_nil()
+                    || type_.list_type().is_some()
+                    || self.array_element(type_).is_some()
+                    || type_.tuple_types().is_some())
             }
         }
     }
