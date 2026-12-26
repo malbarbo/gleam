@@ -305,9 +305,15 @@ user asks for, go in this order: `gleam`, then `gleam-stdlib`, then sgleam.
    `current_target`, with `@target(erlang)` and `@target(javascript)` only,
    which `string_test.gleam` imports for five tests of `code_unit_size`
    (`"字"` is 3 units on Erlang and 1 on JavaScript). Without a WebAssembly
-   `current_target` the tests do not compile on WebAssembly, and its answer
-   depends on `string`, which no `@target` sees: see "Open questions". The
-   vendored `test/gleeunit*` of the fork are not changed by the upstream.
+   `current_target` the tests do not compile on WebAssembly. `Target` gets a
+   variant `WebAssembly`, with `@target(webassembly) pub const
+   current_target = WebAssembly`, and each of the five tests a branch
+   `WebAssembly -> wasm_units(utf8: 3, utf16: 1)`, with the numbers of
+   Erlang and JavaScript. Its answer depends on `string`, which no `@target`
+   sees, so the helper `wasm_units` of `string_test.gleam` reads it at run
+   time: `"é"` is 2 units in UTF-8 and 1 in UTF-16. The tests then pass with
+   both values of `string`. The vendored `test/gleeunit*` of the fork are not
+   changed by the upstream.
 6. **The reviews**: `/code-review medium` and `/simplify` over the commits of
    steps 1 to 5, here and in `gleam-stdlib`, with their fixes in commits of
    their own.
@@ -363,6 +369,9 @@ user asks for, go in this order: `gleam`, then `gleam-stdlib`, then sgleam.
   commit of `gleam-stdlib` in `engine/build.rs`, fetched from
   `../gleam-stdlib` into the clone that `build.rs` keeps under `OUT_DIR`,
   which has only what GitHub has. Both are undone after the run.
+- The corpus of `../gleam-libs`, with its own command, before step 2 and
+  after step 5: a package that passed before and fails after is a
+  regression of the merges.
 - The size of the programs of `test/language`, before step 3 and after step
   5, as plan 003 did: the casts of option B replace one `view` in each
   decoder.
@@ -370,28 +379,26 @@ user asks for, go in this order: `gleam`, then `gleam-stdlib`, then sgleam.
 ## Open questions
 
 - Option B adds a builtin to the interface of the compiler, which only the
-  library calls. The user decides between B and A.
+  library calls. Decided on 2026-12-26: B.
 - `is_string` on WebAssembly: the plan splits it in three by `@target`
   (step 4), which changes one upstream function. The other way is a builtin
   `dynamic_is_string`, a one-line `@external` that leaves the function as it
-  is, at the cost of a second builtin. The user decides.
-- `current_target` on WebAssembly (step 5). The smallest change is
-  `@target(webassembly) pub const current_target = Erlang`, as the default
-  `string = "utf8"` counts bytes as Erlang does; the five tests of
-  `code_unit_size` then fail in the run with `string = "js_string"`, and are
-  listed there as known failures. The other way changes the five upstream
-  tests, with a third variant whose answer comes from the size of a known
-  string at run time. The user decides.
+  is, at the cost of a second builtin. Decided on 2026-12-26: the split.
+- `current_target` on WebAssembly (step 5). `Erlang` there would be wrong
+  with `string = "js_string"`, and the five tests would fail in that run.
+  Decided on 2026-12-26: a variant `WebAssembly`, and the five upstream tests
+  change, as step 5 says.
 - The names of the JavaScript (step 5): the plan takes the names of the
   upstream, `split_once` and `pop_grapheme`, in what the merge touches, as the
   compiler no longer writes the reexports that `ea1ebe8` avoided. The other
   way keeps the fork's names, `string_split_once` and `string_pop_grapheme`,
-  which costs a conflict in each merge. The user decides.
+  which costs a conflict in each merge. Decided on 2026-12-26: the names of
+  the upstream.
 - Three merges take `v1.1.0` and `v1.2.0`, which are final releases but not
   the newest, which `AGENTS.md` names. The plan reads the rule as "no commit
-  of `main`"; the user confirms.
+  of `main`". Decided on 2026-12-26: the three merges.
 - The corpus of `../gleam-libs`, which points `gleam_stdlib` to
   `../gleam-stdlib` and runs many packages on WebAssembly, would test the new
   decoders on real code, before step 2 and after step 5. It is the user's,
-  and a run rewrites the `gleam.toml` of its clones and its logs, so it runs
-  only if the user asks.
+  and a run rewrites the `gleam.toml` of its clones and its logs. Decided on
+  2026-12-26: it runs, before step 2 and after step 5 (see "Checks").
