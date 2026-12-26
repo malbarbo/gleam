@@ -96,6 +96,10 @@ What is open, one line each, with where its detail lives.
   under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
   `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and
   traps, from a literal or a variable size.
+- **An inspect hook that reaches `string.inspect`** would call itself
+  without end: the hook is chosen when the external resolves
+  (`externals.rs`), in every module but the runtime, the hook's own module
+  and its imports included. Read in the code, not run.
 
 ## Waiting for a decision
 
