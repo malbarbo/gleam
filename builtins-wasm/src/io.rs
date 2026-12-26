@@ -38,11 +38,6 @@ pub fn write_all(fd: i32, mut bytes: &[u8]) -> i32 {
 
 pub fn random_seed() -> [u64; 4] {
     let mut seed = [0u64; 4];
-    unsafe {
-        let _ = wasi::random_get(seed.as_mut_ptr().cast(), 32);
-    }
-    if seed == [0; 4] {
-        seed[0] = 0x9E37_79B9_7F4A_7C15;
-    }
-    seed
+    let result = unsafe { wasi::random_get(seed.as_mut_ptr().cast(), 32) };
+    crate::num::seed_from(result, seed)
 }

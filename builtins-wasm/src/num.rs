@@ -246,9 +246,40 @@ impl Xoshiro256 {
     }
 }
 
+/// The seed that `random_get` wrote in `seed`, given its `result`.
+pub fn seed_from<E>(result: Result<(), E>, mut seed: [u64; 4]) -> [u64; 4] {
+    if result.is_err() {
+        panic!("random_get failed");
+    }
+    // xoshiro is never out of the all-zero state, so it cannot start there.
+    if seed == [0; 4] {
+        seed[0] = 0x9E37_79B9_7F4A_7C15;
+    }
+    seed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seed_from_keeps_the_seed() {
+        assert_eq!(seed_from::<()>(Ok(()), [1, 2, 3, 4]), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn seed_from_a_zero_seed() {
+        assert_eq!(
+            seed_from::<()>(Ok(()), [0; 4]),
+            [0x9E37_79B9_7F4A_7C15, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "random_get failed")]
+    fn seed_from_a_failed_random_get() {
+        let _ = seed_from(Err(()), [1, 2, 3, 4]);
+    }
 
     #[test]
     fn int_to_string_cases() {

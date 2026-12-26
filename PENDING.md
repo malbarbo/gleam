@@ -106,8 +106,6 @@ What is open, one line each, with where its detail lives.
 
 ## Waiting for a decision
 
-- **A failed `random_get`** in `builtins-wasm/src/io.rs` falls back to a
-  fixed seed instead of stopping the program.
 - **NaN, the infinities and `-0.0` as text**: a host value that is `NaN`
   becomes a `Float` and prints `NaN.0`, where JavaScript prints `//js(NaN)`,
   and `float.to_string(-0.0)` gives `"0.0"`, as on JavaScript, where Erlang
