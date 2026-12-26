@@ -346,3 +346,45 @@ fn bit_array_read() {
         assert!(result.status.success(), "{int:?} wraps:\n{}", result.stderr);
     }
 }
+
+/// An `Int` literal segment whose size is known only when the program runs
+/// does not match bits whose integer does not fit in the `Int`, with or
+/// without the check of overflow. Read with wrapping, the bits would be the
+/// literal.
+#[test]
+fn bit_array_read_literal_that_does_not_fit() {
+    for (int, bits) in [(WasmInt::I32, 32), (WasmInt::I64, 64)] {
+        let zeros = vec!["0"; bits / 8 - 1].join(", ");
+        let wide = bits + 8;
+        let src = format!(
+            "pub fn main() {{
+  let n = {wide}
+  assert case <<1, {zeros}, 1>> {{
+    <<1:size(n)>> -> False
+    _ -> True
+  }}
+  assert case <<1, {zeros}, 1>> {{
+    <<1 as x:size(n)>> -> x == 0
+    _ -> True
+  }}
+  assert case <<0, {zeros}, 1>> {{
+    <<1:size(n)>> -> True
+    _ -> False
+  }}
+  assert case <<0, {zeros}, 1>> {{
+    <<1 as x:size(n)>> -> x == 1
+    _ -> False
+  }}
+}}"
+        );
+        for config in [fail(int), wasm_config(int, WasmFloat::F64)] {
+            let overflow = config.int_overflow;
+            let result = run(&src, config);
+            assert!(
+                result.status.success(),
+                "{int:?} {overflow:?}:\n{}",
+                result.stderr
+            );
+        }
+    }
+}
