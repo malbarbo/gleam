@@ -902,10 +902,11 @@ pub type Holder {
 
 pub fn main() {
     let h = HoldI64(to_i64(42))
-    case h {
+    assert case h {
         HoldI64(v) -> from_i64(v)
         HoldStr(_) -> -1
     }
+        == 42
 }
 "#,
     );
@@ -925,11 +926,13 @@ pub type Painted {
     Painted(color: Color, label: Int)
 }
 
-pub fn main() -> Int {
+pub fn main() {
     let p = Painted(Red, 42)
-    case p {
+    assert case p {
         Painted(_, n) -> n
     }
+        == 42
+    let assert Painted(Red, _) = p
 }
 "#,
     );
