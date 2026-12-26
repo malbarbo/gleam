@@ -191,62 +191,84 @@ impl<'a> Generator<'a> {
         let ret = self.wasm_local(ValType::I32);
         let lift = self.lift_function(&return_abi);
 
-        // Only a string or a result crosses through the arena: the functions
-        // that release it, the mark and the result while it is released.
+        let param_abis: Vec<ParamAbi> = params
+            .iter()
+            .map(|type_| {
+                self.rust_param_abi(type_)
+                    .expect("a param supported by the rust ABI")
+            })
+            .collect();
+        // Only a string or a result crosses through the arena.
         let uses_arena = matches!(return_abi, Abi::String | Abi::Result(..))
-            || params
-                .iter()
-                .any(|type_| matches!(param_abi(type_), Some(ParamAbi::String)));
-        let arena = uses_arena.then(|| {
-            (
-                self.function_rust(ARENA_MARK),
-                self.function_rust(ARENA_RELEASE),
-                self.wasm_local(ValType::I32),
-                self.wasm_local(return_vt),
-            )
-        });
+            || param_abis.iter().any(|abi| matches!(abi, ParamAbi::String));
 
         let mut function =
             Function::new(self, &format!("{name}@glue"), &param_locals, &[return_vt]);
         let mut instructions = function.extend_instructions(self);
-        if let Some((arena_mark, _, mark, _)) = arena {
-            let _ = instructions.call(arena_mark).local_set(mark);
-        }
-        for (type_, local) in params.iter().zip(&param_locals) {
-            let _ = instructions.local_get(*local);
-            let _ = match self
-                .rust_param_abi(type_)
-                .expect("a param supported by the rust ABI")
-            {
-                ParamAbi::Int => instructions.int_to_i64(),
-                ParamAbi::Float => instructions.float_to_f64(),
-                ParamAbi::String => instructions.call(lower_string),
-                ParamAbi::Number(_) => &mut instructions,
-            };
-        }
-        let _ = match &return_abi {
-            Abi::Int => instructions.call(target).i64_to_int(),
-            Abi::Float => instructions.call(target).f64_to_float(),
-            Abi::Number(_) => instructions.call(target),
-            Abi::Nil => instructions.call(target).nil_const(),
-            Abi::String | Abi::Result(_, _) => instructions
-                // the return area
-                .cabi_alloc(cabi_realloc, 8, |instructions| {
-                    let _ = instructions.i32_const(size(&return_abi) as i32);
-                })
-                .local_tee(ret)
-                .call(target)
-                .local_get(ret)
-                .call(lift.expect("lift function")),
-        };
-        if let Some((_, arena_release, mark, result)) = arena {
-            let _ = instructions
-                .local_set(result)
-                .local_get(mark)
-                .call(arena_release)
-                .local_get(result);
-        }
+        self.push_in_arena(
+            &mut instructions,
+            uses_arena,
+            Some(return_vt),
+            |instructions| {
+                for (abi, local) in param_abis.iter().zip(&param_locals) {
+                    let _ = instructions.local_get(*local);
+                    let _ = match abi {
+                        ParamAbi::Int => instructions.int_to_i64(),
+                        ParamAbi::Float => instructions.float_to_f64(),
+                        ParamAbi::String => instructions.call(lower_string),
+                        ParamAbi::Number(_) => instructions,
+                    };
+                }
+                let _ = match &return_abi {
+                    Abi::Int => instructions.call(target).i64_to_int(),
+                    Abi::Float => instructions.call(target).f64_to_float(),
+                    Abi::Number(_) => instructions.call(target),
+                    Abi::Nil => instructions.call(target).nil_const(),
+                    Abi::String | Abi::Result(_, _) => instructions
+                        // the return area
+                        .cabi_alloc(cabi_realloc, 8, |instructions| {
+                            let _ = instructions.i32_const(size(&return_abi) as i32);
+                        })
+                        .local_tee(ret)
+                        .call(target)
+                        .local_get(ret)
+                        .call(lift.expect("lift function")),
+                };
+            },
+        );
         function.finish(self)
+    }
+
+    /// Writes `call`, which leaves a value of `result` on the stack, or
+    /// nothing, between a mark of the arena and its release when
+    /// `uses_arena`: what `call` copies to the arena, such as a string
+    /// lowered for a function of Rust, lives only during the call.
+    pub(super) fn push_in_arena(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        uses_arena: bool,
+        result: Option<ValType>,
+        call: impl FnOnce(&mut Instructions<'_, '_>),
+    ) {
+        if !uses_arena {
+            call(instructions);
+            return;
+        }
+        let mark = self.wasm_local(ValType::I32);
+        let _ = instructions
+            .call(self.function_rust(ARENA_MARK))
+            .local_set(mark);
+        call(instructions);
+        let result = result.map(|val_type| self.wasm_local(val_type));
+        if let Some(result) = result {
+            let _ = instructions.local_set(result);
+        }
+        let _ = instructions
+            .local_get(mark)
+            .call(self.function_rust(ARENA_RELEASE));
+        if let Some(result) = result {
+            let _ = instructions.local_get(result);
+        }
     }
 
     /// A function `(addr: i32) -> T` that reads a value laid out at `addr`,

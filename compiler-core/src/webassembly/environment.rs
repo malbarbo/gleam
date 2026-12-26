@@ -84,44 +84,24 @@ impl<'a> Generator<'a> {
         let params = self.val_types(param_types.iter().cloned());
         let params = self.wasm_locals(&params);
         let copies = param_types.iter().any(|type_| type_.is_string());
-        let (mark, release, lower_string) = if copies {
-            let mark = self.function_rust(ARENA_MARK);
-            let release = self.function_rust(ARENA_RELEASE);
-            (
-                Some(mark),
-                Some(release),
-                Some(self.function_lower_string()),
-            )
-        } else {
-            (None, None, None)
-        };
-        let arena = self.wasm_local(ValType::I32);
-        let result = (!return_.is_nil()).then(|| self.wasm_local(return_type));
+        let lower_string = copies.then(|| self.function_lower_string());
+        let result = (!return_.is_nil()).then_some(return_type);
         let mut function = Function::new(self, name, &params, &[return_type]);
         let mut instructions = function.extend_instructions(self);
-        if let Some(mark) = mark {
-            let _ = instructions.call(mark).local_set(arena);
-        }
-        for (param, type_) in params.iter().zip(param_types) {
-            let _ = instructions.local_get(*param);
-            if type_.is_string() {
-                let _ = instructions.call(lower_string.expect("the copy of a string"));
+        self.push_in_arena(&mut instructions, copies, result, |instructions| {
+            for (param, type_) in params.iter().zip(param_types) {
+                let _ = instructions.local_get(*param);
+                if type_.is_string() {
+                    let _ = instructions.call(lower_string.expect("the copy of a string"));
+                }
             }
+            let _ = instructions.call(import);
+        });
+        if return_.is_nil() {
+            let _ = instructions.nil_const();
+        } else if return_.is_bool() {
+            let _ = instructions.i32_const(0).i32_ne();
         }
-        let _ = instructions.call(import);
-        if let Some(result) = result {
-            let _ = instructions.local_set(result);
-        }
-        if let Some(release) = release {
-            let _ = instructions.local_get(arena).call(release);
-        }
-        let _ = match result {
-            None => instructions.nil_const(),
-            Some(result) if return_.is_bool() => {
-                instructions.local_get(result).i32_const(0).i32_ne()
-            }
-            Some(result) => instructions.local_get(result),
-        };
         function.finish(self)
     }
 }
