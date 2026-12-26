@@ -9,9 +9,6 @@ What is open, one line each, with where its detail lives.
 
 ## Next
 
-- **sgleam's callers of `Lines::of`** (`wasmtime.rs`, `wamr/call_sites.rs`)
-  must handle the `Result<Option<Lines>, LinesError>` it now gives at the
-  next update of sgleam's pin of this branch.
 - **What the review of the backend left**: two findings of low severity, in
   `plans/review-findings.md`: F090, the inspect of a `Dict` in a value of the
   host, and F160, with `ci.yaml`. Its five fronts are done, in the plans 003 to
