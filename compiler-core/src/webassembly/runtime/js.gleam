@@ -391,16 +391,10 @@ pub fn js_index_with(
       let key = key_to_js(key)
       case i32_to_int(object_has(value, key)) {
         0 -> Ok(Error(Nil))
-        _ ->
-          Ok(
-            Ok(js_dynamic_from_with(
-              object_get(value, key),
-              string,
-              dict_class,
-              dict,
-              other,
-            )),
-          )
+        _ -> {
+          let item = object_get(value, key)
+          Ok(Ok(js_dynamic_from_with(item, string, dict_class, dict, other)))
+        }
       }
     }
     10, _ -> Ok(Error(Nil))
