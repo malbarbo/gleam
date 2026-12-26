@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
 """classify.py DIFFS: splits the cases of show.py into wasm == js and wasm
 unlike both."""
 

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
 # deps.sh: clones into deps/ the libraries that the properties use, at the
 # commits they were tested with, and applies the patches of patches/, which
 # give them the externals of the WebAssembly target.

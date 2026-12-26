@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
 # run.sh [TARGET...]: runs the properties on the targets (by default the
 # three) with the local compiler.
 cd "$(dirname "$0")" || exit 1

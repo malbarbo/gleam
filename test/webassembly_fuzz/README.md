@@ -1,3 +1,8 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The Gleam contributors
+-->
+
 # Differential fuzzing of the WebAssembly target
 
 Each generator writes a Gleam program with N cases (`cK() -> String`), whose

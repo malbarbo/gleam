@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
 # run.sh GEN SEED N: generates a program, runs it on the three targets and
 # compares the outputs (in out/GEN-SEED.*).
 gen=$1; seed=$2; n=$3; d=$(dirname "$0"); G=${GLEAM:-$(cd "$d/../.." && pwd)/target/release/gleam}

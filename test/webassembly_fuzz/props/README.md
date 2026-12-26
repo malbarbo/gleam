@@ -1,3 +1,8 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The Gleam contributors
+-->
+
 # Properties with qcheck on the three targets
 
 Properties of the standard library and of the language (Int, Float, String,

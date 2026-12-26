@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
 """Generates cases of the arithmetic of Int and Float to compare the targets.
 
 Usage: arith.py SEED N > fuzz.gleam

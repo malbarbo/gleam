@@ -1,5 +1,8 @@
 //// Generators shared by the properties.
 
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The Gleam contributors
+
 import gleam/int
 import qcheck
 
