@@ -42,6 +42,29 @@ pub fn main() {{
     ));
 }
 
+/// The glue of a function that takes and returns only numbers leaves the
+/// arena alone, as nothing crosses through memory: it calls only the function.
+#[test]
+fn rust_numbers_without_the_arena() {
+    let wasm = super::compile_wasm(
+        &format!(
+            r#"{RUST}
+pub fn main() {{
+    power(2.0, 3.0)
+}}
+"#
+        ),
+        vec![],
+    );
+    let mut calls = 0;
+    super::for_each_operator(&wasm, |function, op| {
+        if function == "float_power@glue" && matches!(op, wasmparser::Operator::Call { .. }) {
+            calls += 1;
+        }
+    });
+    assert_eq!(calls, 1);
+}
+
 #[test]
 fn rust_numbers_i64() {
     run_ok_i64(&format!(

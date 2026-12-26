@@ -18,9 +18,9 @@ What is open, one line each, with where its detail lives.
   runtime, so the library could use `hash` or `string_to_memory`.
 - **The types in `ABI.md`** are kept by hand: the test of the table compares
   only the names, and the type of `array_get` was wrong.
-- **The glue of a function of numbers**, such as `grapheme_break`, calls
-  `arena_mark` and `arena_release` with nothing to copy. With the arena used
-  only when a `String` crosses, `RustNumbers` and `Rust` would be one kind.
+- **`RustNumbers` and `Rust` could be one kind** of builtin: the glue of a
+  function of numbers no longer uses the arena, so the arena functions could
+  be `Rust` functions with that glue.
 - **The decision tree of the analyser** for `case`: each clause is tested in
   order, and the tests that two clauses share run again. JavaScript generates
   from `CompiledCase`, in 2567 lines. For speed, so it starts with a

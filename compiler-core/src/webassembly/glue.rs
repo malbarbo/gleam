@@ -164,23 +164,36 @@ impl<'a> Generator<'a> {
     ) -> FunctionId {
         let target = self.function_rust(name);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
-        let arena_mark = self.function_rust(ARENA_MARK);
-        let arena_release = self.function_rust(ARENA_RELEASE);
         let lower_string = self.function_lower_string();
         let return_abi = abi_expect(return_);
         let return_vt = self.val_type(return_);
 
         let param_vts = self.val_types(params.iter().cloned());
         let param_locals = self.wasm_locals(&param_vts);
-        let mark = self.wasm_local(ValType::I32);
         let ret = self.wasm_local(ValType::I32);
-        let result = self.wasm_local(return_vt);
         let lift = self.lift_function(&return_abi);
+
+        // Only a string or a result crosses through the arena: the functions
+        // that release it, the mark and the result while it is released.
+        let uses_arena = matches!(return_abi, Abi::String | Abi::Result(..))
+            || params
+                .iter()
+                .any(|type_| matches!(param_abi(type_), Some(ParamAbi::String)));
+        let arena = uses_arena.then(|| {
+            (
+                self.function_rust(ARENA_MARK),
+                self.function_rust(ARENA_RELEASE),
+                self.wasm_local(ValType::I32),
+                self.wasm_local(return_vt),
+            )
+        });
 
         let mut function =
             Function::new(self, &format!("{name}@glue"), &param_locals, &[return_vt]);
         let mut instructions = function.extend_instructions(self);
-        let _ = instructions.call(arena_mark).local_set(mark);
+        if let Some((arena_mark, _, mark, _)) = arena {
+            let _ = instructions.call(arena_mark).local_set(mark);
+        }
         for (type_, local) in params.iter().zip(&param_locals) {
             let _ = instructions.local_get(*local);
             let _ = match param_abi(type_).expect("a param supported by the rust ABI") {
@@ -203,11 +216,13 @@ impl<'a> Generator<'a> {
                 .local_get(ret)
                 .call(lift.expect("lift function")),
         };
-        let _ = instructions
-            .local_set(result)
-            .local_get(mark)
-            .call(arena_release)
-            .local_get(result);
+        if let Some((_, arena_release, mark, result)) = arena {
+            let _ = instructions
+                .local_set(result)
+                .local_get(mark)
+                .call(arena_release)
+                .local_get(result);
+        }
         function.finish(self)
     }
 
