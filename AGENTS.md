@@ -263,6 +263,8 @@ request there, nor writes one for someone to send.
 - `benchmark/webassembly/`: the time of the functions of the standard library
   that use the runtime. `make` runs it, `make checked` with the options of
   sgleam, and `make compare BEFORE=a.tsv AFTER=b.tsv` compares two runs.
+  `case/` is apart: the cost of the dispatch of `case`, which its `README.md`
+  explains.
 - `test/webassembly_fuzz/`: the differential fuzzing of the backend against
   Erlang and JavaScript, and `props/`, its property tests with `qcheck`. Each
   `README.md` says how to run them.

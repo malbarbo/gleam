@@ -24,11 +24,13 @@ What is open, one line each, with where its detail lives.
 - **The decision tree of the analyser** for `case`: each clause is tested in
   order, and the tests that two clauses share run again. JavaScript generates
   from `CompiledCase`, in 2567 lines. Put off by a measurement: nesting the
-  cases by hand halves the cost of the dispatch on wasmtime and cuts it by 13
-  to 48% on node, for two enums, two unions, `Ok(Some(0))`, list shapes and a
+  cases by hand halves the cost of the dispatch on wasmtime and cuts it by 12
+  to 32% on node, for two enums, two unions, `Ok(Some(0))`, list shapes and a
   tag byte of a bit array (string prefixes get worse), but a copy of
-  `list.sort` nested by hand ran 32.13e9 instructions against 32.02e9. A
-  program that spends its time in the dispatch would bring it back.
+  `list.sort` nested by hand ran 32.13e9 instructions against 32.02e9 on
+  wasmtime, and 4.43e9 against 4.48e9 on node. A program that spends its time
+  in the dispatch would bring it back. `benchmark/webassembly/case/` measures
+  it.
 - **The collector takes about 75% of the time of `list.sort`** of 200000 ints
   on the wasmtime CLI, which uses the copying collector, by `perf record`.
   sgleam runs `gc-drc` or WAMR, not measured: measure there before changing

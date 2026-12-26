@@ -1,0 +1,5 @@
+# The main module that run.sh writes for each variant, and the builds.
+/src/case_bench.gleam
+/build/
+/manifest.toml
+/*.cwasm
