@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Hook function without WebAssembly implementation
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The `inspect` option of the `[webassembly]` section of `gleam.toml` names
+the function `my/mod.show`, but it has no WebAssembly implementation: it is
+an external of another target, or it calls one.

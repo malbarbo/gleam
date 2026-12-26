@@ -107,3 +107,35 @@ fn wrong_inspect_function_signature() {
         "got {error:?}"
     );
 }
+
+/// A function without a WebAssembly implementation, such as an external of
+/// another target, cannot be a hook. The target is not enforced on the
+/// module of the program, as it is not on a dependency.
+#[test]
+fn inspect_function_without_webassembly() {
+    let config = WebAssemblyConfig {
+        inspect: Some(WasmFunction {
+            module: "my/mod".into(),
+            function: "show".into(),
+        }),
+        ..WebAssemblyConfig::default()
+    };
+    let error = codegen_in(
+        TEST_PACKAGE,
+        r#"
+import gleam/dynamic.{type Dynamic}
+
+@external(erlang, "m", "f")
+pub fn show(value: Dynamic) -> String
+
+pub fn main() { Nil }
+"#,
+        vec![(TEST_PACKAGE, "gleam/dynamic", DYNAMIC)],
+        config,
+    )
+    .expect_err("expected codegen error");
+    assert!(
+        matches!(error, Error::HookFunctionWithoutWebAssembly { .. }),
+        "got {error:?}"
+    );
+}

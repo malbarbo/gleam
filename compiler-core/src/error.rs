@@ -5842,6 +5842,22 @@ public function with this name."
             None,
             None,
         ),
+        Error::HookFunctionWithoutWebAssembly {
+            option,
+            module,
+            function,
+            location,
+        } => (
+            "Hook function without WebAssembly implementation",
+            wrap_format!(
+                "The `{option}` option of the `[webassembly]` section of \
+`gleam.toml` names the function `{module}.{function}`, but it has no \
+WebAssembly implementation: it is an external of another target, or it calls \
+one."
+            ),
+            None,
+            Some(*location),
+        ),
         Error::WrongHookFunctionSignature {
             option,
             module,

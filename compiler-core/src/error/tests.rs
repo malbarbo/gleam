@@ -626,6 +626,15 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         (
+            "hook_function_without_webassembly",
+            Error::HookFunctionWithoutWebAssembly {
+                option: "inspect".into(),
+                module: module.clone(),
+                function: "show".into(),
+                location,
+            },
+        ),
+        (
             "wrong_hook_function_signature",
             Error::WrongHookFunctionSignature {
                 option: "start".into(),

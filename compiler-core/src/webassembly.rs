@@ -306,6 +306,14 @@ pub enum Error {
         function: EcoString,
     },
     /// The function of `option = { module, function }`, at `location` in
+    /// `module`, has no implementation for WebAssembly.
+    HookFunctionWithoutWebAssembly {
+        option: EcoString,
+        module: EcoString,
+        function: EcoString,
+        location: SrcSpan,
+    },
+    /// The function of `option = { module, function }`, at `location` in
     /// `module`, does not have the type `expected`.
     WrongHookFunctionSignature {
         option: EcoString,
@@ -334,6 +342,7 @@ impl Error {
             | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
             | Error::UnsupportedUnsafeCast { module, .. }
+            | Error::HookFunctionWithoutWebAssembly { module, .. }
             | Error::WrongHookFunctionSignature { module, .. }
             | Error::IntLiteralOutOfRange { module, .. }
             | Error::FloatLiteralOutOfRange { module, .. } => Some(module),

@@ -121,7 +121,8 @@ fn hook(
 }
 
 /// The function of `option = { module, function }` of `[webassembly]`,
-/// which must be public and have the type `expected`.
+/// which must be public, have a WebAssembly implementation and have the type
+/// `expected`.
 pub(super) fn hook_function<'a>(
     option: &str,
     hook: &WasmFunction,
@@ -143,6 +144,14 @@ pub(super) fn hook_function<'a>(
             function: hook.function.clone(),
         });
     };
+    if !function.implementations.supports(Target::WebAssembly) {
+        return Err(Error::HookFunctionWithoutWebAssembly {
+            option: option.into(),
+            module: hook.module.clone(),
+            function: hook.function.clone(),
+            location: function.location,
+        });
+    }
     let type_ = function_type(function);
     if !same_hook_type(&type_, expected) {
         return Err(Error::WrongHookFunctionSignature {
