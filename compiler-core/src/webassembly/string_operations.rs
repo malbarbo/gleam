@@ -6,6 +6,7 @@
 //! `js_string` when the strings are JavaScript ones.
 
 use super::*;
+use crate::ast::Endianness;
 
 impl Instructions<'_, '_> {
     /// `[] -> []`: runs `body` when an element was `seen`, so that the
@@ -433,9 +434,9 @@ impl<'a> Generator<'a> {
     pub(super) fn code_string_codepoint_size(&mut self) -> FunctionId {
         let int_vt = self.base.int.val_type();
         let codepoint = self.wasm_local(int_vt); // Int
-        let limits: &[i32] = match self.base.string {
-            StringType::Utf8(_) => &[0x80, 0x800, 0x10000],
-            StringType::Js(_) => &[0x10000],
+        let limits = match self.base.string {
+            StringType::Utf8(_) => Encoding::Utf8.limits(),
+            StringType::Js(_) => Encoding::Utf16(Endianness::Big).limits(),
         };
         let mut function = Function::new(self, "string_codepoint_size", &[codepoint], &[int_vt]);
         let mut instructions = function.extend_instructions(self);

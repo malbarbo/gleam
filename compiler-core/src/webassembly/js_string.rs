@@ -151,10 +151,10 @@ fn at_end(seq: &mut InstrSeqBuilder<'_>, i: LocalId, n: LocalId) {
 /// surrogate, which becomes U+FFFD.
 fn utf8_width(seq: &mut InstrSeqBuilder<'_>, c: LocalId) {
     let _ = seq.i32_const(1);
-    for limit in [0x80, 0x800, 0x10000] {
+    for limit in Encoding::Utf8.limits() {
         let _ = seq
             .local_get(c)
-            .i32_const(limit)
+            .i32_const(*limit)
             .binop(BinaryOp::I32GeU)
             .binop(BinaryOp::I32Add);
     }

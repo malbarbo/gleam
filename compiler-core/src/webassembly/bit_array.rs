@@ -416,6 +416,15 @@ impl SegmentKind {
 }
 
 impl Encoding {
+    /// The code points from which a code point takes one more unit.
+    pub(super) fn limits(self) -> &'static [i32] {
+        match self {
+            Encoding::Utf8 => &[0x80, 0x800, 0x10000],
+            Encoding::Utf16(_) => &[0x10000],
+            Encoding::Utf32(_) => &[],
+        }
+    }
+
     pub(super) fn endianness(self) -> Option<Endianness> {
         match self {
             Encoding::Utf8 => None,
@@ -911,13 +920,13 @@ pub(super) fn push_codepoint_size(
     is_int: bool,
     encoding: Encoding,
 ) {
-    let (limits, unit): (&[i32], i32) = match encoding {
-        Encoding::Utf8 => (&[0x80, 0x800, 0x10000], 8),
-        Encoding::Utf16(_) => (&[0x10000], 16),
-        Encoding::Utf32(_) => (&[], 32),
+    let unit = match encoding {
+        Encoding::Utf8 => 8,
+        Encoding::Utf16(_) => 16,
+        Encoding::Utf32(_) => 32,
     };
     let _ = instructions.i32_const(1);
-    for limit in limits {
+    for limit in encoding.limits() {
         let _ = instructions.local_get(codepoint);
         if is_int {
             let _ = instructions.int_to_i32();
