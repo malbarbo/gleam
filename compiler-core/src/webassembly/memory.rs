@@ -65,6 +65,36 @@ impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn byte_store(&mut self, byte: u8) -> &mut Self {
         self.i32_const(byte as i32).i32_store8(mem_arg(0))
     }
+
+    /// Copies the `len` bytes of `bytes` from `off` to the address `dest`,
+    /// with `i` as the index of the loop.
+    pub(super) fn copy_bytes_to_memory(
+        &mut self,
+        bytes: LocalId,
+        off: LocalId,
+        len: LocalId,
+        dest: LocalId,
+        i: LocalId,
+    ) -> &mut Self {
+        #[rustfmt::skip]
+        let _ = self
+            .i32_const(0)
+            .local_set(i)
+            .for_index(i, len, |body| {
+                let _ = body
+                    // dest[i] = bytes[off + i]
+                    .local_get(dest)
+                    .local_get(i)
+                    .i32_add()
+                    .local_get(bytes)
+                    .local_get(off)
+                    .local_get(i)
+                    .i32_add()
+                    .bytes_get()
+                    .i32_store8(mem_arg(0));
+            });
+        self
+    }
 }
 
 impl<'a> Generator<'a> {
@@ -89,21 +119,7 @@ impl<'a> Generator<'a> {
             .local_get(len)
             .i32_add()
             .ensure_memory(needed)
-            .i32_const(0)
-            .local_set(i)
-            .for_index(i, len, |body| {
-                let _ = body
-                    .local_get(dest)
-                    // value
-                    .local_get(bytes)
-                    .local_get(off)
-                    .local_get(i)
-                    .i32_add()
-                    .bytes_get()
-                    // store
-                    .i32_store8(mem_arg(0))
-                    .i32_inc(dest);
-            })
+            .copy_bytes_to_memory(bytes, off, len, dest, i)
             .local_get(len);
         function.finish(self)
     }

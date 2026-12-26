@@ -311,19 +311,7 @@ impl<'a> Generator<'a> {
                 let _ = instructions.local_get(len);
             })
             .local_set(ptr)
-            .for_index(i, len, |loop_s| {
-                let _ = loop_s
-                        // ptr[i] = bytes[off + i]
-                        .local_get(ptr)
-                        .local_get(i)
-                        .i32_add()
-                        .local_get(bytes)
-                        .local_get(off)
-                        .local_get(i)
-                        .i32_add()
-                        .bytes_get()
-                        .i32_store8(mem_arg(0));
-            })
+            .copy_bytes_to_memory(bytes, off, len, ptr, i)
             .local_get(ptr)
             .local_get(len);
         function.finish(self)
