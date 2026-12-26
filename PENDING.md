@@ -60,12 +60,18 @@ What is open, one line each, with where its detail lives.
 - **utf16 and utf32 segments** copy the string twice through
   `string_to_bits` in `runtime/bit_array.gleam`; walking the code units with
   `string_codepoint_at` could skip it. Measure first.
-- **`dynamic_index` of a host object** converts the whole object through
-  `fields` to read one key. A record of two fields decodes in about 1.2 us
-  from a JavaScript object of 2 keys, 50 us from one of 102 keys and 0.6 ms
-  from one of 1002, where it takes 40 ns from `dynamic.properties`. An
-  `index` hook in the `VTable` would change the host interface of
-  `wasm_host.mjs` and sgleam.
+- **`decode.field` of a host object crosses to the host three times** per
+  field: `kind` of the object, `object_has` and `object_get` in
+  `js_index_with` (plan 009). One import that tells a plain object and reads
+  the property could make it one, at the cost of repeating the test of
+  `kind` in the host; measure with `benchmark/webassembly` first.
+- **`dynamic_other` builds a `VTable` on each cast** of a value of an other
+  type to `Dynamic`, now of seven fields; a global table per type, made as
+  `closure_global` makes closures, would not allocate it.
+- **The hooks of a host value are generated per type**: `_js_fields(T)` and
+  `_js_index(T)` depend only on the representation of `T`, which is
+  `externref` for each type hooked as `JsValue` (check), so one per
+  representation could do.
 
 ## Bugs
 

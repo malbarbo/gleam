@@ -5,7 +5,7 @@
 
 # An index hook for the values of the host
 
-Status: in progress, from 8cc07054b
+Status: done, on 2026-12-26, at c66d50290
 
 It was reviewed on 2026-12-26, against 9d33c3ea0 by two subagents. One
 reviewed the design and the process against the code and `AGENTS.md`: the
@@ -301,3 +301,26 @@ Before closing the plan, with `cargo build -p gleam`:
 - `(cd builtins-wasm && cargo test)`, and its `cargo fmt -- --check` and
   `cargo clippy --all-targets`, though the change does not touch it, as
   `AGENTS.md` asks before closing a plan.
+
+## What landed
+
+- `c87154d38`: the benchmark of `decode.field` of a host object.
+- `0bac409dd`: the test `host_index`, which passed on the code of before.
+- `3d5b3dc2d`: the refactor of the hook `fields` into a generated function
+  per hook; the output of the benchmark was byte for byte the same.
+- `f33f44f4b`: the hook `index`, with the imports `object_has` and
+  `object_get`. A decoder of two fields of a host object takes about 360 ns
+  whatever its size, from 1228 ns with 2 keys, 46510 ns with 102 and
+  555725 ns with 1002. The throwing getter of another key was seen failing
+  on the code of before, and the assertions of `host_index` were seen failing
+  by breaking `js_index_with` in five ways.
+- `/code-review medium` found nothing. `/simplify` led to `719ca62c0` (the
+  docs of `fields`), `88944c0dd` (the name, params and result of a hook once,
+  in `TableHook` of `dynamic.rs`, in place of `JsHook`) and `c66d50290` (the
+  nesting of `js_index_with`).
+
+Three items of the review went to `PENDING.md`: the three crossings per
+field, the `VTable` built on each cast, and the hooks generated per type
+where one per representation could do. The names in "Design" are the ones
+of the plan; the code has `TableHook`, `dynamic_hook` and `to_js` where it
+says `JsHook`, `function_dynamic_index` and the closure of `key_to_js`.
