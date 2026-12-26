@@ -90,9 +90,18 @@ pub(super) fn is_type_too_large(type_: &Arc<Type>, depth: usize, size: &mut usiz
         return true;
     }
     *size -= 1;
-    type_arguments(type_)
-        .iter()
-        .any(|argument| is_type_too_large(argument, depth - 1, size))
+    // Not `type_arguments`, which allocates: this runs for each `val_type`.
+    let too_large = |argument: &Arc<Type>| is_type_too_large(argument, depth - 1, size);
+    match type_.as_ref() {
+        Type::Named { arguments, .. }
+        | Type::Tuple {
+            elements: arguments,
+        } => arguments.iter().any(too_large),
+        Type::Fn { arguments, return_ } => {
+            arguments.iter().chain(iter::once(return_)).any(too_large)
+        }
+        Type::Var { .. } => unreachable!("a type variable, handled above"),
+    }
 }
 
 /// The types in `type_`: the arguments of a named type, the params and the
