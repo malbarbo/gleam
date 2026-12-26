@@ -873,7 +873,7 @@ export const object = () => ({ nan: NaN, infinity: Infinity, minus: -Infinity, b
 }
 
 /// A plain object of the host is read by `decode.field` and `decode.dict` as
-/// the dict of its properties, as on JavaScript, and is equal to that dict,
+/// a dict of its properties (see `host_index`), and is equal to that dict,
 /// though it is the same object when it goes back to the host. `null` is
 /// `Nil`.
 #[test]

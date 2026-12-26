@@ -102,7 +102,7 @@ impl AnyRefBox {
 }
 
 /// `Result(Dict(Dynamic, Dynamic), Nil)`, the fields of a `Dynamic` that
-/// `decode.dict` and `decode.field` read.
+/// `decode.dict`, `==` and `hash` read.
 pub(super) fn dynamic_fields_type() -> Arc<Type> {
     type_::result(dynamic_dict_type(), type_::nil())
 }
