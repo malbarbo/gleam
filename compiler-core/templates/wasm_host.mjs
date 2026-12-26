@@ -64,8 +64,8 @@ export class Exit extends Error {
 // module. They receive and return the values of the JavaScript target, which
 // the module converts with the functions of `gleam:js`.
 export async function instantiate(url) {
-  // deno-lint-ignore prefer-const -- set once the instance exists, which needs
-  // the imports that read it.
+  // Set once the instance exists, which needs the imports that read it.
+  // deno-lint-ignore prefer-const
   let memory;
   // Grows the memory to have `size` bytes from `address`, and gives them.
   const bytesAt = (address, size) => {
