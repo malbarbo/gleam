@@ -1,0 +1,24 @@
+---
+source: compiler-core/src/webassembly/tests/errors.rs
+assertion_line: 278
+expression: "\n@external(webassembly, \"builtins\", \"Dynamic\")\npub type Dynamic\n\n@external(webassembly, \"builtins\", \"dynamic_cast\")\nfn cast(a: a) -> Dynamic\n\n@external(webassembly, \"builtins\", \"dynamic_unsafe_cast\")\nfn unsafe_cast(data: Dynamic) -> a\n\npub fn main() {\n  let list: List(Int) = unsafe_cast(cast([1]))\n  list\n}\n"
+---
+----- SOURCE CODE
+
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+
+@external(webassembly, "builtins", "dynamic_cast")
+fn cast(a: a) -> Dynamic
+
+@external(webassembly, "builtins", "dynamic_unsafe_cast")
+fn unsafe_cast(data: Dynamic) -> a
+
+pub fn main() {
+  let list: List(Int) = unsafe_cast(cast([1]))
+  list
+}
+
+
+----- ERROR
+UnsupportedUnsafeCast { module: "my/mod", location: SrcSpan { start: 200, end: 229 }, type_: "List(Int)" }

@@ -593,6 +593,14 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         (
+            "unsupported_unsafe_cast",
+            Error::UnsupportedUnsafeCast {
+                module: module.clone(),
+                location,
+                type_: "List(Int)".into(),
+            },
+        ),
+        (
             "generic_local_variable",
             Error::GenericLocalVariable {
                 module: module.clone(),

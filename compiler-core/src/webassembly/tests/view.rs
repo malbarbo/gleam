@@ -104,6 +104,53 @@ pub fn main() {
     );
 }
 
+/// `unsafe_cast` gives back the value that `cast` was given, and the int of a
+/// codepoint, as `decode.int` does.
+#[test]
+fn unsafe_cast_gives_the_value_back() {
+    assert_views(
+        r#"
+import dynamic.{cast, unsafe_cast}
+
+@external(webassembly, "builtins", "unsafe_int_to_utf_codepoint")
+fn codepoint(n: Int) -> UtfCodepoint
+
+pub fn main() {
+  assert unsafe_cast(cast(1)) == 1
+  assert unsafe_cast(cast(1.5)) == 1.5
+  assert unsafe_cast(cast("a")) == "a"
+  assert unsafe_cast(cast(True)) == True
+  assert unsafe_cast(cast(<<1, 2:4>>)) == <<1, 2:4>>
+  assert unsafe_cast(cast(codepoint(97))) == 97
+}
+"#,
+    );
+}
+
+/// `unsafe_cast` of a value of another type fails.
+#[test]
+fn unsafe_cast_of_another_type_fails() {
+    let result = run_wasm(
+        r#"
+import dynamic.{cast, unsafe_cast}
+
+pub fn main() {
+  let n: Int = unsafe_cast(cast("a"))
+  n
+}
+"#,
+        vec![(super::TEST_PACKAGE, "dynamic", super::DYNAMIC)],
+    );
+    assert!(!result.status.success(), "expected a failure");
+    assert!(
+        result
+            .stderr
+            .contains("dynamic_unsafe_cast to Int of another value"),
+        "{}",
+        result.stderr
+    );
+}
+
 #[test]
 fn view_of_lists_and_tuples() {
     assert_views(

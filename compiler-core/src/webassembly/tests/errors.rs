@@ -245,6 +245,9 @@ fn wrong_signatures_of_generic_builtins() {
         ("dynamic_cast", "(a: Int) -> Dynamic"),
         ("dynamic_cast", "(a: a, b: b) -> Dynamic"),
         ("dynamic_cast", "(a: a) -> Int"),
+        ("dynamic_unsafe_cast", "(a: a) -> b"),
+        ("dynamic_unsafe_cast", "(a: Dynamic) -> Int"),
+        ("dynamic_unsafe_cast", "(a: Dynamic, b: b) -> c"),
         ("inspect", "(a: Int) -> String"),
         ("inspect", "(a: a) -> Int"),
     ] {
@@ -266,6 +269,29 @@ fn f{signature}
             "{name}{signature}: {error:?}"
         );
     }
+}
+
+/// `dynamic_unsafe_cast` gives only the types with a variant of `Dynamic`
+/// that the decoders read.
+#[test]
+fn dynamic_unsafe_cast_to_another_type() {
+    assert_wasm_error!(
+        r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+
+@external(webassembly, "builtins", "dynamic_cast")
+fn cast(a: a) -> Dynamic
+
+@external(webassembly, "builtins", "dynamic_unsafe_cast")
+fn unsafe_cast(data: Dynamic) -> a
+
+pub fn main() {
+  let list: List(Int) = unsafe_cast(cast([1]))
+  list
+}
+"#,
+    );
 }
 
 /// An invalid external type of another module is left out, and fails only

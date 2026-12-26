@@ -69,6 +69,7 @@ pub(super) enum Implementation {
     Inspect,
     Hash,
     DynamicCast,
+    DynamicUnsafeCast,
     FailureCatch,
     StackOverflowTry,
     Array(ArrayFunction),
@@ -107,6 +108,7 @@ fn implementations_list() -> impl Iterator<Item = (&'static str, Implementation)
             (INSPECT, Implementation::Inspect),
             (HASH, Implementation::Hash),
             (DYNAMIC_CAST, Implementation::DynamicCast),
+            (DYNAMIC_UNSAFE_CAST, Implementation::DynamicUnsafeCast),
             (FAILURE_CATCH, Implementation::FailureCatch),
             (STACK_OVERFLOW_TRY, Implementation::StackOverflowTry),
         ])
@@ -288,6 +290,13 @@ impl<'a> Generator<'a> {
                         .same_as(&dynamic_type()),
                 "fn(a) -> Dynamic",
             ),
+            Implementation::DynamicUnsafeCast => (
+                match function.arguments.as_slice() {
+                    [argument] => self.represent(&argument.type_).same_as(&dynamic_type()),
+                    _ => false,
+                } && is_generic_type(&function.return_type),
+                "fn(Dynamic) -> a",
+            ),
             Implementation::FailureCatch => (
                 run_error_type(function)
                     .is_some_and(|error| self.represent(&error).same_as(&failure_type())),
@@ -451,6 +460,9 @@ impl<'a> Generator<'a> {
             }
             Implementation::Hash => self.function_hash_external(required_type),
             Implementation::DynamicCast => self.function_dynamic_cast_external(required_type),
+            Implementation::DynamicUnsafeCast => {
+                self.function_dynamic_unsafe_cast_external(function, module, required_type)
+            }
             Implementation::FailureCatch => {
                 self.function_failure_catch(function, module, required_type)
             }

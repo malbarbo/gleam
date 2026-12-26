@@ -10,10 +10,16 @@
 //! `StringTree` is a string, as on JavaScript. Any other value is boxed in an
 //! `anyref`, with a table of functions generated for its type that cast it
 //! back to compare, hash, inspect and view it.
+//!
+//! `dynamic_unsafe_cast(T)` goes the other way, for the decoders of
+//! `gleam/dynamic/decode`, which check the variant first: it gives the value
+//! of a `Dynamic` of an int (a codepoint too), a float, a string, a boolean
+//! or a bit array.
 
 use super::*;
 
 pub(super) const DYNAMIC_CAST: &str = "dynamic_cast";
+pub(super) const DYNAMIC_UNSAFE_CAST: &str = "dynamic_unsafe_cast";
 
 /// How `dynamic_cast(T)` turns a value into a `Dynamic`.
 enum Cast {
@@ -116,6 +122,43 @@ impl<'a> Generator<'a> {
             TypeKey::new(&type_),
         );
         self.function_generated(generated, |s| s.code_dynamic_cast(&type_))
+    }
+
+    /// The `dynamic_unsafe_cast` external with the type `fn(Dynamic) -> T`,
+    /// declared by `function` in `module`: the function of the runtime that
+    /// gives the value of `T`. Another `T` is an error.
+    pub(super) fn function_dynamic_unsafe_cast_external(
+        &mut self,
+        function: &TypedFunction,
+        module: &EcoString,
+        fn_type: &Arc<Type>,
+    ) -> FunctionId {
+        let (_, type_) = fn_type.fn_types().expect("a function type");
+        let type_ = self.represent(&type_);
+        let name = match self.hooked_type(&type_) {
+            Some(RuntimeType::Bits) => Some("dynamic_to_bit_array"),
+            Some(_) => None,
+            None if type_.is_int() => Some("dynamic_to_int"),
+            None if type_.is_float() => Some("dynamic_to_float"),
+            None if type_.is_string() => Some("dynamic_to_string"),
+            None if type_.is_bool() => Some("dynamic_to_bool"),
+            None => None,
+        };
+        let Some(name) = name else {
+            self.record_error(|s| Error::UnsupportedUnsafeCast {
+                module: module.clone(),
+                location: function.location,
+                type_: s.type_pretty_name(&type_),
+            });
+            // The code is not used, see `function_generated`.
+            return self.function_runtime(
+                DYNAMIC_MODULE,
+                "dynamic_to_int",
+                vec![dynamic_type()],
+                type_::int(),
+            );
+        };
+        self.function_runtime(DYNAMIC_MODULE, name, vec![dynamic_type()], type_)
     }
 
     /// Makes the `Dynamic` of the value of type `type_` on the stack.

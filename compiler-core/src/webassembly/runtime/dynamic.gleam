@@ -188,6 +188,48 @@ pub fn dynamic_no_fields(
   Error(Nil)
 }
 
+// -- Casts back ---------------------------------------------------------------
+
+// `dynamic_unsafe_cast` calls the one of these for the type it gives. The
+// standard library calls it only after it has checked the variant, so another
+// variant is a bug of the library.
+
+pub fn dynamic_to_int(value: Dynamic) -> Int {
+  case value {
+    DInt(value) -> value
+    DUtfCodepoint(value) -> utf_codepoint_to_int(value)
+    _ -> panic as "dynamic_unsafe_cast to Int of another value"
+  }
+}
+
+pub fn dynamic_to_float(value: Dynamic) -> Float {
+  case value {
+    DFloat(value) -> value
+    _ -> panic as "dynamic_unsafe_cast to Float of another value"
+  }
+}
+
+pub fn dynamic_to_string(value: Dynamic) -> String {
+  case value {
+    DString(value) -> value
+    _ -> panic as "dynamic_unsafe_cast to String of another value"
+  }
+}
+
+pub fn dynamic_to_bool(value: Dynamic) -> Bool {
+  case value {
+    DBool(value) -> value
+    _ -> panic as "dynamic_unsafe_cast to Bool of another value"
+  }
+}
+
+pub fn dynamic_to_bit_array(value: Dynamic) -> Bits {
+  case value {
+    DBitArray(value) -> value
+    _ -> panic as "dynamic_unsafe_cast to BitArray of another value"
+  }
+}
+
 // -- Queries ------------------------------------------------------------------
 
 pub fn dynamic_decode_dict(

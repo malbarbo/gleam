@@ -5795,6 +5795,18 @@ raises an exception that can be caught with `failure = \"exception\"` in the \
             Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
             Some(*location),
         ),
+        Error::UnsupportedUnsafeCast {
+            location, type_, ..
+        } => (
+            "Unsupported unsafe cast",
+            wrap_format!(
+                "This function casts a `Dynamic` to `{type_}`, but \
+`dynamic_unsafe_cast` only gives an `Int`, a `Float`, a `String`, a `Bool` or a \
+`BitArray`."
+            ),
+            None,
+            Some(*location),
+        ),
         Error::AssertWithoutException => (
             "Assert without exceptions",
             wrap(

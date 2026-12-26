@@ -272,6 +272,13 @@ pub enum Error {
         module: EcoString,
         location: SrcSpan,
     },
+    /// A use of `dynamic_unsafe_cast`, declared at `location` in `module`,
+    /// that gives a value of `type_`, which has no variant of `Dynamic`.
+    UnsupportedUnsafeCast {
+        module: EcoString,
+        location: SrcSpan,
+        type_: EcoString,
+    },
     /// A local variable used with different types, see
     /// `Monomorphizer::conflicting_reference`. `location` is a reference in
     /// `module`.
@@ -316,6 +323,7 @@ impl Error {
             }
             | Error::GenericLocalVariable { module, .. }
             | Error::CatchWithoutException { module, .. }
+            | Error::UnsupportedUnsafeCast { module, .. }
             | Error::WrongHookFunctionSignature { module, .. }
             | Error::IntLiteralOutOfRange { module, .. }
             | Error::FloatLiteralOutOfRange { module, .. } => Some(module),

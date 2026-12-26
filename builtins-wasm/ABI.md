@@ -269,6 +269,7 @@ comes from, is copied; a bigger one shares the array.
 | `inspect` | `fn(a) -> String` | existing |
 | `hash` | `fn(a) -> Int` | structural hash generated for each type, consistent with `==`: string views hash like copies, `-0.0` like `0.0`, functions all hash the same |
 | `dynamic_cast` | `fn(a) -> Dynamic` | generated for each type: ints, floats, strings, booleans, `Nil`, codepoints, lists, tuples and arrays (as arrays) and dicts go to their variant of `Dynamic`, with their items cast too; a `StringTree` is a string, as on JavaScript; a codepoint is an int for `decode`, `==` and `hash`, as on Erlang; any other value is boxed in `DOther` with a table of functions generated for its type |
+| `dynamic_unsafe_cast` | `fn(Dynamic) -> a` | generated for each type, for the decoders, which check the variant first: an `Int` (of `DInt` or `DUtfCodepoint`), a `Float`, a `String`, a `Bool` or a `BitArray` from its variant; another variant fails; another type is a compile error |
 
 **Array** (`@external(webassembly, "builtins", "Array") type Array(a)`, a wasm
 GC array of the representation of `a`)

@@ -42,6 +42,9 @@ pub type Dynamic
 @external(webassembly, "builtins", "dynamic_cast")
 pub fn cast(a: anything) -> Dynamic
 
+@external(webassembly, "builtins", "dynamic_unsafe_cast")
+pub fn unsafe_cast(data: Dynamic) -> anything
+
 @external(webassembly, "builtins", "dynamic_view")
 pub fn view(
   data: Dynamic,
