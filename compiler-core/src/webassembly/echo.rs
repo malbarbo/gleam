@@ -41,7 +41,8 @@ impl Generator<'_> {
         let string_global =
             self.string_global(&format!("\u{1b}[90m{file}:{line}\u{1b}[39m{suffix}").into());
 
-        // The end of what is written to the memory.
+        // The start and the end of what is written to the memory.
+        let start = self.wasm_local(ValType::I32);
         let dest = self.wasm_local(ValType::I32);
         let expr = self.echo_value(instructions, scope, echo);
         // The message is computed before writing to the memory, which it
@@ -57,6 +58,7 @@ impl Generator<'_> {
             // write the module name and line number
             .global_as_non_null(string_global)
             .call(arena_mark)
+            .local_tee(start)
             .local_tee(dest)
             .call(string_to_memory)
             // update end
@@ -79,9 +81,9 @@ impl Generator<'_> {
             .write_byte(dest, b'\n')
             // call print
             .i32_const(STDERR)
-            .call(arena_mark)
+            .local_get(start)
             .local_get(dest)
-            .call(arena_mark)
+            .local_get(start)
             .i32_sub()
             .call(print)
             .drop()

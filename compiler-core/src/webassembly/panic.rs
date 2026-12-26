@@ -563,6 +563,7 @@ impl<'a> Generator<'a> {
     fn exit_with_text(&mut self, instructions: &mut Instructions<'_, '_>) {
         let string_vt = self.val_type(&type_::string());
         let text = self.wasm_local(string_vt);
+        let mark = self.wasm_local(ValType::I32);
         let string_to_memory = self.function_compiler_builtin(CompilerBuiltin::StringToMemory);
         let arena_mark = self.function_rust(ARENA_MARK);
         let print = self.function_rust(PRINT);
@@ -571,8 +572,9 @@ impl<'a> Generator<'a> {
             .local_set(text)
             .i32_const(STDERR)
             .call(arena_mark)
+            .local_tee(mark)
             .local_get(text)
-            .call(arena_mark)
+            .local_get(mark)
             .call(string_to_memory)
             .call(print)
             .drop()
