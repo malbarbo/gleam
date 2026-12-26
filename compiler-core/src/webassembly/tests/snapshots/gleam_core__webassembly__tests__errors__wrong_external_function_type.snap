@@ -11,4 +11,4 @@ fn alloc(size: Int) -> I32
 
 
 ----- ERROR
-WrongBuiltinFunctionSignature { location: SrcSpan { start: 64, end: 83 }, name: "arena_alloc", expected: "fn(I32) -> I32", got: "fn(Int) -> I32" }
+WrongBuiltinFunctionSignature { location: SrcSpan { start: 64, end: 83 }, name: "arena_alloc", expected: "fn(I32) -> I32", got: "fn(I64) -> I32" }

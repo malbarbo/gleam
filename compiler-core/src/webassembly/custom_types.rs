@@ -158,8 +158,13 @@ impl<'a> Generator<'a> {
         Some(self.wasm_external_val_type(*external))
     }
 
-    pub(super) fn is_external_type(&self, type_: &Arc<Type>) -> bool {
-        matches!(self.types.get(type_), Some(CustomType::External(_)))
+    /// The wasm type of `type_` when it is an external type of a wasm number.
+    pub(super) fn number_val_type(&self, type_: &Arc<Type>) -> Option<ValType> {
+        let CustomType::External(external @ WasmExternal::Number(_)) = self.types.get(type_)?
+        else {
+            return None;
+        };
+        Some(self.wasm_external_val_type(*external))
     }
 
     /// Registers the external types of every module. Only those of the

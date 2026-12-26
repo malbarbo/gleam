@@ -5,7 +5,8 @@
 //! `Implementation::Rust`: the Rust functions of `builtins-wasm` work on
 //! linear memory, so each call copies the Gleam arguments into the Rust arena
 //! and the result back into GC values. The glue is generated from the Gleam
-//! type of the external function, following `builtins-wasm/ABI.md`.
+//! type of the external function, following `builtins-wasm/ABI.md`. An
+//! external type of a wasm number crosses as it is.
 
 use super::*;
 
@@ -20,9 +21,12 @@ enum ParamAbi {
     Int,
     Float,
     String,
+    /// An external type of a wasm number, of this wasm type.
+    Number(ValType),
 }
 
-/// How `type_` crosses as a param, `None` when it can't be one.
+/// How `type_`, which is not an external type, crosses as a param, `None`
+/// when it can't be one.
 fn param_abi(type_: &Arc<Type>) -> Option<ParamAbi> {
     if type_.is_int() {
         Some(ParamAbi::Int)
@@ -43,8 +47,12 @@ enum Abi {
     Nil,
     String,
     Result(Arc<Type>, Arc<Type>),
+    /// An external type of a wasm number, of this wasm type, which is not in
+    /// a `Result`.
+    Number(ValType),
 }
 
+/// How `type_`, which is not an external type, crosses back.
 fn abi(type_: &Arc<Type>) -> Option<Abi> {
     if type_.is_int() {
         Some(Abi::Int)
@@ -68,36 +76,12 @@ fn size(abi_: &Abi) -> u32 {
         Abi::Int | Abi::Float | Abi::String => 8,
         Abi::Nil => 0,
         Abi::Result(ok, error) => 8 + size(&abi_expect(ok)).max(size(&abi_expect(error))),
+        Abi::Number(_) => panic!("a wasm number to cross only by itself"),
     }
 }
 
 fn abi_expect(type_: &Arc<Type>) -> Abi {
     abi(type_).expect("type to be supported by the rust ABI")
-}
-
-/// The signature the Rust function must have for a Gleam function type.
-pub(super) fn rust_signature(params: &[Arc<Type>], return_: &Arc<Type>) -> Option<Signature> {
-    let mut wasm_params = vec![];
-    for param in params {
-        match param_abi(param)? {
-            ParamAbi::Int => wasm_params.push(ValType::I64),
-            ParamAbi::Float => wasm_params.push(ValType::F64),
-            ParamAbi::String => wasm_params.extend([ValType::I32, ValType::I32]),
-        }
-    }
-    let results = match abi(return_)? {
-        Abi::Int => vec![ValType::I64],
-        Abi::Float => vec![ValType::F64],
-        Abi::Nil => vec![],
-        Abi::String | Abi::Result(_, _) => {
-            wasm_params.push(ValType::I32);
-            vec![]
-        }
-    };
-    Some(Signature {
-        params: wasm_params,
-        results,
-    })
 }
 
 impl Instructions<'_, '_> {
@@ -117,6 +101,53 @@ impl Instructions<'_, '_> {
 }
 
 impl<'a> Generator<'a> {
+    /// How `type_` crosses as a param, `None` when it can't be one.
+    fn rust_param_abi(&self, type_: &Arc<Type>) -> Option<ParamAbi> {
+        match self.number_val_type(type_) {
+            Some(val_type) => Some(ParamAbi::Number(val_type)),
+            None => param_abi(type_),
+        }
+    }
+
+    /// How the result of type `type_` crosses back, `None` when it can't.
+    fn rust_abi(&self, type_: &Arc<Type>) -> Option<Abi> {
+        match self.number_val_type(type_) {
+            Some(val_type) => Some(Abi::Number(val_type)),
+            None => abi(type_),
+        }
+    }
+
+    /// The signature the Rust function must have for a Gleam function type.
+    pub(super) fn rust_signature(
+        &self,
+        params: &[Arc<Type>],
+        return_: &Arc<Type>,
+    ) -> Option<Signature> {
+        let mut wasm_params = vec![];
+        for param in params {
+            match self.rust_param_abi(param)? {
+                ParamAbi::Int => wasm_params.push(ValType::I64),
+                ParamAbi::Float => wasm_params.push(ValType::F64),
+                ParamAbi::String => wasm_params.extend([ValType::I32, ValType::I32]),
+                ParamAbi::Number(val_type) => wasm_params.push(val_type),
+            }
+        }
+        let results = match self.rust_abi(return_)? {
+            Abi::Int => vec![ValType::I64],
+            Abi::Float => vec![ValType::F64],
+            Abi::Number(val_type) => vec![val_type],
+            Abi::Nil => vec![],
+            Abi::String | Abi::Result(_, _) => {
+                wasm_params.push(ValType::I32);
+                vec![]
+            }
+        };
+        Some(Signature {
+            params: wasm_params,
+            results,
+        })
+    }
+
     pub(super) fn function_rust(&self, name: &str) -> FunctionId {
         *self
             .rust_functions
@@ -125,35 +156,25 @@ impl<'a> Generator<'a> {
     }
 
     /// The glue of the Rust function `name` with the Gleam type `fn_type`,
-    /// created on first use.
+    /// created on first use, or the function itself when its values cross as
+    /// they are.
     pub(super) fn function_rust_glue(
         &mut self,
         name: &EcoString,
         fn_type: &Arc<Type>,
     ) -> FunctionId {
-        let glue_name: EcoString = format!("{name}@glue").into();
-        self.function_once(&glue_name, |s| {
-            let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
-            s.code_rust_glue(name, &params, &return_)
-        })
-    }
-
-    /// The Rust function `name`, which takes wasm numbers and returns one, or
-    /// nothing when the result of the Gleam type `fn_type` is `Nil`.
-    pub(super) fn function_rust_numbers(
-        &mut self,
-        name: &EcoString,
-        fn_type: &Arc<Type>,
-    ) -> FunctionId {
-        let target = self.function_rust(name);
-        let (params, return_) = fn_type.fn_types().expect("a function of wasm numbers");
-        if !return_.is_nil() {
-            return target;
+        let (params, return_) = fn_type.fn_types().expect("glued builtin to be a function");
+        let signature = self
+            .rust_signature(&params, &return_)
+            .expect("a validated Rust builtin");
+        // A string, a result or `Nil` gives other wasm types.
+        let crosses_as_is = self.val_types(params.iter().cloned()) == signature.params
+            && vec![self.val_type(&return_)] == signature.results;
+        if crosses_as_is {
+            return self.function_rust(name);
         }
         let glue_name: EcoString = format!("{name}@glue").into();
-        self.function_once(&glue_name, |s| {
-            s.code_environment_call(&glue_name, target, &params, &return_)
-        })
+        self.function_once(&glue_name, |s| s.code_rust_glue(name, &params, &return_))
     }
 
     fn code_rust_glue(
@@ -165,7 +186,7 @@ impl<'a> Generator<'a> {
         let target = self.function_rust(name);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
         let lower_string = self.function_lower_string();
-        let return_abi = abi_expect(return_);
+        let return_abi = self.rust_abi(return_).expect("a validated Rust builtin");
         let return_vt = self.val_type(return_);
 
         let param_vts = self.val_types(params.iter().cloned());
@@ -196,15 +217,20 @@ impl<'a> Generator<'a> {
         }
         for (type_, local) in params.iter().zip(&param_locals) {
             let _ = instructions.local_get(*local);
-            let _ = match param_abi(type_).expect("a param supported by the rust ABI") {
+            let _ = match self
+                .rust_param_abi(type_)
+                .expect("a param supported by the rust ABI")
+            {
                 ParamAbi::Int => instructions.int_to_i64(),
                 ParamAbi::Float => instructions.float_to_f64(),
                 ParamAbi::String => instructions.call(lower_string),
+                ParamAbi::Number(_) => &mut instructions,
             };
         }
         let _ = match &return_abi {
             Abi::Int => instructions.call(target).i64_to_int(),
             Abi::Float => instructions.call(target).f64_to_float(),
+            Abi::Number(_) => instructions.call(target),
             Abi::Nil => instructions.call(target).nil_const(),
             Abi::String | Abi::Result(_, _) => instructions
                 // the return area
@@ -230,7 +256,7 @@ impl<'a> Generator<'a> {
     /// for the types returned through memory.
     fn lift_function(&mut self, abi_: &Abi) -> Option<FunctionId> {
         match abi_ {
-            Abi::Int | Abi::Float | Abi::Nil => None,
+            Abi::Int | Abi::Float | Abi::Nil | Abi::Number(_) => None,
             Abi::String => Some(self.function_lift_string_at()),
             Abi::Result(ok, error) => Some(self.function_lift_result_at(ok, error)),
         }
@@ -372,6 +398,7 @@ impl<'a> Generator<'a> {
                 Abi::String | Abi::Result(_, _) => {
                     s.local_get(addr).call(lift.expect("lift function"))
                 }
+                Abi::Number(_) => panic!("a wasm number to cross only by itself"),
             };
         }
     }

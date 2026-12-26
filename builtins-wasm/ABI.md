@@ -91,13 +91,19 @@ Parameters are flattened into wasm values:
 | `Int` | `i64` |
 | `Float` | `f64` |
 | `String` | `ptr: i32, len: i32` |
+| an external type of a wasm number, such as `I32` | its wasm type |
 
 Any other parameter type is a compile error.
 
-Results of type `Int` and `Float` are returned directly as `i64` and `f64`;
-`Nil` returns nothing. `String` and `Result` add a last parameter `ret: i32`,
-pointing to an 8-aligned area of `size(T)` bytes that Rust fills with the layout
-above. Any other result type is a compile error.
+Results of type `Int` and `Float` are returned directly as `i64` and `f64`,
+and one of an external type of a wasm number as its wasm type; `Nil` returns
+nothing. `String` and `Result` add a last parameter `ret: i32`, pointing to an
+8-aligned area of `size(T)` bytes that Rust fills with the layout above, and
+neither holds an external type. Any other result type is a compile error.
+
+When every value crosses as it is, the program calls the function without
+glue: an external type of a number, an `Int` of 64 bits and a `Float` of 64
+bits.
 
 ### Panics
 

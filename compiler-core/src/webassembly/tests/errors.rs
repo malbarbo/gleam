@@ -308,10 +308,6 @@ fn release() -> Nil
     );
 }
 
-// is_external_type correctly rejects non-external types like Bool.
-// This is tested indirectly by wrong_external_function_type which
-// uses Int (a non-external type) in a function signature.
-
 #[test]
 fn int_literal_overflow_i32() {
     assert_wasm_error!(

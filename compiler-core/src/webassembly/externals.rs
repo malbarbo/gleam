@@ -64,9 +64,6 @@ pub(super) enum Implementation {
     /// The function of `builtins-wasm` with the name, whose values are
     /// converted by glue, see `glue`.
     Rust,
-    /// The function of `builtins-wasm` with the name, which takes and returns
-    /// only external types of numbers, and is called without glue.
-    RustNumbers,
     /// Code that the compiler generates for the type that the function is
     /// used with.
     Inspect,
@@ -106,7 +103,6 @@ fn implementations_list() -> impl Iterator<Item = (&'static str, Implementation)
         CompilerBuiltin::iter().map(|builtin| (builtin.name(), Implementation::Compiler(builtin)));
     let implementations = all(RUNTIME, Implementation::Runtime)
         .chain(all(RUST, Implementation::Rust))
-        .chain(all(RUST_NUMBERS, Implementation::RustNumbers))
         .chain([
             (INSPECT, Implementation::Inspect),
             (HASH, Implementation::Hash),
@@ -172,6 +168,10 @@ const RUNTIME_TESTED: &[&str] = &[
 ];
 
 const RUST: &[&str] = &[
+    "arena_alloc",
+    "arena_base",
+    "arena_mark",
+    "arena_release",
     "float_atan2",
     "float_cos",
     "float_exponential",
@@ -189,8 +189,6 @@ const RUST: &[&str] = &[
     "string_lowercase",
     "string_uppercase",
 ];
-
-const RUST_NUMBERS: &[&str] = &["arena_alloc", "arena_base", "arena_mark", "arena_release"];
 
 impl<'a> Generator<'a> {
     /// The functions of `builtins-wasm` that the program can call, by name.
@@ -269,9 +267,6 @@ impl<'a> Generator<'a> {
                 return self.validate_runtime_external(function, name, runtime_function);
             }
             Implementation::Rust => return self.validate_rust_external(function, name),
-            Implementation::RustNumbers => {
-                return self.validate_rust_numbers_external(function, name);
-            }
             Implementation::Array(array_function) => {
                 if !self.program.is_runtime(&self.program.module.name) {
                     return Err(unknown());
@@ -380,33 +375,13 @@ impl<'a> Generator<'a> {
         self.check_signature(function, name, is_valid, || self.type_pretty_name(&runtime))
     }
 
-    /// Checks that the external `function` takes and returns the wasm numbers
-    /// that the function of builtins-wasm does, or returns `Nil` when that
-    /// function has no result.
-    fn validate_rust_numbers_external(
-        &mut self,
-        function: &TypedFunction,
-        name: &EcoString,
-    ) -> Result<(), Error> {
-        let signature = self
-            .linker
-            .export_type(name)
-            .expect("a function of builtins-wasm");
-        let arguments = function_params_types(function);
-        let return_ = &function.return_type;
-        let is_valid = arguments.iter().all(|type_| self.is_external_type(type_))
-            && (return_.is_nil() || self.is_external_type(return_))
-            && self.environment_signature(&arguments, return_) == *signature;
-        self.check_signature(function, name, is_valid, || wasm_signature(signature))
-    }
-
     fn validate_rust_external(
         &self,
         function: &TypedFunction,
         name: &EcoString,
     ) -> Result<(), Error> {
         let params = function_params_types(function);
-        let Some(declared) = rust_signature(&params, &function.return_type) else {
+        let Some(declared) = self.rust_signature(&params, &function.return_type) else {
             return Err(Error::UnsupportedFeature {
                 location: function.location,
                 feature: format!(
@@ -464,9 +439,6 @@ impl<'a> Generator<'a> {
                 self.function_runtime_external(&runtime_module, fname, required_type)
             }
             Implementation::Rust => self.function_rust_glue(fname, &function_type(function)),
-            Implementation::RustNumbers => {
-                self.function_rust_numbers(fname, &function_type(function))
-            }
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.
@@ -574,7 +546,7 @@ mod tests {
         let mut module = walrus::Module::default();
         let linker = link::Linker::new(&mut module);
         let is_exported = |name: &str| linker.export_type(name).is_some();
-        let is_kind = |kind| matches!(kind, Implementation::Rust | Implementation::RustNumbers);
+        let is_kind = |kind| matches!(kind, Implementation::Rust);
         assert_eq!(missing(is_kind, is_exported), Vec::<&str>::new());
     }
 

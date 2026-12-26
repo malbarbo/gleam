@@ -4,7 +4,10 @@
 //! `@external(webassembly, "builtins", ...)`: glue to the functions of
 //! builtins-wasm.
 
+use std::collections::HashSet;
+
 use super::{run_ok, run_ok_i64};
+use crate::config::{WasmFloat, WasmInt};
 
 const RUST: &str = r#"
 @external(webassembly, "builtins", "string_codeunit_slice")
@@ -42,10 +45,10 @@ pub fn main() {{
     ));
 }
 
-/// The glue of a function that takes and returns only numbers leaves the
-/// arena alone, as nothing crosses through memory: it calls only the function.
+/// A function whose values cross as they are, as a `Float` when it is an
+/// `f64`, is called without glue.
 #[test]
-fn rust_numbers_without_the_arena() {
+fn rust_numbers_without_glue() {
     let wasm = super::compile_wasm(
         &format!(
             r#"{RUST}
@@ -55,6 +58,29 @@ pub fn main() {{
 "#
         ),
         vec![],
+    );
+    let mut functions = HashSet::new();
+    super::for_each_operator(&wasm, |function, _| {
+        let _ = functions.insert(function.to_string());
+    });
+    assert!(functions.contains("main"), "{functions:?}");
+    assert!(!functions.contains("float_power@glue"), "{functions:?}");
+}
+
+/// The glue of a function that takes and returns only numbers leaves the
+/// arena alone, as nothing crosses through memory: it calls only the function.
+#[test]
+fn rust_numbers_without_the_arena() {
+    let wasm = super::compile_wasm_with_config(
+        &format!(
+            r#"{RUST}
+pub fn main() {{
+    power(2.0, 3.0)
+}}
+"#
+        ),
+        vec![],
+        super::wasm_config(WasmInt::I32, WasmFloat::F32),
     );
     let mut calls = 0;
     super::for_each_operator(&wasm, |function, op| {
