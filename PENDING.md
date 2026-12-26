@@ -69,12 +69,6 @@ What is open, one line each, with where its detail lives.
 - **`dict_pop_first` could reuse the stored hash** to delete the entry; a try
   ran slower in 7 of 8 paired runs on a loaded machine. Measure again, with
   string or tuple keys, on a quiet one.
-- **The `ea1ebe8` wrappers of `gleam-stdlib`**: the functions of `float`,
-  `int`, `string`, `string_tree`, `bit_array` and `dict` that the fork wraps,
-  and their JavaScript exports, such as `string_lowercase` and
-  `int_bitwise_*`, could take the upstream shape and names, with a WebAssembly
-  line. Check first that sgleam imports none of the fork's names, and keep a
-  fork name where the body differs for `BigInt`.
 
 ## Bugs
 
