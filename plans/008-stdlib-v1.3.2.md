@@ -5,9 +5,9 @@
 
 # The standard library on v1.3.2
 
-Status: reviewed
+Status: in progress, from cc94581d3
 
-Reviewed on 2026-12-25 by three subagents, against 994875486, each with a
+It was reviewed on 2026-12-25 by three subagents, against 994875486, each with a
 trial merge. One did the decoders and option B: it tried the bodies of step 4
 in a merge of `v1.2.0` (1577 tests pass on WebAssembly), found that
 `is_string` must change, kept `cast` and `dynamic_index`, made step 3
