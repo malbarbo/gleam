@@ -15,10 +15,10 @@
 //! cleared at the start of the other path. A local is cleared only when a call
 //! that can allocate happens after its last use, as the frame is short lived
 //! otherwise, and a collection starts only on an allocation. A local whose
-//! value is referenced by a param (like the captures of a closure), moved to
-//! another local, or replaced before such a call is not cleared, as that frees
-//! nothing. A local that is set and not read later has no last use, so its value
-//! is dropped and not stored.
+//! value is referenced by a param (like the captures of a closure), or
+//! replaced before such a call is not cleared, as that frees nothing. A local
+//! that is set and not read later has no last use, so its value is dropped and
+//! not stored.
 
 use std::collections::{HashMap, HashSet};
 
@@ -424,12 +424,7 @@ impl Analysis<'_> {
         for (instr, loc) in instrs.into_iter().rev() {
             match &instr {
                 Instr::LocalGet(get) => {
-                    // A value moved to another local is cleared with it.
-                    let moved = matches!(
-                        result.last(),
-                        Some((Instr::LocalSet(_) | Instr::LocalTee(_), _))
-                    );
-                    if !state.live.contains(&get.local) && !moved {
+                    if !state.live.contains(&get.local) {
                         result.extend(self.clear(&state, vec![get.local]).into_iter().rev());
                     }
                     let _ = state.live.insert(get.local);

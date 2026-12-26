@@ -316,8 +316,7 @@ pub fn main() {
     assert_eq!(anonymous, []);
 }
 
-/// A value moved to another local is cleared with that local, even when it
-/// comes from a param that can be cleared.
+/// A param moved to another local is cleared, and so is that local.
 #[test]
 fn clears_the_local_a_value_is_moved_to() {
     let cleared = cleared(
@@ -333,7 +332,35 @@ pub fn main() {
 }
 "#,
     );
-    assert_eq!(cleared_in(&cleared, "moved"), ["x"]);
+    assert_eq!(cleared_in(&cleared, "moved"), ["l", "x"]);
+}
+
+/// A value moved to another local is still referenced by the local it comes
+/// from, so both are cleared.
+#[test]
+fn clears_the_local_a_value_is_moved_from() {
+    let cleared = cleared(
+        r#"
+pub fn moved() -> Int {
+  let big = build(1000, [])
+  let ys = big
+  let n = length(ys, 0)
+  wrap(n) |> length(0)
+}
+
+pub fn piped() -> Int {
+  let big = build(1000, [])
+  big |> length(0) |> wrap |> length(0)
+}
+
+pub fn main() {
+  assert moved() == 1000
+  assert piped() == 1000
+}
+"#,
+    );
+    assert_eq!(cleared_in(&cleared, "moved"), ["big", "ys"]);
+    assert!(cleared_in(&cleared, "piped").contains(&"big".to_string()));
 }
 
 /// `&&` evaluates its right operand in one arm of an `if`, and a call or an
