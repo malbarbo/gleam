@@ -5,7 +5,7 @@
 
 # The standard library on v1.3.2
 
-Status: in progress, from cc94581d3
+Status: done, on 2026-12-26, at c4256a0c2 here and 0c0de56 in `gleam-stdlib`
 
 It was reviewed on 2026-12-25 by three subagents, against 994875486, each with a
 trial merge. One did the decoders and option B: it tried the bodies of step 4
@@ -402,3 +402,63 @@ user asks for, go in this order: `gleam`, then `gleam-stdlib`, then sgleam.
   decoders on real code, before step 2 and after step 5. It is the user's,
   and a run rewrites the `gleam.toml` of its clones and its logs. Decided on
   2026-12-26: it runs, before step 2 and after step 5 (see "Checks").
+
+## What landed
+
+Steps 1 to 6 and 8, from cc94581d3. Here: `8364569e7` (the benchmark lines),
+`86d95919c` (the builtin `dynamic_unsafe_cast`) and `c4256a0c2` (a fix of the
+review). In `gleam-stdlib`: the merges `36b262d` (v1.1.0), `fd75293` (v1.2.0)
+and `24eff24` (v1.3.2), and `e550323` and `0c0de56` from the reviews.
+
+The tests of `gleam-stdlib`:
+
+| | Erlang | JavaScript | WebAssembly (each of the three runs) |
+|---|---|---|---|
+| `b538aa7`, the baseline | 1578 | 1567 | 1565 |
+| v1.1.0 | 1590 | 1579 | 1577 |
+| v1.2.0 | 1591 | 1580 | 1578 |
+| v1.3.2 and the reviews | 1598 | 1587 | 1585 |
+
+On v1.2.0 the runs with `js_string` and with the options of sgleam were made
+before the test of `InvalidIndex` was added, with 1577. The format check
+failed only on the upstream `src/gleam/list.gleam` at each step, as on the
+baseline. At the end, `cargo test -p gleam-core` (4376), `make -C
+test/language webassembly` (497) and the tests of `builtins-wasm` (14) pass.
+The 45 programs of `test/language` have 371605 bytes before step 3 and after
+step 5: they do not decode.
+
+The corpus of `../gleam-libs`, 289 packages, gave each the same exit code
+before and after (128 pass, 156 fail, 3 crash, 2 time out). Only `yumemi`
+changed its summary, from 5 to 16 failures: its tests that run node over an
+old JavaScript build of the clone, from which the change of version made
+`remove_extra_packages` delete `gleam_stdlib` on every target. After a
+`gleam build --target javascript` there, the same 5 tests fail as before.
+
+sgleam, against this compiler and library: `make test-rs` (523), `make
+check`, `make test-wasm` (50) and `make test-wasm-cli` (205, 1 ignored). The
+scratch file of "Checks" gave the same output with `sgleam run` and `sgleam
+run -n`, the one of `gleam run --target javascript`; WebAssembly differs only
+in `code_unit_size`, which counts bytes there.
+
+Not measured: the benchmark of the decoders. The runs made during the work
+had a load average of 17 to 46 from other jobs, with lines that do not touch
+the decoders changing by 0.43 to 1.9 times, so they were dropped. It goes to
+`PENDING.md`, with step 7.
+
+Decided during the work:
+
+- `decode.gleam` imports no `string`; the kind of a value is a private `Kind`
+  over `dynamic.view`.
+- The third parameter of `do_split` is `_direction`, with a comment.
+- `bit_array.complete_base64` calls `code_unit_size`, not the deprecated
+  `byte_size`, whose JavaScript keeps the upstream name `byte_size`.
+- A test, `at_index_of_a_value_that_cannot_be_indexed_test`, tells
+  `InvalidIndex` from `InvalidKey`: swapping them failed no test before.
+- The JavaScript of `key_to_string` and `lookup_field` calls `is_int`, and
+  `wasm_units` asks `text.codepoint_size`, not the function under test.
+
+`/code-review medium` found nothing. `/simplify` gave the three commits of
+the reviews. Kept: the `case` of each `dynamic_to_*` (no runtime module uses
+`let assert` yet), the error `UnsupportedUnsafeCast` (it comes per
+instantiation, with a Gleam type), the two mappings of types in `dynamic.rs`,
+which go in opposite directions, and `Kind` next to `dynamic_list_items`.

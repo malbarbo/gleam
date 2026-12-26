@@ -32,11 +32,29 @@ What is open, one line each, with where its detail lives.
   on the wasmtime CLI, which uses the copying collector, by `perf record`.
   sgleam runs `gc-drc` or WAMR, not measured: measure there before changing
   the allocations.
-- **The fork of `gleam-stdlib` is on v1.0.5** of the upstream, and v1.3.2 is
-  out. Its merge stops in 20 conflicts: v1.2.0 rewrote the externals of
-  `gleam/dynamic/decode`, which the fork implements in Gleam for WebAssembly,
-  and v1.3.0 the slices and `split` of `gleam/string`. It needs a plan, with a
-  measurement of the decoders. `string.trim` (`6c32f56`) is cherry-picked.
+- **sgleam on gleam-stdlib v1.3.2**: step 7 of
+  `plans/done/008-stdlib-v1.3.2.md`, after the push of `sgleam-wasm` here and
+  of `gleam-stdlib`.
+- **The benchmark of the decoders across plan 008**, not measured for the
+  load of other jobs: `make` and `make checked` of `benchmark/webassembly`
+  with `../gleam-stdlib` on `b538aa7`, `36b262d` (v1.1.0) and `fd75293`
+  (v1.2.0), deleting its `manifest.toml` between them, and `make compare` of
+  the lines of `decode`.
+- **The cost of the decoders on WebAssembly**: `is_int` and the others of
+  `decode.gleam` go through `dynamic.view` (a call of 13 arguments and a
+  `call_ref`), and the cast switches on the variant again; `lookup_field`
+  allocates the key, the `Ok(Ok(value))` of `dynamic_index` and `Found`.
+  Measure with the item above before a `dynamic_kind` or a flat
+  `dynamic_index`.
+- **`string.split_once` of `gleam-stdlib`** could take the upstream shape, one
+  JavaScript external and `erl_split_once` with a WebAssembly body over
+  `text.split_once`; plan 008 kept the fork's, and that body builds a list of
+  two per call, so measure first.
+- **`classify_dynamic` of `gleam_stdlib.mjs`** spells out the int test of
+  `BigInt` instead of calling `is_int`.
+- **The JavaScript tests of `gleam-stdlib` warn** that two ints of
+  `test/gleam/int_test.gleam` (lines 801 and 802, from the fork's `77cb371`)
+  are outside the safe range of JavaScript.
 
 ## Bugs
 
