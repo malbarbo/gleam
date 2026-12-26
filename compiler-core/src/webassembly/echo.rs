@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 //! `echo`, which prints the place, the message and the text of a value, or calls
-//! the function of `echo = { module, function }`.
+//! the function of `echo = { module, function }`. An `echo` in a module that
+//! the module of the function of `assert`, `echo` or `inspect` imports,
+//! directly or not, or in one of these modules, prints, see `hook_imports`.
 
 use super::*;
 
@@ -24,10 +26,12 @@ impl Generator<'_> {
         scope: &Scope,
         echo: Echo<'_>,
     ) {
-        // An `echo` in the module of the function would call it again
-        // without end.
         if let Some(hook) = &self.program.hooks.echo
-            && hook.module != self.context.module
+            && !self
+                .program
+                .hooks
+                .hook_imports
+                .contains(&self.context.module)
         {
             return self.expression_echo_hook(instructions, scope, echo, hook);
         }

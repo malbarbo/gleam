@@ -184,6 +184,46 @@ pub fn main() {
     );
 }
 
+/// The `assert`s of a module that the module of the function imports are
+/// not wrapped, or the function would call itself without end. They pass,
+/// so the counts have only the `assert`s of `main`.
+#[test]
+fn asserts_of_a_module_imported_by_the_function_are_not_wrapped() {
+    let check = CHECK.replace(
+        "pub fn run(file: String, name: String, at: Int, assertion: fn() -> Nil) -> Nil {\n",
+        "import my/helper\n\npub fn run(file: String, name: String, at: Int, assertion: fn() -> Nil) -> Nil {\n  helper.positive(1)\n",
+    );
+    let mut deps = failure_modules();
+    deps.push((
+        TEST_PACKAGE,
+        "my/helper",
+        "pub fn positive(n: Int) -> Nil {\n  assert n > 0\n}",
+    ));
+    deps.push((TEST_PACKAGE, "my/check", &check));
+    let result = run_wasm_in(
+        TEST_PACKAGE,
+        r#"
+import my/check
+
+pub fn main() {
+  assert 1 == 1
+  assert 1 == 2
+  case check.state() {
+    #(101, "main:6") -> Nil
+    _ -> panic
+  }
+}
+"#,
+        deps,
+        config(),
+    );
+    assert!(
+        result.status.success(),
+        "WASM execution failed:\n{}",
+        result.stderr
+    );
+}
+
 fn codegen_error(config: WebAssemblyConfig, check: &str) -> Error {
     let mut deps = failure_modules();
     deps.push((TEST_PACKAGE, "my/check", check));

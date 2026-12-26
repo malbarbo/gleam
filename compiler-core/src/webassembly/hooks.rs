@@ -25,6 +25,11 @@ pub(super) struct HookFunctions {
     pub(super) inspect: Option<HookFunction>,
     /// The function that `_start` calls with `main`, see `generate_command_start`.
     pub(super) start: Option<HookFunction>,
+    /// The modules of the functions of `assert`, `echo` and `inspect`, and
+    /// the modules that these import, directly or not. An `assert` or an
+    /// `echo` in one of them runs without its function, which it could call
+    /// again without end, directly or through another of these functions.
+    pub(super) hook_imports: HashSet<EcoString>,
 }
 
 impl HookFunctions {
@@ -32,11 +37,39 @@ impl HookFunctions {
         config: &WebAssemblyConfig,
         all_modules: &HashMap<EcoString, &TypedModule>,
     ) -> Result<Self, Error> {
-        let hook = |option, function, type_| hook(option, function, all_modules, type_);
+        let echo = hook(
+            "echo",
+            config.echo.as_ref(),
+            all_modules,
+            &echo_function_type(),
+        )?;
+        let inspect = hook(
+            "inspect",
+            config.inspect.as_ref(),
+            all_modules,
+            &inspect_function_type(),
+        )?;
+        let start = hook(
+            "start",
+            config.start.as_ref(),
+            all_modules,
+            &start_function_type(),
+        )?;
+        // The function of `assert` is checked before, see `assert_function`.
+        let hook_modules = [&config.assert, &config.echo, &config.inspect]
+            .into_iter()
+            .flatten()
+            .map(|function| find_module(all_modules, &function.module))
+            .collect();
+        let hook_imports = imported_modules(hook_modules, all_modules)
+            .into_iter()
+            .map(|module| module.name.clone())
+            .collect();
         Ok(HookFunctions {
-            echo: hook("echo", config.echo.as_ref(), &echo_function_type())?,
-            inspect: hook("inspect", config.inspect.as_ref(), &inspect_function_type())?,
-            start: hook("start", config.start.as_ref(), &start_function_type())?,
+            echo,
+            inspect,
+            start,
+            hook_imports,
         })
     }
 

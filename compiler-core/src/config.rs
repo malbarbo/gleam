@@ -813,12 +813,16 @@ pub struct WebAssemblyConfig {
     /// The function that runs each `assert` of the root package, given to it
     /// in an anonymous function, with type
     /// `fn(String, String, Int, fn() -> Nil) -> Nil`. It takes the file, the
-    /// function and the line of the `assert` first.
+    /// function and the line of the `assert` first. An `assert` in a module
+    /// that the module of the function of `assert`, `echo` or `inspect`
+    /// imports, directly or not, or in one of these modules, runs without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assert: Option<WasmFunction>,
     /// The function that each `echo` calls instead of printing, with type
     /// `fn(String, Int, Option(String), Dynamic) -> Nil`. It takes the file
-    /// and the line of the `echo`, its message and its value.
+    /// and the line of the `echo`, its message and its value. An `echo` in a
+    /// module that the module of the function of `assert`, `echo` or
+    /// `inspect` imports, directly or not, or in one of these modules, prints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo: Option<WasmFunction>,
     /// The function that `string.inspect` calls, with type

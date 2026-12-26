@@ -180,7 +180,7 @@ impl<'a> Program<'a> {
     }
 }
 
-fn find_module<'a>(
+pub(super) fn find_module<'a>(
     modules: &HashMap<EcoString, &'a TypedModule>,
     name: &EcoString,
 ) -> &'a TypedModule {

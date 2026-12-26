@@ -409,13 +409,14 @@ pub fn module(
     };
     check_export_names(module)?;
     let hooks = HookFunctions::new(config, all_modules)?;
-    // The `assert`s of the package of the program, but not those of the
-    // module of the function, which would call it again without end.
+    // The `assert`s of the package of the program, but not those of
+    // `hook_imports`.
     let wrapped: Vec<TypedModule> = match &assert_function {
         Some(function) => program_modules(module, hooks.iter(), all_modules)
             .into_iter()
             .filter(|m| {
-                m.type_info.package == module.type_info.package && m.name != *function.module()
+                m.type_info.package == module.type_info.package
+                    && !hooks.hook_imports.contains(&m.name)
             })
             .filter_map(|m| {
                 let lines = all_line_numbers.get(&m.name)?;

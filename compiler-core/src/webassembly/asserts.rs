@@ -7,7 +7,9 @@
 //! function and the line of the `assert`, and the `assert` in an anonymous
 //! function, so a test library can catch its failure, count it and go on to
 //! the next `assert`. A failure without a location, like a stack overflow,
-//! can use the location of the `assert`.
+//! can use the location of the `assert`. An `assert` in a module that the
+//! module of the function of `assert`, `echo` or `inspect` imports, directly
+//! or not, or in one of these modules, is not wrapped, see `hook_imports`.
 
 use vec1::vec1;
 
@@ -33,10 +35,6 @@ impl AssertFunction {
             location,
             type_: assert_function_type(),
         }
-    }
-
-    pub(super) fn module(&self) -> &EcoString {
-        &self.module
     }
 }
 

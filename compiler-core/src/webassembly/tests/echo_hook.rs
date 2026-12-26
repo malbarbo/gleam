@@ -4,7 +4,7 @@
 //! `echo = { module, function }`, see `expression_echo_hook`.
 
 use super::{DYNAMIC, TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
-use crate::config::{WasmFunction, WebAssemblyConfig};
+use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
 fn config() -> WebAssemblyConfig {
@@ -159,6 +159,139 @@ pub fn f() -> Int {
         "{}",
         output.stderr
     );
+}
+
+/// An `echo` in a module that the module of the function imports would call
+/// it again without end too, so it prints.
+#[test]
+fn echo_in_a_module_imported_by_the_function_prints() {
+    let debug = DEBUG.replace(
+        "pub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -> Nil {\n",
+        "import other\n\npub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -> Nil {\n  other.f()\n",
+    );
+    let output = run_ok_with(
+        r#"
+import my/debug
+
+pub fn main() {
+  echo 2
+  assert debug.printed() == "src/my/mod.gleam:5 2\n"
+}
+"#,
+        vec![("other", "pub fn f() {\n  echo 1\n}"), ("my/debug", &debug)],
+        config(),
+    );
+    assert_eq!(output.stderr, "\u{1b}[90msrc/other.gleam:2\u{1b}[39m\n1\n");
+}
+
+/// Runs `src` with `modules` of the test package and `config`.
+#[track_caller]
+fn run_ok_with(src: &str, modules: Vec<(&str, &str)>, config: WebAssemblyConfig) -> WasmOutput {
+    let mut deps = vec![
+        (TEST_PACKAGE, "gleam/option", OPTION),
+        (TEST_PACKAGE, "gleam/dynamic", DYNAMIC),
+    ];
+    deps.extend(
+        modules
+            .into_iter()
+            .map(|(name, src)| (TEST_PACKAGE, name, src)),
+    );
+    let output = run_wasm_in(TEST_PACKAGE, src, deps, config);
+    assert!(
+        output.status.success(),
+        "WASM execution failed:\n{}",
+        output.stderr
+    );
+    output
+}
+
+/// The `echo` that the function of `assert` reaches and the `assert` that
+/// the function of `echo` reaches run without them, or each would call the
+/// other without end.
+#[test]
+fn echo_and_assert_reached_by_the_other_function() {
+    let config = WebAssemblyConfig {
+        failure: WasmFailure::Exception,
+        assert: Some(WasmFunction {
+            module: "my/check".into(),
+            function: "run".into(),
+        }),
+        ..config()
+    };
+    let check = r#"
+import loud
+
+pub fn run(_file: String, _name: String, _at: Int, assertion: fn() -> Nil) -> Nil {
+  loud.f()
+  assertion()
+}
+"#;
+    let debug = DEBUG.replace(
+        "pub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -> Nil {\n",
+        "import quiet\n\npub fn print(file: String, line: Int, message: Option(String), value: Dynamic) -> Nil {\n  quiet.f()\n",
+    );
+    let output = run_ok_with(
+        r#"
+import my/debug
+
+pub fn main() {
+  assert echo 1 == 1
+  assert debug.printed() == "src/my/mod.gleam:5 True\n"
+}
+"#,
+        vec![
+            ("loud", "pub fn f() {\n  echo 10\n  Nil\n}"),
+            ("quiet", "pub fn f() {\n  assert 1 == 1\n}"),
+            ("my/check", check),
+            ("my/debug", &debug),
+        ],
+        config,
+    );
+    let loud = "\u{1b}[90msrc/loud.gleam:2\u{1b}[39m\n10\n";
+    assert_eq!(output.stderr, format!("{loud}{loud}"));
+}
+
+/// The `echo` that the function of `inspect` reaches, from `string.inspect`
+/// in the function of `echo`, runs without the function of `echo`, or each
+/// would call the other without end.
+#[test]
+fn echo_reached_by_the_inspect_function() {
+    let config = WebAssemblyConfig {
+        inspect: Some(WasmFunction {
+            module: "my/show".into(),
+            function: "show".into(),
+        }),
+        ..config()
+    };
+    let show = r#"
+import gleam/dynamic.{type Dynamic}
+import loud
+
+@external(webassembly, "builtins", "dynamic_inspect")
+fn inspect(data: Dynamic) -> String
+
+pub fn show(value: Dynamic) -> String {
+  loud.f()
+  "<" <> inspect(value) <> ">"
+}
+"#;
+    let output = run_ok_with(
+        r#"
+import my/debug
+
+pub fn main() {
+  echo 1
+  assert debug.printed() == "src/my/mod.gleam:<5> 1\n"
+}
+"#,
+        vec![
+            ("loud", "pub fn f() {\n  echo 10\n  Nil\n}"),
+            ("my/debug", DEBUG),
+            ("my/show", show),
+        ],
+        config,
+    );
+    assert_eq!(output.stderr, "\u{1b}[90msrc/loud.gleam:2\u{1b}[39m\n10\n");
 }
 
 fn codegen_error(debug: &str) -> Error {

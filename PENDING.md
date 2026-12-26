@@ -96,12 +96,6 @@ What is open, one line each, with where its detail lives.
   under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
   `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and
   traps, from a literal or a variable size.
-- **The assert and echo hooks recurse**: they leave out only the module of
-  the hook function, so an `assert` or `echo` in a module of the same package
-  that it imports calls the hook again without end. Decision: leave out the
-  whole import closure of the hook's module (in `webassembly.rs` and
-  `echo.rs`), or document that the hook must not reach one; either way, a
-  test with a helper module.
 
 ## Waiting for a decision
 
