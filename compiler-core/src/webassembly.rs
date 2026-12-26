@@ -67,7 +67,7 @@ mod tests;
 
 pub use environment::{is_environment_param, is_environment_result, is_wasm_number};
 pub use externals::{ExternalModule, builtin_function_names};
-pub use lines::{Lines, LinesFunction};
+pub use lines::{Lines, LinesError, LinesFunction};
 pub use runtime::{RuntimeModule, modules as runtime_modules};
 
 use array::*;

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use super::{TEST_PACKAGE, compile_wasm_in};
 use crate::config::{WasmOptLevel, WebAssemblyConfig};
-use crate::webassembly::{Lines, LinesFunction};
+use crate::webassembly::{Lines, LinesError, LinesFunction};
 
 const SRC: &str = "pub fn main() {
   f(1) + 0
@@ -26,7 +26,7 @@ fn g(n: Int) -> Int {
 ";
 
 fn lines(src: &str, config: WebAssemblyConfig) -> Option<Lines> {
-    Lines::of(&compile_wasm_in(TEST_PACKAGE, src, vec![], config))
+    Lines::of(&compile_wasm_in(TEST_PACKAGE, src, vec![], config)).expect("valid section")
 }
 
 fn with_lines() -> WebAssemblyConfig {
@@ -97,7 +97,7 @@ fn functions_and_calls() {
 #[test]
 fn offsets_are_calls() {
     let wasm = compile_wasm_in(TEST_PACKAGE, SRC, vec![], with_lines());
-    let lines = Lines::of(&wasm).expect("section");
+    let lines = Lines::of(&wasm).expect("valid section").expect("section");
     let mut calls = HashSet::new();
     let mut index = super::wasm_function_imports(&wasm).len() as u32;
     for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
@@ -142,4 +142,72 @@ pub fn main() {
             "a call of the function {index}, which has no lines"
         );
     }
+}
+
+/// A module with the section `gleam.lines` of bytes `data`.
+fn module_with_section(data: &[u8]) -> Vec<u8> {
+    let mut module = wasm_encoder::Module::new();
+    let _ = module.section(&wasm_encoder::CustomSection {
+        name: crate::webassembly::lines::SECTION.into(),
+        data: data.into(),
+    });
+    module.finish()
+}
+
+/// One string, `"a"`, one function, 0, named and filed by the strings
+/// `name` and `file`, and no calls.
+fn section(name: u8, file: u8) -> Vec<u8> {
+    vec![1, 1, b'a', 1, 0, name, file, 0]
+}
+
+#[test]
+fn valid_section() {
+    let lines = Lines::of(&module_with_section(&section(0, 0)))
+        .expect("valid section")
+        .expect("section");
+    assert_eq!(
+        lines.functions.get(&0),
+        Some(&LinesFunction {
+            name: "a".into(),
+            file: "a".into()
+        })
+    );
+}
+
+#[test]
+fn string_index_past_the_strings() {
+    let result = Lines::of(&module_with_section(&section(0, 5)));
+    assert!(
+        matches!(result, Err(LinesError::StringIndex(5))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn truncated_section() {
+    let mut data = section(0, 0);
+    let _ = data.pop();
+    let result = Lines::of(&module_with_section(&data));
+    assert!(matches!(result, Err(LinesError::Parse(_))), "{result:?}");
+}
+
+#[test]
+fn bytes_after_the_section() {
+    let mut data = section(0, 0);
+    data.push(0);
+    let result = Lines::of(&module_with_section(&data));
+    assert!(
+        matches!(result, Err(LinesError::TrailingBytes)),
+        "{result:?}"
+    );
+}
+
+/// A module cut in the middle of a section, before the section of lines
+/// could be found.
+#[test]
+fn truncated_module() {
+    let mut wasm = module_with_section(&section(0, 0));
+    wasm.truncate(wasm.len() - 2);
+    let result = Lines::of(&wasm);
+    assert!(matches!(result, Err(LinesError::Parse(_))), "{result:?}");
 }

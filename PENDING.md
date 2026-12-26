@@ -9,6 +9,9 @@ What is open, one line each, with where its detail lives.
 
 ## Next
 
+- **sgleam's callers of `Lines::of`** (`wasmtime.rs`, `wamr/call_sites.rs`)
+  must handle the `Result<Option<Lines>, LinesError>` it now gives at the
+  next update of sgleam's pin of this branch.
 - **What the review of the backend left**: two findings of low severity, in
   `plans/review-findings.md`: F090, the inspect of a `Dict` in a value of the
   host, and F160, with `ci.yaml`. Its five fronts are done, in the plans 003 to
@@ -103,9 +106,6 @@ What is open, one line each, with where its detail lives.
 
 ## Waiting for a decision
 
-- **`Lines::of` swallows parse errors** of the line section; returning a
-  `Result` changes an API that sgleam uses (`wasmtime.rs`,
-  `wamr/call_sites.rs`).
 - **A failed `random_get`** in `builtins-wasm/src/io.rs` falls back to a
   fixed seed instead of stopping the program.
 - **NaN, the infinities and `-0.0` as text**: a host value that is `NaN`

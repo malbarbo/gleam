@@ -233,35 +233,46 @@ pub struct Lines {
     pub calls: HashMap<(u32, u32), u32>,
 }
 
+/// Why the section `gleam.lines` of a module could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum LinesError {
+    #[error("invalid module or section: {0}")]
+    Parse(#[from] wasmparser::BinaryReaderError),
+    #[error("string index {0} past the strings of the section")]
+    StringIndex(u32),
+    #[error("bytes after the end of the section")]
+    TrailingBytes,
+}
+
 impl Lines {
-    /// The section of `wasm`, or `None` when it has none or it is not
-    /// valid.
-    pub fn of(wasm: &[u8]) -> Option<Lines> {
-        let data =
-            wasmparser::Parser::new(0)
-                .parse_all(wasm)
-                .find_map(|payload| match payload {
-                    Ok(wasmparser::Payload::CustomSection(section))
-                        if section.name() == SECTION =>
-                    {
-                        Some(section.data())
-                    }
-                    _ => None,
-                })?;
-        Lines::read(data).ok()
+    /// The section of `wasm`, or `None` when it has none.
+    pub fn of(wasm: &[u8]) -> Result<Option<Lines>, LinesError> {
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            if let wasmparser::Payload::CustomSection(section) = payload?
+                && section.name() == SECTION
+            {
+                return Lines::read(section.data()).map(Some);
+            }
+        }
+        Ok(None)
     }
 
-    fn read(data: &[u8]) -> wasmparser::Result<Lines> {
+    fn read(data: &[u8]) -> Result<Lines, LinesError> {
         let mut reader = wasmparser::BinaryReader::new(data, 0);
         let strings = (0..reader.read_var_u32()?)
             .map(|_| reader.read_string().map(String::from))
             .collect::<wasmparser::Result<Vec<_>>>()?;
-        let string = |index: u32| strings.get(index as usize).cloned().unwrap_or_default();
+        let string = |index: u32| {
+            strings
+                .get(index as usize)
+                .cloned()
+                .ok_or(LinesError::StringIndex(index))
+        };
         let mut lines = Lines::default();
         for _ in 0..reader.read_var_u32()? {
             let index = reader.read_var_u32()?;
-            let name = string(reader.read_var_u32()?);
-            let file = string(reader.read_var_u32()?);
+            let name = string(reader.read_var_u32()?)?;
+            let file = string(reader.read_var_u32()?)?;
             let _ = lines.functions.insert(index, LinesFunction { name, file });
         }
         for _ in 0..reader.read_var_u32()? {
@@ -269,6 +280,9 @@ impl Lines {
             let offset = reader.read_var_u32()?;
             let line = reader.read_var_u32()?;
             let _ = lines.calls.insert((index, offset), line);
+        }
+        if !reader.eof() {
+            return Err(LinesError::TrailingBytes);
         }
         Ok(lines)
     }
