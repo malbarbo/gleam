@@ -345,19 +345,16 @@ impl<'a> Generator<'a> {
             .local_set(i);
         let _ = match string {
             StringType::Utf8(_) => instructions.utf8_code_point(s, i, c),
-            StringType::Js(js) => instructions
-                .i32_const(0xFFFD)
-                .local_get(s)
-                .local_get(i)
-                .call(js.code_point_at)
-                .local_tee(c)
-                // a surrogate
-                .local_get(c)
-                .i32_const(0xD800)
-                .i32_sub()
-                .i32_const(0x800)
-                .i32_lt_u()
-                .select(None),
+            StringType::Js(js) => {
+                let _ = instructions
+                    .i32_const(0xFFFD)
+                    .local_get(s)
+                    .local_get(i)
+                    .call(js.code_point_at)
+                    .local_tee(c);
+                is_surrogate(instructions.builder(), c);
+                instructions.select(None)
+            }
         };
         let _ = instructions.i32_to_int();
         function.finish(self)

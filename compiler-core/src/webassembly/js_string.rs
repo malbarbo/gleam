@@ -260,7 +260,7 @@ fn code_utf8_len(
 }
 
 /// Pushes `[] -> [x]`: whether the unit or code point `c` is a surrogate.
-fn is_surrogate(seq: &mut InstrSeqBuilder<'_>, c: LocalId) {
+pub(super) fn is_surrogate(seq: &mut InstrSeqBuilder<'_>, c: LocalId) {
     let _ = seq
         .local_get(c)
         .i32_const(0xD800)
