@@ -52,6 +52,37 @@ What is open, one line each, with where its detail lives.
 - **The JavaScript tests of `gleam-stdlib` warn** that two ints of
   `test/gleam/int_test.gleam` (lines 801 and 802, from the fork's `77cb371`)
   are outside the safe range of JavaScript.
+- **Compile-time caches**: `union_layout`, `variant_record`,
+  `variant_type_id`, `tuple_record` and `custom_type` compute again or clone
+  on each call, `union_layout` on each `val_type` of a union. Measure the
+  compile time of a large program, such as the tests of `gleam-stdlib`,
+  before caching them by `TypeKey` or `qualified_type_name`.
+- **One cast per pattern**: `match_constructor` casts a union variant, and
+  `match_list` a cons cell, once per field it reads. A cast into a local
+  could be cheaper; measure with `benchmark/webassembly` and its `case/`.
+- **The checked `*` of an `I64` `Int`** runs an `i64.div_s` for each product.
+  A fast path when both operands fit in an `i32` could skip it; measure with
+  `make checked` of `benchmark/webassembly` first.
+- **utf16 and utf32 segments** copy the string twice through
+  `string_to_bits` in `runtime/bit_array.gleam`; walking the code units with
+  `string_codepoint_at` could skip it. Measure first.
+- **`dynamic_index` of a host object** converts the whole object through
+  `fields` to read one key. An `index` hook in the `VTable` would change the
+  host interface of `wasm_host.mjs` and sgleam; measure `decode.field` first,
+  with the decoder items above.
+- **`dict_pop_first` could reuse the stored hash** to delete the entry; a try
+  ran slower in 7 of 8 paired runs on a loaded machine. Measure again, with
+  string or tuple keys, on a quiet one.
+- **`benchmark/webassembly/manifest.toml`** locks `gleam_stdlib` 1.2.0, while
+  `../gleam-stdlib` is 1.3.2, so `make` there fails.
+- **The `ea1ebe8` wrappers of `gleam-stdlib`**: the functions of `float`,
+  `int`, `string`, `string_tree`, `bit_array` and `dict` that the fork wraps,
+  and their JavaScript exports, such as `string_lowercase` and
+  `int_bitwise_*`, could take the upstream shape and names, with a WebAssembly
+  line. Check first that sgleam imports none of the fork's names, and keep a
+  fork name where the body differs for `BigInt`.
+- **`string_tree.is_empty` of `gleam-stdlib`** keeps the fork's body:
+  `09b1839` measured the upstream one at 3.7 ns against 0.3 ns.
 
 ## Bugs
 
@@ -65,6 +96,27 @@ What is open, one line each, with where its detail lives.
   under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
   `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and
   traps, from a literal or a variable size.
+- **The assert and echo hooks recurse**: they leave out only the module of
+  the hook function, so an `assert` or `echo` in a module of the same package
+  that it imports calls the hook again without end. Decision: leave out the
+  whole import closure of the hook's module (in `webassembly.rs` and
+  `echo.rs`), or document that the hook must not reach one; either way, a
+  test with a helper module.
+
+## Waiting for a decision
+
+- **Values the host gives back are not checked**, as on JavaScript: a
+  non-number to `to_number`, a non-string to `to_string`. Checking them, with
+  a `TypeError`, goes against the recorded rule.
+- **`Lines::of` swallows parse errors** of the line section; returning a
+  `Result` changes an API that sgleam uses (`wasmtime.rs`,
+  `wamr/call_sites.rs`).
+- **A failed `random_get`** in `builtins-wasm/src/io.rs` falls back to a
+  fixed seed instead of stopping the program.
+- **NaN, the infinities and `-0.0` as text**: a host value that is `NaN`
+  becomes a `Float` and prints `NaN.0`, where JavaScript prints `//js(NaN)`,
+  and `float.to_string(-0.0)` gives `"0.0"`, as on JavaScript, where Erlang
+  gives `"-0.0"` (`format_float` in `builtins-wasm/src/num.rs`).
 
 ## Checks
 
