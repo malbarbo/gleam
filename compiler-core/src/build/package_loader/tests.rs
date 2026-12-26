@@ -85,7 +85,14 @@ fn run_loader_with_mode(
     artefact: &Utf8Path,
     mode: Mode,
 ) -> LoaderTestOutput {
-    run_loader_for(fs, root, artefact, mode, Target::JavaScript, CodegenRequired::Yes)
+    run_loader_for(
+        fs,
+        root,
+        artefact,
+        mode,
+        Target::JavaScript,
+        CodegenRequired::Yes,
+    )
 }
 
 fn run_loader_for(
