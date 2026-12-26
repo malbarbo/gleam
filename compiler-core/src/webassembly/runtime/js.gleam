@@ -348,8 +348,8 @@ pub fn js_dynamic_from_with(
   }
 }
 
-/// The properties of `value` when it is a plain object, read by `decode.dict`
-/// and `decode.field` as on JavaScript: the hook `fields` of the values of
+/// The properties of `value` when it is a plain object, read by `decode.dict`,
+/// `==` and `hash` as on JavaScript: the hook `fields` of the values of
 /// the host, whose values are read with `js_dynamic_from_with`. The object
 /// itself stays a value of the host, so it is the same object when it goes
 /// back to the host.
@@ -370,6 +370,41 @@ pub fn js_fields_with(
         ),
       )
     _ -> Error(Nil)
+  }
+}
+
+/// The property `key` of `value` when it is a plain object, one of those of
+/// `js_fields_with`, read for `decode.field` without reading the others: the
+/// hook `index` of the values of the host. `key_to_js` converts a string key
+/// to the host, and a key that is not a string is a key of no property.
+pub fn js_index_with(
+  value: JsValue,
+  key: Dynamic,
+  string: fn(JsValue) -> String,
+  dict_class: JsValue,
+  dict: fn(JsValue) -> Dict(Dynamic, Dynamic),
+  other: fn(JsValue) -> Dynamic,
+  key_to_js: fn(String) -> JsValue,
+) -> Result(Result(Dynamic, Nil), Nil) {
+  case i32_to_int(kind(value, dict_class)), key {
+    10, DString(key) -> {
+      let key = key_to_js(key)
+      case i32_to_int(object_has(value, key)) {
+        0 -> Ok(Error(Nil))
+        _ ->
+          Ok(
+            Ok(js_dynamic_from_with(
+              object_get(value, key),
+              string,
+              dict_class,
+              dict,
+              other,
+            )),
+          )
+      }
+    }
+    10, _ -> Ok(Error(Nil))
+    _, _ -> Error(Nil)
   }
 }
 
@@ -492,6 +527,15 @@ fn entries(fold: JsValue, dict: JsValue) -> JsValue
 /// after the other in an array.
 @external(webassembly, "gleam:js", "object_entries")
 fn object_entries(value: JsValue) -> JsValue
+
+/// `1` when `key` is one of the properties of `object_entries` of the plain
+/// object `value`, `0` otherwise.
+@external(webassembly, "gleam:js", "object_has")
+fn object_has(value: JsValue, key: JsValue) -> I32
+
+/// The property `key` of `value`.
+@external(webassembly, "gleam:js", "object_get")
+fn object_get(value: JsValue, key: JsValue) -> JsValue
 
 /// Calls the function `f` with `argument`.
 @external(webassembly, "gleam:js", "call")

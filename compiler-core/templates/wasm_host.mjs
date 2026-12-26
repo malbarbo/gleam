@@ -169,6 +169,11 @@ export async function instantiate(url) {
       return 0;
     },
     object_entries: (value) => Object.entries(value).flat(1),
+    // The own enumerable string properties, the ones of `Object.entries`; the
+    // object may have no prototype, so the method is called from `Object`.
+    object_has: (value, key) =>
+      Object.prototype.propertyIsEnumerable.call(value, key) ? 1 : 0,
+    object_get: (value, key) => value[key],
     entries: (fold, dict) =>
       fold(
         dict,

@@ -928,7 +928,8 @@ export function same(a, b) {
 }
 
 /// `dynamic_index` of a plain object of the host finds only its own
-/// enumerable string properties, the ones of `Object.entries`, and an object
+/// enumerable string properties, the ones of `Object.entries`, and reads only
+/// the one of its key, so the getter of another one does not run. An object
 /// that is not plain cannot be indexed.
 #[test]
 fn host_index() {
@@ -948,6 +949,8 @@ fn bare() -> Dynamic
 fn parsed() -> Dynamic
 @external(webassembly, "./ffi.mjs", "instance")
 fn instance() -> Dynamic
+@external(webassembly, "./ffi.mjs", "throwing")
+fn throwing() -> Dynamic
 
 pub fn main() {
     let o = object()
@@ -970,6 +973,8 @@ pub fn main() {
     let assert True = p == cast(4)
     let assert Error("Dict") = index(instance(), cast("a"))
     let assert Error("Indexable") = index(instance(), cast(0))
+    let assert Ok(Ok(a)) = index(throwing(), cast("a"))
+    let assert True = a == cast(1)
 }
 "#,
         r#"
@@ -988,6 +993,7 @@ class Point {
   constructor() { this.a = 1; }
 }
 export const instance = () => new Point();
+export const throwing = () => ({ a: 1, get b() { throw new Error("b"); } });
 "#,
     );
 }

@@ -47,12 +47,15 @@ pub(super) enum Direction {
 pub(super) enum JsHook {
     /// `fields`, the properties of a plain object (see `js_fields_with`).
     Fields,
+    /// `index`, one property of a plain object (see `js_index_with`).
+    Index,
 }
 
 impl JsHook {
     pub(super) fn name(self) -> &'static str {
         match self {
             JsHook::Fields => "fields",
+            JsHook::Index => "index",
         }
     }
 
@@ -60,6 +63,7 @@ impl JsHook {
     fn signature(self) -> (Vec<Arc<Type>>, Arc<Type>) {
         match self {
             JsHook::Fields => (vec![], dynamic_fields_type()),
+            JsHook::Index => (vec![dynamic_type()], dynamic_index_type()),
         }
     }
 }
@@ -677,9 +681,15 @@ impl<'a> Generator<'a> {
 
     /// Unboxes the value and calls `js_<name>_with` of the runtime with it,
     /// the other params of the hook, and the closures that read a value of the
-    /// host as a `Dynamic`.
+    /// host as a `Dynamic`, and for `index` the one that converts its key.
     fn code_js_hook(&mut self, type_: &Arc<Type>, hook: JsHook) -> FunctionId {
-        let (closures, closure_types) = self.js_dynamic_from_closures();
+        let (mut closures, mut closure_types) = self.js_dynamic_from_closures();
+        if hook == JsHook::Index {
+            let key_type = type_::fn_(vec![type_::string()], js_value_type());
+            let key = self.function_conversion(&type_::string(), Direction::ToJs);
+            closures.push(self.closure_of(key, &key_type));
+            closure_types.push(key_type);
+        }
         let (params, result) = hook.signature();
         let runtime = self.function_runtime(
             JS_MODULE,
