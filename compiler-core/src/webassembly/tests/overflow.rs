@@ -283,6 +283,28 @@ fn bit_array_segment_size() {
     );
 }
 
+/// A literal size times its unit that does not fit in the `Int` fails as a
+/// size from a variable does.
+#[test]
+fn bit_array_literal_segment_size() {
+    for (int, segments) in [
+        (WasmInt::I64, "x:size(4_611_686_018_427_387_904)-unit(8)"),
+        (WasmInt::I64, "x:size(1_152_921_504_606_846_976)-unit(8)"),
+        (WasmInt::I32, "x:size(1_000_000_000)-unit(4)"),
+    ] {
+        let src = format!(
+            "fn one() -> Int {{ 1 }}\npub fn main() {{\n  let x = one()\n  <<{segments}>>\n}}"
+        );
+        let result = run(&src, fail(int));
+        assert!(!result.status.success(), "{int:?} {segments} did not fail");
+        assert!(
+            result.stderr.contains("int_overflow at ") && result.stderr.contains("Int overflow."),
+            "{int:?} {segments}:\n{}",
+            result.stderr
+        );
+    }
+}
+
 /// An `Int` segment that a pattern reads fails when its integer does not
 /// fit in the `Int`. A literal or a discard does not fail.
 #[test]

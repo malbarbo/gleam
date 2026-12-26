@@ -500,15 +500,24 @@ impl Generator<'_> {
         let extended = self.extended_segment(instructions, segments, evaluate);
         let segments = segments.iter().skip(usize::from(extended.is_some()));
         let parts = self.bit_array_parts(instructions, segments, evaluate);
-        // The size of the parts.
-        let constant: u64 = parts
-            .iter()
-            .filter_map(|part| match part.size {
-                SegmentSize::Constant(size) => Some(size),
-                SegmentSize::Local(_) => None,
-            })
-            .sum();
-        let _ = instructions.int_const(&constant.into());
+        // The size of the parts. A sum of the constant sizes that does not
+        // fit in the `Int` is added when the program runs, so it wraps as
+        // the sum of the other sizes does.
+        let constants = parts.iter().filter_map(|part| match part.size {
+            SegmentSize::Constant(size) => Some(size),
+            SegmentSize::Local(_) => None,
+        });
+        let constant: BigInt = constants.clone().map(BigInt::from).sum();
+        if self.base.int.fits(&constant) {
+            let _ = instructions.int_const(&constant);
+        } else {
+            for (index, size) in constants.enumerate() {
+                let _ = instructions.int_const(&size.into());
+                if index > 0 {
+                    let _ = instructions.int_add();
+                }
+            }
+        }
         for part in &parts {
             if let SegmentSize::Local(size) = part.size {
                 let _ = instructions.local_get(size).int_add();
@@ -800,8 +809,14 @@ impl Generator<'_> {
         evaluate: &mut impl FnMut(&mut Generator<'_>, &mut Instructions<'_, '_>, &V),
     ) -> Option<SizeOption> {
         let size = segment.size()?;
-        if let Some(LiteralValue::Int(size)) = size.literal(self.base.float) {
-            return Some(SizeOption::Literal(size * segment.unit()));
+        if let Some(LiteralValue::Int(literal)) = size.literal(self.base.float) {
+            let product = literal * segment.unit();
+            // A product that does not fit in the `Int` is computed when the
+            // program runs, so it fails or wraps as a size from a variable
+            // does.
+            if self.base.int.fits(&product) {
+                return Some(SizeOption::Literal(product));
+            }
         }
         let local = self.wasm_local(self.base.int.val_type());
         evaluate(self, instructions, size);

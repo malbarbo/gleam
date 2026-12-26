@@ -1562,3 +1562,34 @@ pub fn main() {
 "#,
     );
 }
+
+/// A literal size times its unit that does not fit in the `Int` gives what
+/// the same size from a variable gives, and so does a sum of literal sizes.
+#[test]
+fn literal_segment_size_does_not_fit() {
+    for (int, size, unit, count) in [
+        (WasmInt::I64, "4_611_686_018_427_387_904", 8, 1),
+        (WasmInt::I64, "1_152_921_504_606_846_976", 8, 1),
+        (WasmInt::I32, "1_000_000_000", 4, 1),
+        (WasmInt::I32, "2_000_000_000", 1, 2),
+    ] {
+        let run = |size_option: &str| {
+            let segments = vec![format!("x:size({size_option})-unit({unit})"); count].join(", ");
+            let src = format!(
+                "fn one() -> Int {{ 1 }}\nfn n() -> Int {{ {size} }}\npub fn main() {{\n  let x = one()\n  echo <<{segments}>>\n}}"
+            );
+            run_wasm_with_config(&src, vec![], super::wasm_config(int, WasmFloat::F64))
+        };
+        // The last line of stderr is the output of `echo`, or the error,
+        // without the path and the offsets of the module.
+        let outcome = |output: super::WasmOutput| {
+            let last = output.stderr.lines().last().map(str::to_owned);
+            (output.status.success(), output.stdout, last)
+        };
+        assert_eq!(
+            outcome(run(size)),
+            outcome(run("n()")),
+            "{int:?} size({size})-unit({unit})"
+        );
+    }
+}
