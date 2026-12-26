@@ -103,9 +103,6 @@ What is open, one line each, with where its detail lives.
 
 ## Waiting for a decision
 
-- **Values the host gives back are not checked**, as on JavaScript: a
-  non-number to `to_number`, a non-string to `to_string`. Checking them, with
-  a `TypeError`, goes against the recorded rule.
 - **`Lines::of` swallows parse errors** of the line section; returning a
   `Result` changes an API that sgleam uses (`wasmtime.rs`,
   `wamr/call_sites.rs`).

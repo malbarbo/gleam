@@ -10,8 +10,10 @@
 //// a `Result` an `Ok` or an `Error`, a bit array a `BitArray`, and a dict a
 //// `Dict` of the module `dict.mjs` of the stdlib. The
 //// values from the host are not checked, as on JavaScript, except to tell
-//// the variants apart, and a list or a bit array, whose items are read; a
-//// value that is not a string becomes one, as with `String(value)`.
+//// the variants apart, and a list or a bit array, whose items are read, and
+//// a `UtfCodepoint`, whose code would otherwise become 0 where JavaScript
+//// throws; a value that is not a string becomes one, as with
+//// `String(value)`.
 
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors

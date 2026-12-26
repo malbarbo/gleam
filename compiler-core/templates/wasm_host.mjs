@@ -87,7 +87,12 @@ export async function instantiate(url) {
     truthy: (value) => (value ? 1 : 0),
     undefined: () => undefined,
     codepoint: (value) => new UtfCodepoint(value),
-    codepoint_value: (value) => value.value,
+    codepoint_value(value) {
+      if (!(value instanceof UtfCodepoint)) {
+        throw new TypeError(`Not a UtfCodepoint: ${value}`);
+      }
+      return value.value;
+    },
     to_string: (value) => (typeof value === "string" ? value : String(value)),
     string_from_memory: (address, size) =>
       decoder.decode(new Uint8Array(memory.buffer, address, size)),

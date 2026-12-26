@@ -1468,8 +1468,8 @@ export function details(f) {
     );
 }
 
-/// A value that the host returns as a `List`, a `Result`, a `BitArray` or a
-/// custom type with variants is checked to be one.
+/// A value that the host returns as a `List`, a `Result`, a `BitArray`, a
+/// `UtfCodepoint` or a custom type with variants is checked to be one.
 #[test]
 fn host_wrong_values() {
     let ffi = r#"export const wrong = () => 42;"#;
@@ -1477,6 +1477,7 @@ fn host_wrong_values() {
         ("List(Int)", "Not a List: 42"),
         ("Result(Int, Nil)", "Not a Result: 42"),
         ("BitArray", "Not a BitArray: 42"),
+        ("UtfCodepoint", "Not a UtfCodepoint: 42"),
         ("Color", "Not a variant of the custom type: 42"),
     ] {
         for string in [WasmString::Utf8, WasmString::JsString] {
