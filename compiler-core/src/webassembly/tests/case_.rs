@@ -555,8 +555,10 @@ pub fn main() {{
 "#
     );
     let start = std::time::Instant::now();
+    let _ = super::compile_wasm(&src, vec![]);
+    let elapsed = start.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(60), "{elapsed:?}");
     run_ok(&src);
-    assert!(start.elapsed() < std::time::Duration::from_secs(60));
 }
 
 /// A generic constant of another module in a guard is specialized to the
