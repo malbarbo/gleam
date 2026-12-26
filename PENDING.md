@@ -32,9 +32,6 @@ What is open, one line each, with where its detail lives.
   on the wasmtime CLI, which uses the copying collector, by `perf record`.
   sgleam runs `gc-drc` or WAMR, not measured: measure there before changing
   the allocations.
-- **sgleam on gleam-stdlib v1.3.2**: step 7 of
-  `plans/done/008-stdlib-v1.3.2.md`, after the push of `sgleam-wasm` here and
-  of `gleam-stdlib`.
 - **The benchmark of the decoders across plan 008**, not measured for the
   load of other jobs: `make` and `make checked` of `benchmark/webassembly`
   with `../gleam-stdlib` on `b538aa7`, `36b262d` (v1.1.0) and `fd75293`
