@@ -9,6 +9,7 @@ const BUILTINS: &str = "builtins-wasm";
 fn main() {
     println!("cargo:rerun-if-changed=../{BUILTINS}/src");
     println!("cargo:rerun-if-changed=../{BUILTINS}/Cargo.toml");
+    println!("cargo:rerun-if-changed=../{BUILTINS}/Cargo.lock");
     println!("cargo:rerun-if-env-changed=CARGO_HOME");
 
     // The messages of the panics have the paths of the sources of the
