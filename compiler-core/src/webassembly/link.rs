@@ -345,7 +345,6 @@ impl RustFunction {
     }
 }
 
-/// The constant addresses that the code of a function can read or write: its
 /// The name of each exported function, by its index. Two exports of one
 /// function, as LTO makes of two functions with the same body, would leave
 /// one of the names without a function, so they fail.
@@ -365,6 +364,7 @@ fn function_exports(reader: wasmparser::ExportSectionReader<'_>) -> HashMap<u32,
     exports
 }
 
+/// The constant addresses that the code of a function can read or write: its
 /// `i32.const` and the offsets of its loads and stores. A static of Rust is at
 /// an address in the data segments that the code has as one of them.
 fn addresses(body: &FunctionBody<'static>) -> impl Iterator<Item = u64> {
