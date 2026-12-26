@@ -410,8 +410,6 @@ struct Generator<'a> {
     closures: Closures,
     builtins: Builtins,
     constructors: Constructors<'a>,
-    /// The functions of builtins-wasm, by name.
-    rust_functions: HashMap<EcoString, FunctionId>,
     /// What `_start` calls, when the program has a `main`.
     entry: Option<Entry>,
     /// The first error found while generating the code, see `val_type`.
@@ -492,7 +490,6 @@ impl<'a> Generator<'a> {
             closures: Closures::default(),
             builtins: Builtins::default(),
             constructors: Constructors::default(),
-            rust_functions: HashMap::new(),
             entry: None,
             error: None,
             strings: IndexMap::new(),
@@ -552,7 +549,6 @@ impl<'a> Generator<'a> {
         self.register_external_types()?;
         self.register_prelude_types();
         self.register_runtime_types();
-        self.register_rust_functions();
         self.validate_externals()?;
         self.register_types();
         self.export_enum_values();

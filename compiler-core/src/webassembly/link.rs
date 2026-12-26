@@ -431,8 +431,9 @@ fn const_i32(expr: &wasmparser::ConstExpr<'_>) -> i32 {
 #[derive(Debug)]
 pub(super) struct Linker {
     memory: MemoryId,
-    /// The index in builtins-wasm of each exported function, and its stub.
-    stubs: Vec<(u32, FunctionId)>,
+    /// The index in builtins-wasm of each exported function, and its stub,
+    /// by the name of the export.
+    stubs: HashMap<&'static str, (u32, FunctionId)>,
     /// The function that sets the stack pointer to its initial value, see
     /// `reset_stack_pointer`.
     reset_stack_pointer: Option<FunctionId>,
@@ -465,8 +466,10 @@ impl Linker {
             .functions
             .iter()
             .enumerate()
-            .filter(|(_, function)| function.export.is_some())
-            .map(|(index, function)| (imports + index as u32, stub(module, function)))
+            .filter_map(|(index, function)| {
+                let name = function.export.as_deref()?;
+                Some((name, (imports + index as u32, stub(module, function))))
+            })
             .collect();
         Linker {
             memory,
@@ -498,21 +501,17 @@ impl Linker {
 
     /// The type of the function that `builtins-wasm` exports as `name`.
     pub(super) fn export_type(&self, name: &str) -> Option<&'static Signature> {
-        self.exports()
-            .find_map(|(export, _, signature)| (export == name).then_some(signature))
+        let rust = &*RUST_MODULE;
+        let &(index, _) = self.stubs.get(name)?;
+        Some(rust.type_(rust.function(index).expect("defined function").type_))
     }
 
-    /// The exported functions of builtins-wasm: their name, stub and type.
-    pub(super) fn exports(&self) -> impl Iterator<Item = (&str, FunctionId, &'static Signature)> {
-        let rust = &*RUST_MODULE;
-        self.stubs.iter().map(|&(index, id)| {
-            let function = rust.function(index).expect("defined function");
-            (
-                function.export.as_deref().expect("exported function"),
-                id,
-                rust.type_(function.type_),
-            )
-        })
+    /// The stub of the function that builtins-wasm exports as `name`.
+    pub(super) fn function(&self, name: &str) -> FunctionId {
+        self.stubs
+            .get(name)
+            .unwrap_or_else(|| panic!("rust builtin \"{name}\" to be available"))
+            .1
     }
 
     /// Eliminates the dead code of `module` and declares in it the items of
@@ -523,7 +522,7 @@ impl Linker {
         let alive: HashSet<FunctionId> = module.funcs.iter().map(|f| f.id()).collect();
         let stubs: HashMap<u32, FunctionId> = self
             .stubs
-            .into_iter()
+            .into_values()
             .filter(|(_, id)| alive.contains(id))
             .collect();
         let memory_alive = module.memories.iter().any(|m| m.id() == self.memory);

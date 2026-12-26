@@ -193,13 +193,6 @@ const RUST: &[&str] = &[
 ];
 
 impl<'a> Generator<'a> {
-    /// The functions of `builtins-wasm` that the program can call, by name.
-    pub(super) fn register_rust_functions(&mut self) {
-        for (name, id, _) in self.linker.exports() {
-            let _ = self.rust_functions.insert(name.into(), id);
-        }
-    }
-
     /// Checks the external functions of the main module.
     pub(super) fn validate_externals(&mut self) -> Result<(), Error> {
         for function in &self.program.module.definitions.functions {

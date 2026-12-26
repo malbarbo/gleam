@@ -149,10 +149,7 @@ impl<'a> Generator<'a> {
     }
 
     pub(super) fn function_rust(&self, name: &str) -> FunctionId {
-        *self
-            .rust_functions
-            .get(name)
-            .unwrap_or_else(|| panic!("rust builtin \"{name}\" to be available"))
+        self.linker.function(name)
     }
 
     /// The glue of the Rust function `name` with the Gleam type `fn_type`,
