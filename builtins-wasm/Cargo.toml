@@ -10,10 +10,18 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
+# The parsing of `float_parse` without std.
 fast-float2 = { version = "0.2.4", default-features = false }
+# The text of `int_to_string`, of `_i32_to_str` and `_i64_to_str`, of the
+# exponent of `float_to_string` and of the line in the panic handler.
 itoa = "1.0.15"
+# log, exp, sin, cos, atan2 and hypot, as no_std has no math (pow is in
+# `src/pow.rs`); its default feature `arch` gives the wasm32 float
+# instructions.
 libm = "0.2.16"
+# The shortest digits of `float_to_string`.
 ryu = "1.0.23"
+# The graphemes of the string builtins (`src/text.rs`).
 unicode-segmentation = "1.13.2"
 
 # The imports of WASI, which only the modules for wasm use.
