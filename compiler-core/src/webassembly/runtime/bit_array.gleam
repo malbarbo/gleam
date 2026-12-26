@@ -1012,7 +1012,9 @@ pub fn bit_array_slice(
     True -> #(position + length, position)
     False -> #(position, position + length)
   }
-  case from < 0 || to * 8 > bits.end - bits.start {
+  case
+    from < 0 || to < from || to > bitwise_shift_right(bits.end - bits.start, 3)
+  {
     True -> Error(Nil)
     False -> {
       let start = bits.start + from * 8

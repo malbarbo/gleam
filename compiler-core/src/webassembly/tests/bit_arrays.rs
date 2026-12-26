@@ -1563,6 +1563,33 @@ pub fn main() {
     );
 }
 
+/// A slice whose end in bits does not fit in the `Int` is refused, as on
+/// Erlang and JavaScript.
+#[test]
+fn slice_out_of_range() {
+    let slice = r#"
+@external(webassembly, "builtins", "bit_array_slice")
+fn slice(x: BitArray, position: Int, length: Int) -> Result(BitArray, Nil)
+"#;
+    super::run_ok(&format!(
+        r#"{slice}
+pub fn main() {{
+  let assert Error(Nil) = slice(<<1, 2, 3>>, 268_435_456, 1)
+  let assert Ok(<<2, 3>>) = slice(<<1, 2, 3>>, 1, 2)
+}}
+"#
+    ));
+    super::run_ok_i64(&format!(
+        r#"{slice}
+pub fn main() {{
+  let assert Error(Nil) = slice(<<1, 2, 3>>, 1_152_921_504_606_846_976, 1)
+  let assert Error(Nil) = slice(<<1, 2, 3>>, 9_223_372_036_854_775_807, 1)
+  let assert Ok(<<2, 3>>) = slice(<<1, 2, 3>>, 1, 2)
+}}
+"#
+    ));
+}
+
 /// A literal size times its unit that does not fit in the `Int` gives what
 /// the same size from a variable gives, and so does a sum of literal sizes.
 #[test]
