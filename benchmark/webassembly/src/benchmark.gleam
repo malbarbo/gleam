@@ -204,6 +204,11 @@ fn dicts() -> Nil {
   run(name("group"), fn() { list.group(numbers, fn(n) { n.0 % 10 }) })
 }
 
+/// A plain object of the host with `keys` keys, of which `name` and `age` are
+/// the ones that `person` reads.
+@external(webassembly, "./host.mjs", "object")
+fn host_object(keys: Int) -> dynamic.Dynamic
+
 fn dynamics() -> Nil {
   let name = fn(name) { "dynamic " <> name }
   let int = dynamic.int(1)
@@ -248,6 +253,13 @@ fn dynamics() -> Nil {
     decode.run(int, decode.optional(decode.int))
   })
   run(name("decode record"), fn() { decode.run(record, person) })
+  // `decode.field` of an object of the host, whose time depends on its keys.
+  list.each([2, 102, 1002], fn(keys) {
+    let object = host_object(keys)
+    run(name("decode host record " <> int.to_string(keys)), fn() {
+      decode.run(object, person)
+    })
+  })
 }
 
 fn uris(ascii: String, mixed: String) -> Nil {
