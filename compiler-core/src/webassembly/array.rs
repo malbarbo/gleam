@@ -518,25 +518,22 @@ impl<'a> Generator<'a> {
         let array = self.wasm_local(array_vt);
         // locals
         let i = self.wasm_local(ValType::I32);
+        let len = self.wasm_local(ValType::I32);
         let h = self.wasm_local(ValType::I32);
         let mut function = Function::new(self, "_hash_array", &[array], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions
             .i32_const(SEED)
             .local_set(h)
-            .loop_until(
-                |done| {
-                    let _ = done.local_get(i).local_get(array).array_len().i32_ge_u();
-                },
-                |loop_s| {
-                    let _ = loop_s
-                        .hash_combine(h, |item| {
-                            let _ = item.local_get(array).local_get(i).array_get(array_id);
-                            self.push_hash(item, hash);
-                        })
-                        .i32_inc(i);
-                },
-            )
+            .local_get(array)
+            .array_len()
+            .local_set(len)
+            .for_index(i, len, |loop_s| {
+                let _ = loop_s.hash_combine(h, |item| {
+                    let _ = item.local_get(array).local_get(i).array_get(array_id);
+                    self.push_hash(item, hash);
+                });
+            })
             .local_get(h)
             .call(mix);
         function.finish(self)
@@ -553,6 +550,7 @@ impl<'a> Generator<'a> {
         // locals
         let dest = self.wasm_local(ValType::I32);
         let i = self.wasm_local(ValType::I32);
+        let len = self.wasm_local(ValType::I32);
         // return I32 - number of written bytes
         let mut function = Function::new(self, "_repr_array", &[array, ptr], &[ValType::I32]);
         #[rustfmt::skip]
@@ -562,25 +560,22 @@ impl<'a> Generator<'a> {
             .local_set(dest)
             .write_byte(dest, b'#')
             .write_byte(dest, b'(')
-            .loop_until(
-                |done| {
-                    let _ = done.local_get(i).local_get(array).array_len().i32_ge_u();
-                },
-                |loop_s| {
-                    let _ = loop_s
-                        .local_get(i)
-                        .if_(|then_s| {
-                            let _ = then_s.write_byte(dest, b',').write_byte(dest, b' ');
-                        })
-                        .local_get(array)
-                        .local_get(i)
-                        .array_get(array_id)
-                        .local_get(dest)
-                        .call(element_repr)
-                        .advance(dest)
-                        .i32_inc(i);
-                },
-            )
+            .local_get(array)
+            .array_len()
+            .local_set(len)
+            .for_index(i, len, |loop_s| {
+                let _ = loop_s
+                    .local_get(i)
+                    .if_(|then_s| {
+                        let _ = then_s.write_byte(dest, b',').write_byte(dest, b' ');
+                    })
+                    .local_get(array)
+                    .local_get(i)
+                    .array_get(array_id)
+                    .local_get(dest)
+                    .call(element_repr)
+                    .advance(dest);
+            })
             .write_byte(dest, b')')
             .local_get(dest)
             .local_get(ptr)
