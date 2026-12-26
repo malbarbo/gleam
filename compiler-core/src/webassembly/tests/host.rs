@@ -6,22 +6,6 @@ use std::fmt::Write;
 use super::runtime::DICT;
 use crate::config::{WasmFloat, WasmInt, WasmString, WebAssemblyConfig};
 
-/// The function imports of `wasm`, as `(module, name)`.
-fn function_imports(wasm: &[u8]) -> Vec<(String, String)> {
-    let mut imports = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        if let Ok(wasmparser::Payload::ImportSection(reader)) = payload {
-            for import in reader.into_imports() {
-                let import = import.expect("an import");
-                if matches!(import.ty, wasmparser::TypeRef::Func(_)) {
-                    imports.push((import.module.to_string(), import.name.to_string()));
-                }
-            }
-        }
-    }
-    imports
-}
-
 fn host_imports(src: &str, deps: Vec<(&str, &str, &str)>) -> Vec<(String, String)> {
     let wasm = super::compile_wasm_in(
         "thepackage",
@@ -29,7 +13,7 @@ fn host_imports(src: &str, deps: Vec<(&str, &str, &str)>) -> Vec<(String, String
         deps,
         super::wasm_config(WasmInt::I32, WasmFloat::F64),
     );
-    function_imports(&wasm)
+    super::wasm_function_imports(&wasm)
         .into_iter()
         .filter(|(module, _)| module != "wasi_snapshot_preview1" && module != "gleam:js")
         .collect()
@@ -230,17 +214,11 @@ pub fn id(a: a) -> a
         vec![],
         super::wasm_config(WasmInt::I32, WasmFloat::F64),
     );
-    let mut exports = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        if let Ok(wasmparser::Payload::ExportSection(reader)) = payload {
-            for export in reader {
-                let export = export.expect("an export");
-                if export.kind == wasmparser::ExternalKind::Func {
-                    exports.push(export.name.to_string());
-                }
-            }
-        }
-    }
+    let exports: Vec<_> = super::wasm_exports(&wasm)
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == wasmparser::ExternalKind::Func)
+        .map(|(name, ..)| name)
+        .collect();
     assert_eq!(exports, vec!["add", "nothing_test"]);
 }
 
@@ -277,17 +255,11 @@ pub type Size {
 "#,
         )],
     );
-    let mut exports = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        if let Ok(wasmparser::Payload::ExportSection(reader)) = payload {
-            for export in reader {
-                let export = export.expect("an export");
-                if export.kind == wasmparser::ExternalKind::Global {
-                    exports.push(export.name.to_string());
-                }
-            }
-        }
-    }
+    let mut exports: Vec<_> = super::wasm_exports(&wasm)
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == wasmparser::ExternalKind::Global)
+        .map(|(name, ..)| name)
+        .collect();
     exports.sort();
     assert_eq!(exports, vec!["Green", "Red", "answer", "greeting"]);
 }

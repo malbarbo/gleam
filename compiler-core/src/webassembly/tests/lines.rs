@@ -99,20 +99,9 @@ fn offsets_are_calls() {
     let wasm = compile_wasm_in(TEST_PACKAGE, SRC, vec![], with_lines());
     let lines = Lines::of(&wasm).expect("section");
     let mut calls = HashSet::new();
-    let mut index = 0;
+    let mut index = super::wasm_function_imports(&wasm).len() as u32;
     for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::ImportSection(imports) = payload {
-            index += imports
-                .into_imports()
-                .filter(|import| {
-                    matches!(
-                        import.as_ref().expect("valid wasm").ty,
-                        wasmparser::TypeRef::Func(_)
-                    )
-                })
-                .count() as u32;
-        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("valid wasm") {
             let start = body.range().start;
             let mut reader = body.get_operators_reader().expect("valid wasm");
             while !reader.eof() {

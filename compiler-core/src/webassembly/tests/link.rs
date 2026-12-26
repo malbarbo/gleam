@@ -18,12 +18,6 @@ pub fn main() {
 }
 "#;
 
-fn validate(wasm: &[u8]) {
-    let _ = wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
-        .validate_all(wasm)
-        .expect("valid wasm");
-}
-
 /// Whether `wasm` has a section with the given id.
 fn has_section(wasm: &[u8], id: u8) -> bool {
     wasmparser::Parser::new(0).parse_all(wasm).any(|payload| {
@@ -42,7 +36,7 @@ fn builtins_run() {
 #[test]
 fn builtins_have_their_code() {
     let wasm = compile_wasm(BUILTINS, vec![]);
-    validate(&wasm);
+    super::validate_wasm(&wasm);
     let mut operators = 0;
     for_each_operator(&wasm, |name, _| {
         if name == "string_lowercase" {
@@ -64,7 +58,7 @@ fn builtins_are_the_same_in_every_compilation() {
 #[test]
 fn module_without_builtins_has_none_of_their_items() {
     let wasm = compile_wasm("pub fn main() { 1 + 2 }", vec![]);
-    validate(&wasm);
+    super::validate_wasm(&wasm);
     for (id, section) in [(2, "import"), (4, "table")] {
         assert!(!has_section(&wasm, id), "{section} section");
     }

@@ -453,6 +453,43 @@ pub fn wasm_function_names(wasm_bytes: &[u8]) -> Vec<String> {
     names.map(|(_, name)| name).collect()
 }
 
+/// The exports of the wasm binary, as `(name, kind, index)`.
+pub fn wasm_exports(wasm_bytes: &[u8]) -> Vec<(String, wasmparser::ExternalKind, u32)> {
+    let mut exports = vec![];
+    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
+        if let wasmparser::Payload::ExportSection(reader) = payload.expect("valid wasm") {
+            for export in reader {
+                let export = export.expect("valid wasm");
+                exports.push((export.name.to_string(), export.kind, export.index));
+            }
+        }
+    }
+    exports
+}
+
+/// The function imports of the wasm binary, as `(module, name)`.
+pub fn wasm_function_imports(wasm_bytes: &[u8]) -> Vec<(String, String)> {
+    let mut imports = vec![];
+    for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
+        if let wasmparser::Payload::ImportSection(reader) = payload.expect("valid wasm") {
+            for import in reader.into_imports() {
+                let import = import.expect("valid wasm");
+                if matches!(import.ty, wasmparser::TypeRef::Func(_)) {
+                    imports.push((import.module.to_string(), import.name.to_string()));
+                }
+            }
+        }
+    }
+    imports
+}
+
+/// Validates the wasm binary with all the features of wasmparser.
+pub fn validate_wasm(wasm_bytes: &[u8]) {
+    let _ = wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
+        .validate_all(wasm_bytes)
+        .expect("valid wasm");
+}
+
 /// The names of the globals in the wasm binary.
 pub fn wasm_global_names(wasm_bytes: &[u8]) -> Vec<String> {
     let mut names = vec![];
@@ -501,20 +538,9 @@ pub fn count_ref_calls(wasm_bytes: &[u8]) -> usize {
 /// of the function that contains it.
 pub fn for_each_operator(wasm_bytes: &[u8], mut f: impl FnMut(&str, wasmparser::Operator<'_>)) {
     let names: HashMap<_, _> = indexed_function_names(wasm_bytes).into_iter().collect();
-    let mut index = 0;
+    let mut index = wasm_function_imports(wasm_bytes).len() as u32;
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::ImportSection(imports) = payload {
-            index += imports
-                .into_imports()
-                .filter(|import| {
-                    matches!(
-                        import.as_ref().expect("valid wasm").ty,
-                        wasmparser::TypeRef::Func(_)
-                    )
-                })
-                .count() as u32;
-        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("valid wasm") {
             let name = names.get(&index).map_or("", String::as_str);
             let mut reader = body.get_operators_reader().expect("valid wasm");
             while !reader.eof() {

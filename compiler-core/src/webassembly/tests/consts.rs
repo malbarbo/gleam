@@ -609,33 +609,18 @@ pub fn main() {
 /// The operators of the body of the function that the module `wasm` exports
 /// as `name`.
 fn exported_body(wasm: &[u8], name: &str) -> Vec<String> {
-    let mut index = None;
-    let mut imports = 0;
+    let imports = super::wasm_function_imports(wasm).len();
+    let (_, _, index) = super::wasm_exports(wasm)
+        .into_iter()
+        .find(|(export, kind, _)| export == name && *kind == wasmparser::ExternalKind::Func)
+        .expect("the exported function");
     let mut bodies = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::ImportSection(reader) = payload {
-            imports += reader
-                .into_imports()
-                .filter(|import| {
-                    matches!(
-                        import.as_ref().expect("valid wasm").ty,
-                        wasmparser::TypeRef::Func(_)
-                    )
-                })
-                .count();
-        } else if let wasmparser::Payload::ExportSection(reader) = payload {
-            for export in reader {
-                let export = export.expect("valid wasm");
-                if export.name == name && export.kind == wasmparser::ExternalKind::Func {
-                    index = Some(export.index as usize);
-                }
-            }
-        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("valid wasm") {
             bodies.push(body);
         }
     }
-    let index = index.expect("the exported function") - imports;
+    let index = index as usize - imports;
     let mut reader = bodies
         .get(index)
         .expect("the body of the exported function")

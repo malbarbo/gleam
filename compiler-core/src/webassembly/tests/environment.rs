@@ -32,12 +32,6 @@ fn imports(wasm: &[u8]) -> Vec<(String, String, String, String)> {
     imports
 }
 
-fn validate(wasm: &[u8]) {
-    let _ = wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
-        .validate_all(wasm)
-        .expect("a valid module");
-}
-
 fn environment_imports(src: &str, int: WasmInt) -> Vec<(String, String, String, String)> {
     let wasm = super::compile_wasm_in(
         "thepackage",
@@ -180,16 +174,9 @@ pub fn main() { tick() }
         .filter(|module| module != "env" && module != "wasi_snapshot_preview1")
         .collect();
     assert_eq!(modules, Vec::<String>::new());
-    let mut memory = false;
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        if let Ok(wasmparser::Payload::ExportSection(reader)) = payload {
-            for export in reader {
-                let export = export.expect("an export");
-                memory |=
-                    export.name == "memory" && export.kind == wasmparser::ExternalKind::Memory;
-            }
-        }
-    }
+    let memory = super::wasm_exports(&wasm)
+        .into_iter()
+        .any(|(name, kind, _)| name == "memory" && kind == wasmparser::ExternalKind::Memory);
     assert!(memory);
 }
 
@@ -288,7 +275,7 @@ pub fn main() { #(tick(), env.tick("a")) }
         vec![("thepackage", "env", "pub fn tick(x: String) { x }")],
         super::wasm_config(WasmInt::I64, WasmFloat::F64),
     );
-    validate(&wasm);
+    super::validate_wasm(&wasm);
 }
 
 /// Two externals may give a function of the environment different types.
@@ -308,7 +295,7 @@ pub fn main() { #(f1(1), f2(2.0)) }
         vec![],
         super::wasm_config(WasmInt::I64, WasmFloat::F64),
     );
-    validate(&wasm);
+    super::validate_wasm(&wasm);
     let imports: Vec<_> = imports(&wasm)
         .into_iter()
         .filter(|(module, ..)| module == "env")

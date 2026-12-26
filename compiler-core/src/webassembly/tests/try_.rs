@@ -169,14 +169,9 @@ fn try_imports_wasm_try() {
         vec![],
         WebAssemblyConfig::default(),
     );
-    let imports: Vec<_> = wasmparser::Parser::new(0)
-        .parse_all(&wasm)
-        .filter_map(|payload| match payload {
-            Ok(wasmparser::Payload::ImportSection(reader)) => Some(reader),
-            _ => None,
-        })
-        .flat_map(|reader| reader.into_imports().flatten())
-        .map(|import| format!("{}.{}", import.module, import.name))
+    let imports: Vec<_> = super::wasm_function_imports(&wasm)
+        .into_iter()
+        .map(|(module, name)| format!("{module}.{name}"))
         .collect();
     assert!(imports.contains(&"env.wasm_try".to_string()), "{imports:?}");
 }

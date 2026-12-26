@@ -427,14 +427,10 @@ pub fn main() {
 }
 "#;
     let wasm = compile_wasm(&format!("{FOLD}\n{src}"), vec![]);
-    let mut exports = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        if let wasmparser::Payload::ExportSection(section) = payload.expect("valid wasm") {
-            for export in section {
-                exports.push(export.expect("valid export").name.to_string());
-            }
-        }
-    }
+    let exports: Vec<_> = super::wasm_exports(&wasm)
+        .into_iter()
+        .map(|(name, ..)| name)
+        .collect();
     assert!(exports.contains(&"apply".to_string()), "{exports:?}");
     assert!(
         exports.iter().all(|name| !name.contains('$')),

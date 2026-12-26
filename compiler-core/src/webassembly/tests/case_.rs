@@ -6,12 +6,9 @@ use super::run_ok;
 /// Count the number of locals (not params) in a wasm function.
 fn wasm_func_local_count(wasm_bytes: &[u8], func_name: &str) -> u32 {
     let mut local_counts: Vec<u32> = vec![];
-    let mut import_count = 0u32;
+    let import_count = super::wasm_function_imports(wasm_bytes).len() as u32;
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
-        let payload = payload.expect("valid wasm");
-        if let wasmparser::Payload::ImportSection(section) = payload {
-            import_count = section.count();
-        } else if let wasmparser::Payload::CodeSectionEntry(body) = payload {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("valid wasm") {
             let count: u32 = body
                 .get_locals_reader()
                 .expect("valid wasm")

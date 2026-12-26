@@ -200,19 +200,10 @@ fn limit_is_exported() {
         vec![],
         fail(100),
     );
-    let exports: Vec<_> = wasmparser::Parser::new(0)
-        .parse_all(&wasm)
-        .filter_map(|payload| {
-            if let wasmparser::Payload::ExportSection(reader) = payload.expect("a valid module") {
-                Some(reader)
-            } else {
-                None
-            }
-        })
-        .flatten()
-        .map(|export| export.expect("an export"))
-        .filter(|export| export.kind == wasmparser::ExternalKind::Global)
-        .map(|export| export.name.to_string())
+    let exports: Vec<_> = super::wasm_exports(&wasm)
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == wasmparser::ExternalKind::Global)
+        .map(|(name, ..)| name)
         .collect();
     assert_eq!(exports, vec!["_stack_limit"]);
 }
