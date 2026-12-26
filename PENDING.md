@@ -43,10 +43,6 @@ What is open, one line each, with where its detail lives.
   allocates the key, the `Ok(Ok(value))` of `dynamic_index` and `Found`.
   Measure with the item above before a `dynamic_kind` or a flat
   `dynamic_index`.
-- **`string.split_once` of `gleam-stdlib`** could take the upstream shape, one
-  JavaScript external and `erl_split_once` with a WebAssembly body over
-  `text.split_once`; plan 008 kept the fork's, and that body builds a list of
-  two per call, so measure first.
 - **`classify_dynamic` of `gleam_stdlib.mjs`** spells out the int test of
   `BigInt` instead of calling `is_int`.
 - **The JavaScript tests of `gleam-stdlib` warn** that two ints of
@@ -79,8 +75,6 @@ What is open, one line each, with where its detail lives.
   `int_bitwise_*`, could take the upstream shape and names, with a WebAssembly
   line. Check first that sgleam imports none of the fork's names, and keep a
   fork name where the body differs for `BigInt`.
-- **`string_tree.is_empty` of `gleam-stdlib`** keeps the fork's body:
-  `09b1839` measured the upstream one at 3.7 ns against 0.3 ns.
 
 ## Bugs
 
