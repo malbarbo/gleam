@@ -28,10 +28,6 @@ impl Instructions<'_, '_> {
 pub(super) struct Closures {
     /// The closure singleton of each code function.
     globals: HashMap<FunctionId, GlobalId>,
-    /// The closure singleton of each function used as a value, by the
-    /// qualified name of its type: an external with a generic signature has
-    /// one function for all its types.
-    functions: HashMap<(FunctionId, EcoString), GlobalId>,
     /// The closure code of each function used as a value, by the qualified
     /// name of its type and the number of its first params that are captures.
     adapters: HashMap<(FunctionId, EcoString, usize), FunctionId>,
@@ -167,15 +163,9 @@ impl<'a> Generator<'a> {
     /// an adapter that drops the closure param.
     pub(super) fn closure_of(&mut self, function: FunctionId, type_: &Arc<Type>) -> GlobalId {
         let (arguments, return_) = type_.fn_types().expect("function type");
-        let (name, closure) = self.named_closure_type(arguments, return_);
-        let key = (function, name);
-        if let Some(global) = self.closures.functions.get(&key) {
-            return *global;
-        }
+        let closure = self.closure_type(arguments, return_);
         let code = self.function_closure_adapter(function, type_, &[]);
-        let global = self.closure_global(code, &closure);
-        let _ = self.closures.functions.insert(key, global);
-        global
+        self.closure_global(code, &closure)
     }
 
     /// Pushes the closure of `closure_of`.
