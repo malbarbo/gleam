@@ -128,8 +128,8 @@ formatting would bring `core::fmt` into the module.
 | Export | Gleam type | Notes |
 |---|---|---|
 | `float_parse` | `fn(String) -> Result(Float, Nil)` | grammar `[+-]?[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`; overflow to infinity is `Error` |
-| `float_to_string` | `fn(Float) -> String` | shortest round-trip digits (ryu; of the `f32` value when `Float` is 32 bits); same text as `float_to_string` in `gleam_stdlib.mjs`: ECMAScript `Number#toString` layout (exponent form when the decimal exponent is `>= 21` or `< -6`), `+` of the exponent removed, `.0` added before the `e` or at the end when there is no `.` (`1.0e21`, `1.0e-7`, `100.0`); the one difference is `-0.0`, which gives `"-0.0"` (JavaScript gives `"0.0"`); NaN and infinities, which Gleam cannot build, give `NaN.0`, `Infinity.0`, `-Infinity.0` as the JavaScript code does |
-| `float_power` | `fn(Float, Float) -> Float` | `libm::pow` |
+| `float_to_string` | `fn(Float) -> String` | shortest round-trip digits (ryu; of the `f32` value when `Float` is 32 bits); same text as `float_to_string` in `gleam_stdlib.mjs`: ECMAScript `Number#toString` layout (exponent form when the decimal exponent is `>= 21` or `< -6`), `+` of the exponent removed, `.0` added before the `e` or at the end when there is no `.` (`1.0e21`, `1.0e-7`, `100.0`); `-0.0` gives `"0.0"`, as in JavaScript; NaN and infinities, which Gleam cannot build, give `NaN.0`, `Infinity.0`, `-Infinity.0` as the JavaScript code does |
+| `float_power` | `fn(Float, Float) -> Float` | `pow` of Arm's optimized-routines (`src/pow.rs`), as in glibc and musl |
 | `float_logarithm` | `fn(Float) -> Float` | `libm::log` |
 | `float_exponential` | `fn(Float) -> Float` | `libm::exp` |
 | `float_sin` / `float_cos` | `fn(Float) -> Float` | `libm::sin`, `libm::cos` |

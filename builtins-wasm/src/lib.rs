@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2025 The Gleam contributors
 
 //! Runtime of the WebAssembly backend. See `ABI.md` for the contract with the
-//! code generator. The functions doing the actual work live in `num` and
-//! `text` and are plain Rust, tested natively; the exports below only move
-//! values in and out of linear memory.
+//! code generator. The functions doing the actual work live in `num`, `pow`
+//! and `text` and are plain Rust, tested natively; the exports below only
+//! move values in and out of linear memory.
 
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
 
