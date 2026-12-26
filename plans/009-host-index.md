@@ -5,20 +5,22 @@
 
 # An index hook for the values of the host
 
-Status: reviewed, on 2026-12-26, against 9d33c3ea0, by two subagents.
+Status: in progress, from 8cc07054b
 
-One reviewed the design and the process against the code and
-`AGENTS.md`: the hooks `fields` and `index` became one generated function
-with an enum `JsHook`, made first in a refactor, the closure of `String` was
-kept as the mechanism `js_dynamic_with` already uses, the new tests, the
-refactor and the review got steps of their own, and "Checks" and the details
-of the benchmark were added. The other reviewed the semantics and the scope against the code, sgleam and
-node: `bare_index` and `index` became `lookup_field`, the scope names sgleam's
-`Loaded` and its refusal of unknown imports, "Semantics" was added with the
-two cases where the result changes (a throwing getter of another key, a key
-with a lone surrogate), and the tests gained the key `"0"` with an int key,
-`toString`, `__proto__`, `undefined`, a getter and a null-prototype object,
-all checked to pass on the code of today.
+It was reviewed on 2026-12-26, against 9d33c3ea0 by two subagents. One
+reviewed the design and the process against the code and `AGENTS.md`: the
+hooks `fields` and `index` became one generated function with an enum
+`JsHook`, made first in a refactor, the closure of `String` was kept as the
+mechanism `js_dynamic_with` already uses, the new tests, the refactor and
+the review got steps of their own, and "Checks" and the details of the
+benchmark were added. The other reviewed the semantics and the scope against
+the code, sgleam and node: `bare_index` and `index` became `lookup_field`,
+the scope names sgleam's `Loaded` and its refusal of unknown imports,
+"Semantics" was added with the two cases where the result changes (a
+throwing getter of another key, a key with a lone surrogate), and the tests
+gained the key `"0"` with an int key, `toString`, `__proto__`, `undefined`,
+a getter and a null-prototype object, all checked to pass on the code of
+today.
 
 This is the item "`dynamic_index` of a host object" of `PENDING.md`.
 
