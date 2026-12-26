@@ -61,6 +61,10 @@ What is open, one line each, with where its detail lives.
   before `record_return` knows what `make` returns, so `f(n)(5)` calls the
   result through its closure. Rare; a fix would find the returned identity
   before the body, or generate the specialization again.
+- **The sum of the segment sizes of a bit array** is a plain `int_add`, so
+  under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
+  `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and
+  traps, from a literal or a variable size.
 
 ## Checks
 
