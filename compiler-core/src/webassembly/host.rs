@@ -41,6 +41,29 @@ pub(super) enum Direction {
     FromJs,
 }
 
+/// A hook of the table of a boxed value of the host type, which the function
+/// `js_<name>_with` of `runtime/js.gleam` does (see `code_js_hook`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum JsHook {
+    /// `fields`, the properties of a plain object (see `js_fields_with`).
+    Fields,
+}
+
+impl JsHook {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            JsHook::Fields => "fields",
+        }
+    }
+
+    /// The params of the hook after the value, and its result.
+    fn signature(self) -> (Vec<Arc<Type>>, Arc<Type>) {
+        match self {
+            JsHook::Fields => (vec![], dynamic_fields_type()),
+        }
+    }
+}
+
 /// How a value is converted.
 enum Conversion {
     /// It crosses as it is.
@@ -639,34 +662,54 @@ impl<'a> Generator<'a> {
         (closures, types)
     }
 
-    /// The hook `fields` of the table of a boxed value of the host type
-    /// `type_`: `fn(AnyRef) -> Result(Dict(Dynamic, Dynamic), Nil)`, the
-    /// properties of a plain object (see `js_fields_with`).
-    pub(super) fn function_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
-        let fields_type = dynamic_fields_type();
+    /// The function of the hook `hook` of the table of a boxed value of the
+    /// host type `type_`.
+    pub(super) fn function_js_hook(&mut self, type_: &Arc<Type>, hook: JsHook) -> FunctionId {
+        let (params, result) = hook.signature();
+        let params = iter::once(ANYREF)
+            .chain(params.iter().map(|param| self.val_type(param)))
+            .collect();
         let generated =
-            GeneratedFunction::JsFields(self.val_type(&fields_type), TypeKey::new(type_));
+            GeneratedFunction::JsHook(hook, params, self.val_type(&result), TypeKey::new(type_));
         let type_ = type_.clone();
-        self.function_generated(generated, |s| s.code_js_fields(&type_))
+        self.function_generated(generated, |s| s.code_js_hook(&type_, hook))
     }
 
-    fn code_js_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
+    /// Unboxes the value and calls `js_<name>_with` of the runtime with it,
+    /// the other params of the hook, and the closures that read a value of the
+    /// host as a `Dynamic`.
+    fn code_js_hook(&mut self, type_: &Arc<Type>, hook: JsHook) -> FunctionId {
         let (closures, closure_types) = self.js_dynamic_from_closures();
-        let fields_type = dynamic_fields_type();
-        let fields = self.function_runtime(
+        let (params, result) = hook.signature();
+        let runtime = self.function_runtime(
             JS_MODULE,
-            "js_fields_with",
-            iter::once(js_value_type()).chain(closure_types).collect(),
-            fields_type.clone(),
+            &format!("js_{}_with", hook.name()),
+            iter::once(js_value_type())
+                .chain(params.iter().cloned())
+                .chain(closure_types)
+                .collect(),
+            result.clone(),
         );
-        let fields_vt = self.val_type(&fields_type);
+        let result = self.val_type(&result);
         // params
         let value = self.wasm_local(ANYREF);
-        let mut function = Function::new(self, "_js_fields", &[value], &[fields_vt]);
+        let params: Vec<_> = params
+            .iter()
+            .map(|param| {
+                let val_type = self.val_type(param);
+                self.wasm_local(val_type)
+            })
+            .collect();
+        let locals: Vec<_> = iter::once(value).chain(params.iter().copied()).collect();
+        let name = format!("_js_{}", hook.name());
+        let mut function = Function::new(self, &name, &locals, &[result]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
-        let _ = instructions.call_with_closures(fields, closures);
+        for param in params {
+            let _ = instructions.local_get(param);
+        }
+        let _ = instructions.call_with_closures(runtime, closures);
         function.finish(self)
     }
 

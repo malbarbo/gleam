@@ -418,10 +418,10 @@ impl<'a> Generator<'a> {
     }
 
     /// The function of the fields of a boxed value of type `type_`. Only a value
-    /// of the host has them, see `function_js_fields`.
+    /// of the host has them, see `js_fields_with`.
     fn function_dynamic_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
         if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
-            self.function_js_fields(type_)
+            self.function_js_hook(type_, JsHook::Fields)
         } else {
             self.function_runtime(
                 DYNAMIC_MODULE,

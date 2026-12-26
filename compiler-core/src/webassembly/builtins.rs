@@ -40,9 +40,9 @@ pub(super) enum GeneratedFunction {
     /// back, with the representation of `T` (see `host.rs`).
     ToJs(ValType, TypeKey),
     FromJs(ValType, TypeKey),
-    /// The hook `fields` of the table of a boxed value of the host type `T`,
-    /// with the representation of its result.
-    JsFields(ValType, TypeKey),
+    /// A hook of the table of a boxed value of the host type `T`, with its
+    /// params and result.
+    JsHook(JsHook, Vec<ValType>, ValType, TypeKey),
     /// The function that JavaScript calls to call a closure of the function
     /// type `T`, and the code of the closures of `T` that call a JavaScript
     /// function, with their params and result (see `host.rs`).
@@ -85,7 +85,9 @@ impl GeneratedFunction {
             GeneratedFunction::ConstructorView(_, _, name) => format!("_view({name})").into(),
             GeneratedFunction::ToJs(_, name) => format!("_to_js({name})").into(),
             GeneratedFunction::FromJs(_, name) => format!("_from_js({name})").into(),
-            GeneratedFunction::JsFields(_, name) => format!("_js_fields({name})").into(),
+            GeneratedFunction::JsHook(hook, _, _, name) => {
+                format!("_js_{}({name})", hook.name()).into()
+            }
             GeneratedFunction::JsTrampoline(_, _, name) => format!("_js_trampoline({name})").into(),
             GeneratedFunction::JsCall(_, _, name) => format!("_js_call({name})").into(),
             GeneratedFunction::FailureCatch(_, _, name) => format!("failure_catch({name})").into(),
@@ -498,8 +500,8 @@ impl<'a> Generator<'a> {
             }
             GeneratedFunction::ToJs(val_type, _) => (vec![*val_type], vec![EXTERNREF]),
             GeneratedFunction::FromJs(val_type, _) => (vec![EXTERNREF], vec![*val_type]),
-            GeneratedFunction::JsFields(fields, _) => (vec![ANYREF], vec![*fields]),
-            GeneratedFunction::JsTrampoline(params, result, _)
+            GeneratedFunction::JsHook(_, params, result, _)
+            | GeneratedFunction::JsTrampoline(params, result, _)
             | GeneratedFunction::JsCall(params, result, _) => (params.clone(), vec![*result]),
             GeneratedFunction::FailureCatch(run, result, _)
             | GeneratedFunction::StackOverflowTry(run, result, _) => (vec![*run], vec![*result]),
