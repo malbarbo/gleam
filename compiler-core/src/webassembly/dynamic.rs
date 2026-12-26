@@ -136,27 +136,22 @@ impl<'a> Generator<'a> {
         let (_, type_) = fn_type.fn_types().expect("a function type");
         let type_ = self.represent(&type_);
         let name = match self.hooked_type(&type_) {
-            Some(RuntimeType::Bits) => Some("dynamic_to_bit_array"),
-            Some(_) => None,
-            None if type_.is_int() => Some("dynamic_to_int"),
-            None if type_.is_float() => Some("dynamic_to_float"),
-            None if type_.is_string() => Some("dynamic_to_string"),
-            None if type_.is_bool() => Some("dynamic_to_bool"),
-            None => None,
-        };
-        let Some(name) = name else {
-            self.record_error(|s| Error::UnsupportedUnsafeCast {
-                module: module.clone(),
-                location: function.location,
-                type_: s.type_pretty_name(&type_),
-            });
-            // The code is not used, see `function_generated`.
-            return self.function_runtime(
-                DYNAMIC_MODULE,
-                "dynamic_to_int",
-                vec![dynamic_type()],
-                type_::int(),
-            );
+            Some(RuntimeType::Bits) => "dynamic_to_bit_array",
+            None if type_.is_int() => "dynamic_to_int",
+            None if type_.is_float() => "dynamic_to_float",
+            None if type_.is_string() => "dynamic_to_string",
+            None if type_.is_bool() => "dynamic_to_bool",
+            _ => {
+                self.record_error(|s| Error::UnsupportedUnsafeCast {
+                    module: module.clone(),
+                    location: function.location,
+                    type_: s.type_pretty_name(&type_),
+                });
+                // The error stops the compilation, so the function never runs.
+                let params = [self.val_type(&dynamic_type())];
+                let results = [self.val_type(&type_)];
+                return self.code_never(&params, &results);
+            }
         };
         self.function_runtime(DYNAMIC_MODULE, name, vec![dynamic_type()], type_)
     }
