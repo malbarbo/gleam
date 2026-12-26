@@ -112,6 +112,40 @@ pub(super) fn dynamic_index_type() -> Arc<Type> {
     type_::result(type_::result(dynamic_type(), type_::nil()), type_::nil())
 }
 
+/// A hook of a `VTable` that only a value of the host has: the others get
+/// `dynamic_no_<name>` of `runtime/dynamic.gleam`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum TableHook {
+    /// `fields`, the fields of the value (see `js_fields_with`).
+    Fields,
+    /// `index`, one field of the value (see `js_index_with`).
+    Index,
+}
+
+impl TableHook {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            TableHook::Fields => "fields",
+            TableHook::Index => "index",
+        }
+    }
+
+    /// The params of the hook, of which the first is the `AnyRef` of the value.
+    pub(super) fn params(self) -> Vec<Arc<Type>> {
+        match self {
+            TableHook::Fields => vec![any_ref_type()],
+            TableHook::Index => vec![any_ref_type(), dynamic_type()],
+        }
+    }
+
+    pub(super) fn result(self) -> Arc<Type> {
+        match self {
+            TableHook::Fields => dynamic_fields_type(),
+            TableHook::Index => dynamic_index_type(),
+        }
+    }
+}
+
 impl<'a> Generator<'a> {
     /// The `dynamic_cast` external with the type `fn(T) -> Dynamic`.
     pub(super) fn function_dynamic_cast_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
@@ -392,14 +426,8 @@ impl<'a> Generator<'a> {
                 ),
                 type_::fn_(vec![any_ref.clone()], type_::string()),
             ),
-            (
-                self.function_dynamic_fields(type_),
-                type_::fn_(vec![any_ref.clone()], dynamic_fields_type()),
-            ),
-            (
-                self.function_dynamic_index(type_),
-                type_::fn_(vec![any_ref.clone(), dynamic_type()], dynamic_index_type()),
-            ),
+            self.dynamic_hook(type_, TableHook::Fields),
+            self.dynamic_hook(type_, TableHook::Index),
             {
                 let generated = GeneratedFunction::DynamicView(self.val_type(&reflection), key);
                 (
@@ -426,34 +454,20 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The function of the fields of a boxed value of type `type_`. Only a value
-    /// of the host has them, see `js_fields_with`.
-    fn function_dynamic_fields(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
-            self.function_js_hook(type_, JsHook::Fields)
+    /// The function of the hook `hook` of the table of a boxed value of type
+    /// `type_`, and its type.
+    fn dynamic_hook(&mut self, type_: &Arc<Type>, hook: TableHook) -> (FunctionId, Arc<Type>) {
+        let function = if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
+            self.function_js_hook(type_, hook)
         } else {
             self.function_runtime(
                 DYNAMIC_MODULE,
-                "dynamic_no_fields",
-                vec![any_ref_type()],
-                dynamic_fields_type(),
+                &format!("dynamic_no_{}", hook.name()),
+                hook.params(),
+                hook.result(),
             )
-        }
-    }
-
-    /// The function of the hook `index` of a boxed value of type `type_`. Only
-    /// a value of the host has fields, see `js_index_with`.
-    fn function_dynamic_index(&mut self, type_: &Arc<Type>) -> FunctionId {
-        if self.hooked_type(type_) == Some(RuntimeType::JsValue) {
-            self.function_js_hook(type_, JsHook::Index)
-        } else {
-            self.function_runtime(
-                DYNAMIC_MODULE,
-                "dynamic_no_index",
-                vec![any_ref_type(), dynamic_type()],
-                dynamic_index_type(),
-            )
-        }
+        };
+        (function, type_::fn_(hook.params(), hook.result()))
     }
 
     /// The closure of `dynamic_cast(T)`.

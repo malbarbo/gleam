@@ -87,7 +87,6 @@ use functions::*;
 use glue::*;
 use hash::*;
 use hooks::*;
-use host::JsHook;
 use instructions::*;
 use js_string::*;
 use kinds::ValueKind;

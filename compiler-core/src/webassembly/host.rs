@@ -41,29 +41,14 @@ pub(super) enum Direction {
     FromJs,
 }
 
-/// A hook of the table of a boxed value of the host type, which the function
-/// `js_<name>_with` of `runtime/js.gleam` does (see `code_js_hook`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(super) enum JsHook {
-    /// `fields`, the properties of a plain object (see `js_fields_with`).
-    Fields,
-    /// `index`, one property of a plain object (see `js_index_with`).
-    Index,
-}
-
-impl JsHook {
-    pub(super) fn name(self) -> &'static str {
+impl TableHook {
+    /// The types of the values that `js_<name>_with` of `runtime/js.gleam`
+    /// converts to the host, whose conversions it takes after the closures of
+    /// `js_dynamic_from_closures`.
+    fn to_js(self) -> Vec<Arc<Type>> {
         match self {
-            JsHook::Fields => "fields",
-            JsHook::Index => "index",
-        }
-    }
-
-    /// The params of the hook after the value, and its result.
-    fn signature(self) -> (Vec<Arc<Type>>, Arc<Type>) {
-        match self {
-            JsHook::Fields => (vec![], dynamic_fields_type()),
-            JsHook::Index => (vec![dynamic_type()], dynamic_index_type()),
+            TableHook::Fields => vec![],
+            TableHook::Index => vec![type_::string()],
         }
     }
 }
@@ -667,57 +652,55 @@ impl<'a> Generator<'a> {
     }
 
     /// The function of the hook `hook` of the table of a boxed value of the
-    /// host type `type_`.
-    pub(super) fn function_js_hook(&mut self, type_: &Arc<Type>, hook: JsHook) -> FunctionId {
-        let (params, result) = hook.signature();
-        let params = iter::once(ANYREF)
-            .chain(params.iter().map(|param| self.val_type(param)))
+    /// host type `type_`, which `js_<name>_with` of `runtime/js.gleam` does.
+    pub(super) fn function_js_hook(&mut self, type_: &Arc<Type>, hook: TableHook) -> FunctionId {
+        let params: Vec<_> = hook
+            .params()
+            .iter()
+            .map(|param| self.val_type(param))
             .collect();
+        let result = self.val_type(&hook.result());
         let generated =
-            GeneratedFunction::JsHook(hook, params, self.val_type(&result), TypeKey::new(type_));
+            GeneratedFunction::JsHook(hook, params.clone(), result, TypeKey::new(type_));
         let type_ = type_.clone();
-        self.function_generated(generated, |s| s.code_js_hook(&type_, hook))
+        self.function_generated(generated, |s| s.code_js_hook(&type_, hook, &params, result))
     }
 
     /// Unboxes the value and calls `js_<name>_with` of the runtime with it,
-    /// the other params of the hook, and the closures that read a value of the
-    /// host as a `Dynamic`, and for `index` the one that converts its key.
-    fn code_js_hook(&mut self, type_: &Arc<Type>, hook: JsHook) -> FunctionId {
+    /// the other params of the hook, the closures that read a value of the
+    /// host as a `Dynamic`, and those of `to_js`.
+    fn code_js_hook(
+        &mut self,
+        type_: &Arc<Type>,
+        hook: TableHook,
+        params: &[ValType],
+        result: ValType,
+    ) -> FunctionId {
         let (mut closures, mut closure_types) = self.js_dynamic_from_closures();
-        if hook == JsHook::Index {
-            let key_type = type_::fn_(vec![type_::string()], js_value_type());
-            let key = self.function_conversion(&type_::string(), Direction::ToJs);
-            closures.push(self.closure_of(key, &key_type));
-            closure_types.push(key_type);
+        for item in hook.to_js() {
+            let closure_type = type_::fn_(vec![item.clone()], js_value_type());
+            let function = self.function_conversion(&item, Direction::ToJs);
+            closures.push(self.closure_of(function, &closure_type));
+            closure_types.push(closure_type);
         }
-        let (params, result) = hook.signature();
         let runtime = self.function_runtime(
             JS_MODULE,
             &format!("js_{}_with", hook.name()),
             iter::once(js_value_type())
-                .chain(params.iter().cloned())
+                .chain(hook.params().into_iter().skip(1))
                 .chain(closure_types)
                 .collect(),
-            result.clone(),
+            hook.result(),
         );
-        let result = self.val_type(&result);
-        // params
-        let value = self.wasm_local(ANYREF);
-        let params: Vec<_> = params
-            .iter()
-            .map(|param| {
-                let val_type = self.val_type(param);
-                self.wasm_local(val_type)
-            })
-            .collect();
-        let locals: Vec<_> = iter::once(value).chain(params.iter().copied()).collect();
+        let locals: Vec<_> = params.iter().map(|param| self.wasm_local(*param)).collect();
         let name = format!("_js_{}", hook.name());
         let mut function = Function::new(self, &name, &locals, &[result]);
         let mut instructions = function.extend_instructions(self);
-        let _ = instructions.local_get(value);
+        let (value, rest) = locals.split_first().expect("the value of the hook");
+        let _ = instructions.local_get(*value);
         self.any_ref_box(type_).unbox_value(&mut instructions);
-        for param in params {
-            let _ = instructions.local_get(param);
+        for param in rest {
+            let _ = instructions.local_get(*param);
         }
         let _ = instructions.call_with_closures(runtime, closures);
         function.finish(self)

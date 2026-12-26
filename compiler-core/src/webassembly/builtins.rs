@@ -42,7 +42,7 @@ pub(super) enum GeneratedFunction {
     FromJs(ValType, TypeKey),
     /// A hook of the table of a boxed value of the host type `T`, with its
     /// params and result.
-    JsHook(JsHook, Vec<ValType>, ValType, TypeKey),
+    JsHook(TableHook, Vec<ValType>, ValType, TypeKey),
     /// The function that JavaScript calls to call a closure of the function
     /// type `T`, and the code of the closures of `T` that call a JavaScript
     /// function, with their params and result (see `host.rs`).
