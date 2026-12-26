@@ -309,14 +309,18 @@ pub fn main() {
 
 #[test]
 fn echo() {
-    run(r#"
+    let src = format!(
+        "{MAP}\n{}",
+        r#"
 pub fn main() {
   let n = 1
   let f = fn() { n }
   echo f
   Nil
 }
-"#);
+"#
+    );
+    assert_wasm_echo!(&src);
 }
 
 #[test]

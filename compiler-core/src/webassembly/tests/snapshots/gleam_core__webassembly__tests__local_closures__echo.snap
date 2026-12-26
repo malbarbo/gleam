@@ -1,0 +1,33 @@
+---
+source: compiler-core/src/webassembly/tests/local_closures.rs
+expression: "\nfn map(l: List(a), f: fn(a) -> b) -> List(b) {\n  case l {\n    [] -> []\n    [x, ..xs] -> [f(x), ..map(xs, f)]\n  }\n}\n\nfn id(x: a) -> a {\n  x\n}\n\nfn add(a: Int, b: Int) -> Int {\n  a + b\n}\n\n\npub fn main() {\n  let n = 1\n  let f = fn() { n }\n  echo f\n  Nil\n}\n"
+---
+----- SOURCE CODE
+
+fn map(l: List(a), f: fn(a) -> b) -> List(b) {
+  case l {
+    [] -> []
+    [x, ..xs] -> [f(x), ..map(xs, f)]
+  }
+}
+
+fn id(x: a) -> a {
+  x
+}
+
+fn add(a: Int, b: Int) -> Int {
+  a + b
+}
+
+
+pub fn main() {
+  let n = 1
+  let f = fn() { n }
+  echo f
+  Nil
+}
+
+
+----- STDERR
+src/my/mod.gleam:21
+//fn() { ... }
