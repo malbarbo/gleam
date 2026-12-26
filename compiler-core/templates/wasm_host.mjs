@@ -350,13 +350,14 @@ function inspect(value, seen = new Set()) {
   return text;
 }
 
-// `float_to_string` of `gleam_stdlib.mjs`.
+// `float_to_string` of this target: that of `gleam_stdlib.mjs`, but with
+// `NaN.0` and `Infinity.0` where it gives `//js(NaN)` and `//js(Infinity)`.
 function floatToString(float) {
   const text = float.toString().replace("+", "");
   if (text.includes(".")) return text;
   const index = text.indexOf("e");
   if (index >= 0) return text.slice(0, index) + ".0" + text.slice(index);
-  return Number.isInteger(float) ? text + ".0" : "//js(" + text + ")";
+  return text + ".0";
 }
 
 function inspectString(string) {

@@ -848,10 +848,11 @@ export const object = () => ({
 }
 
 /// The numbers inside a value of the host are shown as `string.inspect` of
-/// the JavaScript target shows them: an integer that is not safe as a float,
-/// and `NaN` and the infinities in `//js(...)`.
+/// the JavaScript target shows them, an integer that is not safe as a float
+/// as a float, but `NaN` and the infinities as `float_to_string` of this
+/// target gives them, not in `//js(...)`.
 #[test]
-fn host_numbers_inspected_as_on_javascript() {
+fn host_numbers_inspected() {
     run_with_host(
         r#"
 @external(webassembly, "builtins", "Dynamic")
@@ -862,7 +863,7 @@ fn inspect(a: a) -> String
 fn object() -> Dynamic
 
 pub fn main() {
-    let assert "//js({ \"nan\": //js(NaN), \"infinity\": //js(Infinity), \"minus\": //js(-Infinity), \"big\": 9007199254740992.0, \"huge\": 1.0e21 })" = inspect(object())
+    let assert "//js({ \"nan\": NaN.0, \"infinity\": Infinity.0, \"minus\": -Infinity.0, \"big\": 9007199254740992.0, \"huge\": 1.0e21 })" = inspect(object())
 }
 "#,
         r#"
