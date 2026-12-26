@@ -73,8 +73,6 @@ What is open, one line each, with where its detail lives.
 - **`dict_pop_first` could reuse the stored hash** to delete the entry; a try
   ran slower in 7 of 8 paired runs on a loaded machine. Measure again, with
   string or tuple keys, on a quiet one.
-- **`benchmark/webassembly/manifest.toml`** locks `gleam_stdlib` 1.2.0, while
-  `../gleam-stdlib` is 1.3.2, so `make` there fails.
 - **The `ea1ebe8` wrappers of `gleam-stdlib`**: the functions of `float`,
   `int`, `string`, `string_tree`, `bit_array` and `dict` that the fork wraps,
   and their JavaScript exports, such as `string_lowercase` and
