@@ -127,6 +127,10 @@ fn all_files_have_copyright_notice() {
                     return None;
                 }
 
+                // Patches that the fuzzing of the WebAssembly target applies to
+                // the libraries it clones.
+                "patch" if path.starts_with("../test/webassembly_fuzz/") => return None,
+
                 // GitHub templates
                 "md" if path.starts_with("../.github/") => return None,
 
@@ -164,6 +168,7 @@ fn all_files_have_copyright_notice() {
                 "mjs" => (),
                 "mts" => (),
                 "ps1" => (),
+                "py" => (),
                 "rs" => (),
                 "sh" => (),
                 "toml" => (),
