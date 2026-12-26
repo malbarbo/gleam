@@ -538,6 +538,14 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         (
+            "reserved_export_name",
+            Error::ReservedExportName {
+                module: module.clone(),
+                location,
+                name: "memory".into(),
+            },
+        ),
+        (
             "wrong_external_type_arity",
             Error::WrongExternalTypeArity {
                 location,

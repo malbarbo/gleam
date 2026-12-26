@@ -787,3 +787,19 @@ pub fn main() { Nil }
         "{error:?}"
     );
 }
+
+/// The linear memory is exported as `memory`, so no public function or
+/// constant of the main module can be exported with that name.
+#[test]
+fn public_definition_named_memory() {
+    for src in ["pub fn memory() -> Int { 1 }", "pub const memory = 1"] {
+        let error = super::compile_wasm_error(&format!("{src}\n\npub fn main() {{ Nil }}"));
+        assert!(
+            matches!(
+                error,
+                crate::webassembly::Error::ReservedExportName { ref name, .. } if name == "memory"
+            ),
+            "{src}: {error:?}"
+        );
+    }
+}

@@ -5818,6 +5818,16 @@ failure only raises an exception that can be caught with \
             Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
             None,
         ),
+        Error::ReservedExportName { name, location, .. } => (
+            "Reserved export name",
+            wrap_format!(
+                "The name `{name}` is reserved for the export of the linear \
+memory of the program, so a public function or constant of the main module \
+cannot have it."
+            ),
+            Some("Rename it, or make it private.".into()),
+            Some(*location),
+        ),
         Error::UnknownHookFunction {
             option,
             module,

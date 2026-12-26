@@ -1,0 +1,15 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Reserved export name
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The name `memory` is reserved for the export of the linear memory of the
+program, so a public function or constant of the main module cannot have
+it.
+
+Hint: Rename it, or make it private.

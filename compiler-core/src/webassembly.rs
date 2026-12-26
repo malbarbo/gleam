@@ -182,6 +182,8 @@ pub const PACKAGE_PRELUDE: &str =
     "export * from \"../prelude.mjs\";\nexport * from \"../host.mjs\";\n";
 
 const MAIN: &str = "main";
+/// The name of the export of the memory.
+const MEMORY_EXPORT: &str = "memory";
 const INSPECT: &str = "inspect";
 
 const EXIT: &str = "_exit";
@@ -229,6 +231,13 @@ pub enum Error {
     },
     /// A module of the program has the name of a module of the runtime.
     ReservedModuleName {
+        name: EcoString,
+    },
+    /// A public function or constant of the main module, at `location` in
+    /// `module`, has the name of an export of the runtime.
+    ReservedExportName {
+        module: EcoString,
+        location: SrcSpan,
         name: EcoString,
     },
     WrongExternalTypeArity {
@@ -322,6 +331,7 @@ impl Error {
                 ..
             }
             | Error::GenericLocalVariable { module, .. }
+            | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
             | Error::UnsupportedUnsafeCast { module, .. }
             | Error::WrongHookFunctionSignature { module, .. }
@@ -348,6 +358,32 @@ impl Error {
     }
 }
 
+/// Refuses a public function or constant of `module`, the main module, that
+/// would be exported with the name of the export of the memory.
+fn check_export_names(module: &TypedModule) -> Result<(), Error> {
+    let functions = module.definitions.functions.iter().filter_map(|function| {
+        let exported = function.publicity.is_public()
+            && function.implementations.supports(Target::WebAssembly);
+        exported.then(|| (function_name(function), function.location))
+    });
+    let constants = module.definitions.constants.iter().filter_map(|constant| {
+        let exported = constant.publicity.is_public()
+            && constant.implementations.supports(Target::WebAssembly);
+        exported.then_some((&constant.name, constant.location))
+    });
+    match functions
+        .chain(constants)
+        .find(|(name, _)| *name == MEMORY_EXPORT)
+    {
+        Some((name, location)) => Err(Error::ReservedExportName {
+            module: module.name.clone(),
+            location,
+            name: name.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
 /// The WebAssembly module of the program of `module`, one of `all_modules`,
 /// whose lines are in `all_line_numbers`. `runtime` has the modules of the
 /// runtime, see `runtime_modules`.
@@ -362,6 +398,7 @@ pub fn module(
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
     };
+    check_export_names(module)?;
     let hooks = HookFunctions::new(config, all_modules)?;
     // The `assert`s of the package of the program, but not those of the
     // module of the function, which would call it again without end.

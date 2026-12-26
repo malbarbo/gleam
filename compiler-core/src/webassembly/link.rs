@@ -11,6 +11,7 @@
 //! builtins-wasm in place of the stubs. builtins-wasm is parsed only once,
 //! and its code never goes through walrus.
 
+use super::MEMORY_EXPORT;
 use itertools::Itertools;
 use std::{
     borrow::Cow,
@@ -32,9 +33,6 @@ const INDEXES_SECTION: &str = "gleam:builtins";
 
 /// The custom sections of builtins-wasm that the generated module keeps.
 const CUSTOM_SECTIONS: &[&str] = &["producers", "target_features"];
-
-/// The name of the export of the memory.
-const MEMORY_EXPORT: &str = "memory";
 
 /// builtins-wasm, parsed once.
 static RUST_MODULE: LazyLock<RustModule> = LazyLock::new(|| RustModule::parse(BUILTINS_WASM));
