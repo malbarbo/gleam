@@ -297,7 +297,7 @@ function inspect(value, seen = new Set()) {
   if (value === null) return "//js(null)";
   if (value === undefined) return "Nil";
   if (typeof value === "string") return inspectString(value);
-  if (typeof value === "bigint" || Number.isInteger(value)) {
+  if (typeof value === "bigint" || Number.isSafeInteger(value)) {
     return value.toString();
   }
   if (typeof value === "number") return floatToString(value);
@@ -350,9 +350,8 @@ function floatToString(float) {
   const text = float.toString().replace("+", "");
   if (text.includes(".")) return text;
   const index = text.indexOf("e");
-  return index >= 0
-    ? text.slice(0, index) + ".0" + text.slice(index)
-    : text + ".0";
+  if (index >= 0) return text.slice(0, index) + ".0" + text.slice(index);
+  return Number.isInteger(float) ? text + ".0" : "//js(" + text + ")";
 }
 
 function inspectString(string) {

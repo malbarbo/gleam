@@ -875,6 +875,30 @@ export const object = () => ({
     );
 }
 
+/// The numbers inside a value of the host are shown as `string.inspect` of
+/// the JavaScript target shows them: an integer that is not safe as a float,
+/// and `NaN` and the infinities in `//js(...)`.
+#[test]
+fn host_numbers_inspected_as_on_javascript() {
+    run_with_host(
+        r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+@external(webassembly, "builtins", "inspect")
+fn inspect(a: a) -> String
+@external(webassembly, "./ffi.mjs", "object")
+fn object() -> Dynamic
+
+pub fn main() {
+    let assert "//js({ \"nan\": //js(NaN), \"infinity\": //js(Infinity), \"minus\": //js(-Infinity), \"big\": 9007199254740992.0, \"huge\": 1.0e21 })" = inspect(object())
+}
+"#,
+        r#"
+export const object = () => ({ nan: NaN, infinity: Infinity, minus: -Infinity, big: 2 ** 53, huge: 1e21 });
+"#,
+    );
+}
+
 /// A plain object of the host is read by `decode.field` and `decode.dict` as
 /// the dict of its properties, as on JavaScript, and is equal to that dict,
 /// though it is the same object when it goes back to the host. `null` is
