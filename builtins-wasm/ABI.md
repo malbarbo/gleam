@@ -197,6 +197,7 @@ Generated wasm. `Int` and `Float` follow the configured width.
 | `int_bitwise_shift_left` | `fn(Int, Int) -> Int` | shift ≥ width gives 0; negative shift is a right shift |
 | `int_bitwise_shift_right` | `fn(Int, Int) -> Int` | arithmetic; shift ≥ width gives 0 or -1; negative shift is a left shift |
 | `int_to_float` | `fn(Int) -> Float` | `convert_s` |
+| `int_popcount` | `fn(Int) -> Int` | `popcnt`: the bits set in the width of `Int` |
 
 **I32 and I64**
 

@@ -18,6 +18,8 @@ fn shl(a: Int, b: Int) -> Int
 fn shr(a: Int, b: Int) -> Int
 @external(webassembly, "builtins", "int_to_float")
 fn to_float(a: Int) -> Float
+@external(webassembly, "builtins", "int_popcount")
+fn popcount(a: Int) -> Int
 "#;
 
 #[test]
@@ -44,6 +46,10 @@ pub fn main() {{
     let assert -2147483648 = shl(1, 31)
     let assert 3.0 = to_float(3)
     let assert -2147483648.0 = to_float(-2147483648)
+    let assert 0 = popcount(0)
+    let assert 2 = popcount(10)
+    let assert 32 = popcount(-1)
+    let assert 1 = popcount(-2147483648)
 }}
 "#
     ));
@@ -59,6 +65,8 @@ pub fn main() {{
     let assert -1 = shr(-1, 64)
     let assert 1 = shr(4294967296, 32)
     let assert 4294967296.0 = to_float(4294967296)
+    let assert 1 = popcount(4294967296)
+    let assert 64 = popcount(-1)
 }}
 "#
     ));
@@ -98,7 +106,7 @@ fn builtins_are_inlined() {
             r#"{INT}
 pub fn main() {{
     let a = 12
-    let b = and(a, 10) + or(a, 10) + xor(a, 10)
+    let b = and(a, 10) + or(a, 10) + xor(a, 10) + popcount(a)
     let c = shl(a, 2) + shr(a, -3) + shl(a, 40) + shr(a, 40)
     to_float(b + c)
 }}

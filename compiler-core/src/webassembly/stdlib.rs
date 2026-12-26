@@ -34,6 +34,7 @@ impl Instructions<'_, '_> {
             B::IntBitwiseOr => self.int_or(),
             B::IntBitwiseExclusiveOr => self.int_xor(),
             B::IntToFloat => self.int_to_float(),
+            B::IntPopcount => self.int_popcnt(),
             B::FloatFloor => self.float_floor(),
             B::FloatCeiling => self.float_ceil(),
             B::FloatSquareRoot => self.float_sqrt(),

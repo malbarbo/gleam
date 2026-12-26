@@ -25,9 +25,6 @@ What is open, one line each, with where its detail lives.
   order, and the tests that two clauses share run again. JavaScript generates
   from `CompiledCase`, in 2567 lines. For speed, so it starts with a
   measurement.
-- **A builtin that counts bits**: `dict.gleam` has a loop where wasm has
-  `i32.popcnt` and `i64.popcnt`. Measure the operations of `Dict` before and
-  after.
 - **The struct of a record constant** is made in two places: `record_constant`
   for the one of a module, and `push_constant` for one inside another value. To
   send the first through `add_evaluated_const` would leave one, but changes the

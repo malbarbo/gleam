@@ -265,6 +265,16 @@ impl<'a, 'b> Instructions<'a, 'b> {
         self
     }
 
+    /// The number of bits set in an `Int`, in its width.
+    pub(super) fn int_popcnt(&mut self) -> &mut Self {
+        let op = match self.base.int {
+            WasmInt::I32 => UnaryOp::I32Popcnt,
+            WasmInt::I64 => UnaryOp::I64Popcnt,
+        };
+        let _ = self.seq.as_mut().unop(op);
+        self
+    }
+
     /// The number of bits of `Int`.
     pub(super) fn int_bits(&self) -> i32 {
         self.base.int.bits()

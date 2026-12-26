@@ -1007,6 +1007,8 @@ fn index(bitmap: Int, bit: Int) -> Int {
   popcount(bitwise_and(bitmap, bit - 1))
 }
 
+/// The loop is the code on Erlang.
+@external(webassembly, "builtins", "int_popcount")
 fn popcount(x: Int) -> Int {
   popcount_loop(x, 0)
 }

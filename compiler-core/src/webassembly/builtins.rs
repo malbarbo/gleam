@@ -179,6 +179,8 @@ pub(super) enum CompilerBuiltin {
     IntBitwiseShiftRight,
     #[strum(serialize = "int_to_float")]
     IntToFloat,
+    #[strum(serialize = "int_popcount")]
+    IntPopcount,
     #[strum(serialize = "float_floor")]
     FloatFloor,
     #[strum(serialize = "float_ceiling")]
@@ -307,6 +309,7 @@ impl CompilerBuiltin {
             | B::IntBitwiseShiftLeft
             | B::IntBitwiseShiftRight => (vec![int(), int()], int()),
             B::IntToFloat => (vec![int()], float()),
+            B::IntPopcount => (vec![int()], int()),
             B::FloatFloor | B::FloatCeiling | B::FloatSquareRoot => (vec![float()], float()),
             B::FloatTruncate | B::FloatRound => (vec![float()], int()),
             B::StringByteSize => (vec![string()], int()),
@@ -568,6 +571,7 @@ impl<'a> Generator<'a> {
             | CompilerBuiltin::IntBitwiseOr
             | CompilerBuiltin::IntBitwiseExclusiveOr
             | CompilerBuiltin::IntToFloat
+            | CompilerBuiltin::IntPopcount
             | CompilerBuiltin::FloatFloor
             | CompilerBuiltin::FloatCeiling
             | CompilerBuiltin::FloatTruncate
