@@ -34,17 +34,13 @@ What is open, one line each, with where its detail lives.
   sort, compile included, where `gc-drc` took 0.94 s), and on WAMR the
   collector had about 16% of the samples. Measure the share of the collector
   in sgleam before changing the allocations of the backend.
-- **The benchmark of the decoders across plan 008**, not measured for the
-  load of other jobs: `make` and `make checked` of `benchmark/webassembly`
-  with `../gleam-stdlib` on `b538aa7`, `36b262d` (v1.1.0) and `fd75293`
-  (v1.2.0), deleting its `manifest.toml` between them, and `make compare` of
-  the lines of `decode`.
 - **The cost of the decoders on WebAssembly**: `is_int` and the others of
   `decode.gleam` go through `dynamic.view` (a call of 13 arguments and a
   `call_ref`), and the cast switches on the variant again; `lookup_field`
   allocates the key, the `Ok(Ok(value))` of `dynamic_index` and `Found`.
-  Measure with the item above before a `dynamic_kind` or a flat
-  `dynamic_index`.
+  `decode.run` of an int takes about 6 ns with `decode.int` and 1.8 ns with
+  `decode.dynamic`, so `view` is about 4 ns of each value, or about 40% of
+  `decode.list` of 1000 ints, which a `dynamic_kind` could save.
 - **`classify_dynamic` of `gleam_stdlib.mjs`** spells out the int test of
   `BigInt` instead of calling `is_int`.
 - **The JavaScript tests of `gleam-stdlib` warn** that two ints of
@@ -65,12 +61,11 @@ What is open, one line each, with where its detail lives.
   `string_to_bits` in `runtime/bit_array.gleam`; walking the code units with
   `string_codepoint_at` could skip it. Measure first.
 - **`dynamic_index` of a host object** converts the whole object through
-  `fields` to read one key. An `index` hook in the `VTable` would change the
-  host interface of `wasm_host.mjs` and sgleam; measure `decode.field` first,
-  with the decoder items above.
-- **`dict_pop_first` could reuse the stored hash** to delete the entry; a try
-  ran slower in 7 of 8 paired runs on a loaded machine. Measure again, with
-  string or tuple keys, on a quiet one.
+  `fields` to read one key. A record of two fields decodes in about 1.2 us
+  from a JavaScript object of 2 keys, 50 us from one of 102 keys and 0.6 ms
+  from one of 1002, where it takes 40 ns from `dynamic.properties`. An
+  `index` hook in the `VTable` would change the host interface of
+  `wasm_host.mjs` and sgleam.
 
 ## Bugs
 
