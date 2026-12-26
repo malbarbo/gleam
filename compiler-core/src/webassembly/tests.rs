@@ -545,7 +545,6 @@ pub fn compile_wasm_error_in(package: &str, src: &str) -> crate::webassembly::Er
 }
 
 pub struct WasmOutput {
-    #[allow(unused)]
     pub stdout: String,
     pub stderr: String,
     pub status: std::process::ExitStatus,
