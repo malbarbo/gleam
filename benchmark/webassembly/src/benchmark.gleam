@@ -209,6 +209,12 @@ fn dicts() -> Nil {
 @external(webassembly, "./host.mjs", "object")
 fn host_object(keys: Int) -> dynamic.Dynamic
 
+/// A value of a type that is not one of `Dynamic`, which a cast to `Dynamic`
+/// boxes with its table of functions.
+type Point {
+  Point(x: Int, y: Int)
+}
+
 fn dynamics() -> Nil {
   let name = fn(name) { "dynamic " <> name }
   let int = dynamic.int(1)
@@ -236,6 +242,13 @@ fn dynamics() -> Nil {
   run(name("classify"), fn() { dynamic.classify(int) })
   run(name("int"), fn() { dynamic.int(2) })
   run(name("list"), fn() { dynamic.list(items) })
+  // `decode.at` casts its key to `Dynamic`, here a list of 1000 records, and
+  // the dict has no key to compare it with.
+  let points = list.repeat(Point(1, 2), 1000)
+  let no_properties = dynamic.properties([])
+  run(name("cast list of records"), fn() {
+    decode.run(no_properties, decode.at([points], decode.int))
+  })
   run(name("decode int"), fn() { decode.run(int, decode.int) })
   run(name("decode float"), fn() { decode.run(float, decode.float) })
   run(name("decode string"), fn() { decode.run(string, decode.string) })
