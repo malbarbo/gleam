@@ -187,6 +187,25 @@ impl Generator<'_> {
                         .local_get(b)
                         .int_mul()
                         .local_set(result)
+                        // Two operands in the range of an `i32` give a
+                        // product in the range of an `i64`, without the
+                        // division below: an operand is in it when adding
+                        // `2^31` leaves its high 32 bits at zero.
+                        .local_get(a)
+                        .int_const(&(BigInt::from(1) << 31))
+                        .int_add()
+                        .local_get(b)
+                        .int_const(&(BigInt::from(1) << 31))
+                        .int_add()
+                        .int_or()
+                        .i64_const(32)
+                        .builder()
+                        .binop(BinaryOp::I64ShrU)
+                        .unop(UnaryOp::I64Eqz);
+                    let _ = instructions.if_(|then_| {
+                        let _ = then_.local_get(result).return_();
+                    });
+                    let _ = instructions
                         // `MIN / -1` traps, so `-1 * MIN` is checked first.
                         .local_get(a)
                         .int_const(&(-1).into())

@@ -71,6 +71,34 @@ fn mul() {
     overflows_at("pub fn main() {\n  -1 * min()\n}", 2);
 }
 
+/// With an `I64` `Int`, operands in the range of an `i32` take a path without
+/// a division, and the ones just past it still fail when the product does not
+/// fit.
+#[test]
+fn mul_near_the_range_of_i32() {
+    let ok = run(
+        r#"fn id(n: Int) -> Int { n }
+pub fn main() {
+  assert id(2147483647) * id(2147483647) == 4611686014132420609
+  assert id(-2147483648) * id(-2147483648) == 4611686018427387904
+  assert id(-2147483648) * id(2147483647) == -4611686016279904256
+  assert id(2147483648) * id(-4294967296) == -9223372036854775808
+}"#,
+        fail(WasmInt::I64),
+    );
+    assert!(ok.status.success(), "{}", ok.stderr);
+    for (a, b) in [("2147483648", "4294967296"), ("-2147483649", "4294967296")] {
+        let src =
+            format!("fn id(n: Int) -> Int {{ n }}\npub fn main() {{\n  id({a}) * id({b})\n}}");
+        let result = run(&src, fail(WasmInt::I64));
+        assert!(
+            !result.status.success() && result.stderr.contains("Int overflow."),
+            "{a} * {b}:\n{}",
+            result.stderr
+        );
+    }
+}
+
 #[test]
 fn negate() {
     overflows_at("pub fn main() {\n  let n = min()\n  let m = -n\n  m\n}", 3);

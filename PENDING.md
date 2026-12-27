@@ -56,9 +56,6 @@ What is open, one line each, with where its detail lives.
 - **One cast per pattern**: `match_constructor` casts a union variant, and
   `match_list` a cons cell, once per field it reads. A cast into a local
   could be cheaper; measure with `benchmark/webassembly` and its `case/`.
-- **The checked `*` of an `I64` `Int`** runs an `i64.div_s` for each product.
-  A fast path when both operands fit in an `i32` could skip it; measure with
-  `make checked` of `benchmark/webassembly` first.
 - **utf16 and utf32 segments** copy the string twice through
   `string_to_bits` in `runtime/bit_array.gleam`; walking the code units with
   `string_codepoint_at` could skip it. Measure first.
