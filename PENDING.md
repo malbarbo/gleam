@@ -29,11 +29,13 @@ What is open, one line each, with where its detail lives.
   in the dispatch would bring it back. `benchmark/webassembly/case/` measures
   it.
 - **The collector takes about 75% of the time of `list.sort`** of 200000 ints
-  on the wasmtime CLI, which uses the copying collector, by `perf record`.
-  sgleam runs the copying collector too since its `7ef9802f8` (0.39 s for the
-  sort, compile included, where `gc-drc` took 0.94 s), and on WAMR the
-  collector had about 16% of the samples. Measure the share of the collector
-  in sgleam before changing the allocations of the backend.
+  on the wasmtime CLI, which uses the copying collector, by `perf record`. In
+  sgleam, which runs the copying collector too, it takes about 42% of the run
+  of the program (about 215 of 515 samples of `cpu-clock` at 10 kHz, against
+  0 for an empty program) but about 5.5% of `sgleam wasm`, whose time goes to
+  compiling the module; on WAMR the collector had about 16% of the samples.
+  Fewer allocations would help a program that runs long more than a program
+  of a student, whose time is the compile.
 - **The cost of the decoders on WebAssembly**: `is_int` and the others of
   `decode.gleam` go through `dynamic.view` (a call of 13 arguments and a
   `call_ref`), and the cast switches on the variant again; `lookup_field`
