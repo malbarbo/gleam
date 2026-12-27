@@ -21,3 +21,4 @@ Each entry's header carries a `**Reported:**` field --
 | # | Bug | Component | Kind |
 |---|-----|-----------|------|
 | 1 | [the `size` of a pattern alternative sees the variables of an earlier one](gleam-alternative-size-sees-an-earlier-alternative/) | type checker | wrong program accepted (Erlang does not compile it, JavaScript throws) |
+| 2 | [`echo` and `string.inspect` print an escaped label on JavaScript](javascript-inspect-prints-an-escaped-label/) | JavaScript target, gleam-stdlib | wrong output |
