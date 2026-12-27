@@ -619,12 +619,35 @@ fn declare_functions(
             None => {
                 let import = rust.import(index);
                 let type_ = type_id(module, import.type_);
-                let (id, _) = module.add_import_func(&import.module, &import.name, type_);
+                // The program can import the function too.
+                let id = imported_function(module, import, type_).unwrap_or_else(|| {
+                    let (id, _) = module.add_import_func(&import.module, &import.name, type_);
+                    id
+                });
                 let _ = functions.insert(index, id);
             }
         }
     }
     (functions, types)
+}
+
+/// The function that `module` imports already as `import`, with type `type_`.
+fn imported_function(
+    module: &walrus::Module,
+    import: &Import,
+    type_: TypeId,
+) -> Option<FunctionId> {
+    module
+        .imports
+        .iter()
+        .filter(|other| other.module == import.module && other.name == import.name)
+        .find_map(|other| match other.kind {
+            walrus::ImportKind::Function(id) => (module.funcs.get(id).ty() == type_).then_some(id),
+            walrus::ImportKind::Table(_)
+            | walrus::ImportKind::Memory(_)
+            | walrus::ImportKind::Global(_)
+            | walrus::ImportKind::Tag(_) => None,
+        })
 }
 
 /// Adds to `module` the stack pointer of builtins-wasm, which the function

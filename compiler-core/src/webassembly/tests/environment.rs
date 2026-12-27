@@ -213,6 +213,37 @@ pub fn main() { assert random("abcdefgh") == 0 }
     assert!(output.status.success(), "{}", output.stderr);
 }
 
+/// The runtime calls `fd_write` and `proc_exit` too. Some engines refuse a
+/// module that imports a function twice.
+#[test]
+fn wasi_functions_are_imported_once() {
+    let wasm = super::compile_wasm_with_config(
+        r#"
+@external(webassembly, "wasi_snapshot_preview1", "proc_exit")
+fn exit(code: Int) -> Nil
+
+@external(webassembly, "wasi_snapshot_preview1", "fd_write")
+fn write(file: Int, buffers: Int, count: Int, written: Int) -> Int
+
+pub fn main() {
+  let _ = write(1, 0, 0, 0)
+  case 1 + 1 {
+    2 -> exit(0)
+    _ -> panic
+  }
+}
+"#,
+        vec![],
+        super::wasm_config(WasmInt::I32, WasmFloat::F64),
+    );
+    let mut imports = super::wasm_function_imports(&wasm);
+    imports.sort();
+    let mut unique = imports.clone();
+    unique.dedup();
+    assert_eq!(imports, unique);
+    assert!(imports.iter().any(|(_, name)| name == "fd_write"));
+}
+
 /// A function of WASI that the runtime imports has to have the same
 /// signature.
 #[test]
