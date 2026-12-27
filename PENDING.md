@@ -42,7 +42,9 @@ What is open, one line each, with where its detail lives.
   allocates the key, the `Ok(Ok(value))` of `dynamic_index` and `Found`.
   `decode.run` of an int takes about 6 ns with `decode.int` and 1.8 ns with
   `decode.dynamic`, so `view` is about 4 ns of each value, or about 40% of
-  `decode.list` of 1000 ints, which a `dynamic_kind` could save.
+  `decode.list` of 1000 ints. `plans/010-dynamic-is.md`, reviewed and not
+  started, saves it with five `dynamic_is_*`; put off by the user, as it
+  helps only the programs that decode.
 - **`classify_dynamic` of `gleam_stdlib.mjs`** spells out the int test of
   `BigInt` instead of calling `is_int`.
 - **The JavaScript tests of `gleam-stdlib` warn** that two ints of
