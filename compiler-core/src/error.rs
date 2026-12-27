@@ -5818,6 +5818,27 @@ failure only raises an exception that can be caught with \
             Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
             None,
         ),
+        Error::SessionWithoutException => (
+            "Session without exceptions",
+            wrap(
+                "The programs of a session share the exception of a failure, \
+and a failure only raises one with `failure = \"exception\"` in the \
+`[webassembly]` section of `gleam.toml`.",
+            ),
+            Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
+            None,
+        ),
+        Error::WrongOnceFunction {
+            function, location, ..
+        } => (
+            "Wrong function computed once",
+            wrap_format!(
+                "The value of `{function}` is computed once in a session, \
+which needs a value that is never null, such as a tuple."
+            ),
+            None,
+            Some(*location),
+        ),
         Error::ReservedExportName { name, location, .. } => (
             "Reserved export name",
             wrap_format!(

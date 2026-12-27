@@ -51,6 +51,7 @@ mod program;
 mod records;
 mod runtime;
 mod scope;
+mod session;
 mod specialization;
 mod stack;
 mod start;
@@ -69,6 +70,7 @@ pub use environment::{is_environment_param, is_environment_result, is_wasm_numbe
 pub use externals::{ExternalModule, builtin_function_names};
 pub use lines::{Lines, LinesError, LinesFunction};
 pub use runtime::{RuntimeModule, modules as runtime_modules};
+pub use session::{FailureTag, Once, Session};
 
 use array::*;
 use asserts::assert_function;
@@ -299,6 +301,15 @@ pub enum Error {
     },
     /// `assert = { module, function }` without `failure = "exception"`.
     AssertWithoutException,
+    /// A program of a session without `failure = "exception"`.
+    SessionWithoutException,
+    /// The function `function` of a session, at `location` in `module`, whose
+    /// value is computed once, has a value that can be null, see `Once`.
+    WrongOnceFunction {
+        module: EcoString,
+        function: EcoString,
+        location: SrcSpan,
+    },
     /// The `option = { module, function }` of `[webassembly]` names a
     /// function that is not public in a module of the program.
     UnknownHookFunction {
@@ -342,6 +353,7 @@ impl Error {
             | Error::GenericLocalVariable { module, .. }
             | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
+            | Error::WrongOnceFunction { module, .. }
             | Error::UnsupportedUnsafeCast { module, .. }
             | Error::HookFunctionWithoutWebAssembly { module, .. }
             | Error::WrongHookFunctionSignature { module, .. }
@@ -363,6 +375,7 @@ impl Error {
                 definition: None, ..
             }
             | Error::AssertWithoutException
+            | Error::SessionWithoutException
             | Error::UnknownHookFunction { .. } => None,
         }
     }
@@ -396,19 +409,27 @@ fn check_export_names(module: &TypedModule) -> Result<(), Error> {
 
 /// The WebAssembly module of the program of `module`, one of `all_modules`,
 /// whose lines are in `all_line_numbers`. `runtime` has the modules of the
-/// runtime, see `runtime_modules`.
+/// runtime, see `runtime_modules`. `session` links the program to the ones that
+/// ran before it, when it is of a session.
 pub fn module(
     module: &TypedModule,
     all_modules: &HashMap<EcoString, &TypedModule>,
     all_line_numbers: &HashMap<EcoString, LineNumbers>,
     runtime: &[RuntimeModule],
     config: &WebAssemblyConfig,
+    session: Option<&Session<'_>>,
 ) -> Result<Vec<u8>, Error> {
     let assert_function = match &config.assert {
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
     };
-    check_export_names(module)?;
+    if session.is_some() {
+        if config.failure != WasmFailure::Exception {
+            return Err(Error::SessionWithoutException);
+        }
+    } else {
+        check_export_names(module)?;
+    }
     let hooks = HookFunctions::new(config, all_modules)?;
     // The `assert`s of the package of the program, but not those of
     // `hook_imports`.
@@ -435,11 +456,11 @@ pub fn module(
     validate_numeric_literals(&program.modules, config.int, config.float)?;
     let javascript_host =
         config.string == WasmString::JsString || program.declares_host_functions();
-    match Generator::new(&program, config, javascript_host).compile()? {
+    match Generator::new(&program, config, session, javascript_host).compile()? {
         Some(wasm) => Ok(wasm),
         // None of the functions of the host that the program declares is
         // called, so it is generated again without the host.
-        None => Ok(Generator::new(&program, config, false)
+        None => Ok(Generator::new(&program, config, session, false)
             .compile()?
             .expect("a program without the host")),
     }
@@ -448,6 +469,8 @@ pub fn module(
 struct Generator<'a> {
     program: &'a Program<'a>,
     config: &'a WebAssemblyConfig,
+    /// The session of the program, if it is of one.
+    session: Option<&'a Session<'a>>,
     wasm_module: walrus::Module,
     base: BaseTypes,
     /// Links the functions of builtins-wasm into the module.
@@ -502,7 +525,12 @@ struct Generator<'a> {
 }
 
 impl<'a> Generator<'a> {
-    fn new(program: &'a Program<'a>, config: &'a WebAssemblyConfig, javascript_host: bool) -> Self {
+    fn new(
+        program: &'a Program<'a>,
+        config: &'a WebAssemblyConfig,
+        session: Option<&'a Session<'a>>,
+        javascript_host: bool,
+    ) -> Self {
         let call_lines = config.call_lines && !config.opt_level.is_enabled();
         let mut module_config = walrus::ModuleConfig::default();
         let _ = module_config.preserve_code_transform(call_lines);
@@ -522,6 +550,7 @@ impl<'a> Generator<'a> {
         Generator {
             program,
             config,
+            session,
             wasm_module,
             base: BaseTypes {
                 int: config.int,
@@ -602,6 +631,7 @@ impl<'a> Generator<'a> {
         self.export_enum_values();
         self.register_constants();
         self.generate_functions();
+        self.generate_computed_value();
         let constants = self.code_constants();
         self.generate_command_start();
         let start = self.code_start(constants);

@@ -617,6 +617,15 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         ("assert_without_exception", Error::AssertWithoutException),
+        ("session_without_exception", Error::SessionWithoutException),
+        (
+            "wrong_once_function",
+            Error::WrongOnceFunction {
+                module: module.clone(),
+                function: "vals".into(),
+                location,
+            },
+        ),
         (
             "unknown_hook_function",
             Error::UnknownHookFunction {

@@ -460,7 +460,7 @@ impl<'a> Generator<'a> {
         // The code that makes the error of the host may fail too.
         self.failures.panic = Some(panic);
         if self.config.failure == WasmFailure::Exception {
-            self.failures.panic_exit = Some(self.code_panic_exit());
+            let _ = self.function_panic_exit();
         }
         let code = self.code_panic(types, &params);
         replace_function_body(&mut self.wasm_module, panic, code);
@@ -481,13 +481,13 @@ impl<'a> Generator<'a> {
     }
 
     /// The tag of the exception of a failure.
-    fn failure_tag(&mut self) -> walrus::TagId {
+    pub(super) fn failure_tag(&mut self) -> walrus::TagId {
         if let Some(tag) = self.failures.tag {
             return tag;
         }
         let failure = self.val_type(&failure_type());
         let type_ = self.wasm_module.types.add(&[failure], &[]);
-        let tag = self.wasm_module.tags.add(type_);
+        let tag = self.add_failure_tag(type_);
         self.failures.tag = Some(tag);
         tag
     }
@@ -516,6 +516,15 @@ impl<'a> Generator<'a> {
             self.exit_with_text(&mut instructions);
         }
         function.finish(self)
+    }
+
+    pub(super) fn function_panic_exit(&mut self) -> FunctionId {
+        if let Some(panic_exit) = self.failures.panic_exit {
+            return panic_exit;
+        }
+        let panic_exit = self.code_panic_exit();
+        self.failures.panic_exit = Some(panic_exit);
+        panic_exit
     }
 
     /// `_panic_exit(failure)`, which ends the program with a failure that

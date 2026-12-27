@@ -356,6 +356,17 @@ fn codegen(
     lines: &HashMap<EcoString, LineNumbers>,
     config: &WebAssemblyConfig,
 ) -> Result<Vec<u8>, crate::webassembly::Error> {
+    codegen_session(module, dep_modules, lines, config, None)
+}
+
+/// Like `codegen`, for a program of `session`.
+fn codegen_session(
+    module: &TypedModule,
+    dep_modules: &HashMap<EcoString, TypedModule>,
+    lines: &HashMap<EcoString, LineNumbers>,
+    config: &WebAssemblyConfig,
+    session: Option<&crate::webassembly::Session<'_>>,
+) -> Result<Vec<u8>, crate::webassembly::Error> {
     let mut all_modules: HashMap<_, _> = dep_modules
         .iter()
         .map(|(name, m)| (name.clone(), m))
@@ -367,6 +378,7 @@ fn codegen(
         lines,
         &crate::webassembly::runtime_modules(),
         config,
+        session,
     )
 }
 
@@ -839,6 +851,7 @@ mod memory;
 mod numbers;
 mod overflow;
 mod runtime;
+mod session;
 mod specialization;
 mod stack;
 mod start_hook;

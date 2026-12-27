@@ -1,0 +1,12 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong function computed once
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The value of `vals` is computed once in a session, which needs a value that
+is never null, such as a tuple.

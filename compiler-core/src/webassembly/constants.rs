@@ -77,7 +77,7 @@ impl<'a> Generator<'a> {
         let global = self.create_constant(module_constant);
         let name = &module_constant.name;
         if *module == self.program.module.name && module_constant.publicity.is_public() {
-            let _ = self.wasm_module.exports.add(name, global);
+            self.export_public(name, global);
         }
         let previous = self.constants.insert(key, global);
         assert!(

@@ -752,6 +752,7 @@ fn module_with_the_name_of_a_runtime_module() {
         &std::collections::HashMap::new(),
         &crate::webassembly::runtime_modules(),
         &super::wasm_config(crate::config::WasmInt::I32, crate::config::WasmFloat::F64),
+        None,
     )
     .expect_err("a reserved module name");
     assert_eq!(

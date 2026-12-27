@@ -340,7 +340,7 @@ impl<'a> Generator<'a> {
             for (value, constructor) in custom_type.constructors.iter().enumerate() {
                 let value = ConstExpr::Value(Value::I32(value as i32));
                 let global = self.add_global(&constructor.name, ValType::I32, value, false);
-                let _ = self.wasm_module.exports.add(&constructor.name, global);
+                self.export_public(&constructor.name, global);
             }
         }
     }

@@ -195,9 +195,12 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Whether the program constructs values of the constructor at `index`
-    /// of `type_`.
+    /// Whether there can be values of the constructor at `index` of `type_`. In
+    /// a session, another program can construct them.
     fn is_constructed(&self, type_: &Arc<Type>, index: usize) -> bool {
+        if self.session.is_some() {
+            return true;
+        }
         self.constructors
             .constructed
             .get(&qualified_type_name(&self.represent(type_)))

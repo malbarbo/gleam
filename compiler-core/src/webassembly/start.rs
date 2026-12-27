@@ -24,11 +24,22 @@ impl<'a> Generator<'a> {
     /// by the start function, so the hosts that call `_start` or `main` after
     /// instantiating the module do not run it twice. A failure that nothing
     /// catches is printed by `_panic_exit`, see `panic`.
+    ///
+    /// In a session the function is `run`, and it always catches a failure, as
+    /// a closure of an earlier program can fail in a program that cannot.
     pub(super) fn generate_command_start(&mut self) {
         let Some(entry) = self.entry else {
+            assert!(self.session.is_none(), "a program of a session has a main");
             return;
         };
-        let uncaught = self.failures.uncaught().map(|(tag, panic_exit)| {
+        let (name, uncaught) = match self.session {
+            None => ("_start", self.failures.uncaught()),
+            Some(_) => (
+                "run",
+                Some((self.failure_tag(), self.function_panic_exit())),
+            ),
+        };
+        let uncaught = uncaught.map(|(tag, panic_exit)| {
             let failure = self.val_type(&failure_type());
             (panic_exit, tag, InstrSeqType::Simple(Some(failure)))
         });
@@ -38,7 +49,7 @@ impl<'a> Generator<'a> {
                 Entry::Main(main) => instructions.call(main).drop(),
             };
         };
-        let mut function = Function::new(self, "_start", &[], &[]);
+        let mut function = Function::new(self, name, &[], &[]);
         let mut instructions = function.extend_instructions(self);
         match uncaught {
             Some((panic_exit, tag, failure)) => {
@@ -59,7 +70,7 @@ impl<'a> Generator<'a> {
             }
         }
         let start = function.finish(self);
-        let _ = self.wasm_module.exports.add("_start", start);
+        let _ = self.wasm_module.exports.add(name, start);
     }
 
     /// The start function: configures the rust builtins, creates the strings

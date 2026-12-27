@@ -21,7 +21,7 @@ fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
     let hooks = HookFunctions::new(&config, &all_modules).expect("no hooks");
     let program = Program::new(&module.name, all_modules, &line_numbers, &[], hooks)
         .expect("a program without the runtime");
-    let mut generator = Generator::new(&program, &config, false);
+    let mut generator = Generator::new(&program, &config, None, false);
     generator.register_prelude_types();
     test(&mut generator);
     let wasm = generator.wasm_module.emit_wasm();

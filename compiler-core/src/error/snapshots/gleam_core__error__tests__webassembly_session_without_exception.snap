@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Session without exceptions
+
+The programs of a session share the exception of a failure, and a failure
+only raises one with `failure = "exception"` in the `[webassembly]` section
+of `gleam.toml`.
+
+Hint: Add `failure = "exception"` to `[webassembly]`.

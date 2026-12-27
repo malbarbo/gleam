@@ -113,6 +113,10 @@ impl<'a> Generator<'a> {
                 // Private functions are compiled by each use.
                 continue;
             }
+            if self.session.is_some() && !is_main_function(function) {
+                // Only `main` is called by the host.
+                continue;
+            }
             if !function.implementations.supports(Target::WebAssembly) {
                 // An external of another target, or a function that calls
                 // one. Without target support enforced, the analyser lets it
@@ -127,10 +131,16 @@ impl<'a> Generator<'a> {
                     // Other generic functions are compiled by each use.
                     continue;
                 }
-                // The host calls the functions without arguments, like `main`
-                // and the tests, so they are exported with their type
-                // variables as `Nil`, like a generic result of a `panic`.
-                type_ = Monomorphizer::with_variables_bound(&type_, &type_::nil()).type_(&type_);
+                type_ = if self.session.is_some() {
+                    // As `Once` has the value with the variables left open.
+                    open_type(function)
+                } else {
+                    // The host calls the functions without arguments, like
+                    // `main` and the tests, so they are exported with their
+                    // type variables as `Nil`, like a generic result of a
+                    // `panic`.
+                    Monomorphizer::with_variables_bound(&type_, &type_::nil()).type_(&type_)
+                };
             }
             let module = &self.program.module.name;
             let id = if function.external_webassembly.is_some() {
@@ -139,7 +149,7 @@ impl<'a> Generator<'a> {
                 self.function(function, module, &type_, !generic)
             };
             if generic || function.external_webassembly.is_some() {
-                let _ = self.wasm_module.exports.add(&base_name, id);
+                self.export_public(&base_name, id);
             }
             if is_main_function(function) {
                 self.entry = Some(self.entry(id, &type_));
@@ -292,6 +302,9 @@ impl<'a> Generator<'a> {
         if let Some(id) = self.find_function(&name) {
             return id;
         }
+        if let Some(id) = self.function_computed_once(function, module, type_, &name) {
+            return id;
+        }
         let specialization = self.specializations.allocate();
         let id = self.code_instance(
             function,
@@ -302,7 +315,7 @@ impl<'a> Generator<'a> {
             HashMap::new(),
         );
         if export {
-            let _ = self.wasm_module.exports.add(&name, id);
+            self.export_public(&name, id);
         }
         id
     }
@@ -429,6 +442,11 @@ pub(super) fn replace_function_body(
         module.funcs.get_mut(dest).name = Some(name);
     }
     module.funcs.delete(src);
+}
+
+/// The type of `function` with its variables left open.
+pub(super) fn open_type(function: &TypedFunction) -> Arc<Type> {
+    Monomorphizer::new().type_(&function_type(function))
 }
 
 fn is_main_function(function: &TypedFunction) -> bool {

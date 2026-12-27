@@ -468,6 +468,7 @@ impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
             all_line_numbers,
             runtime,
             &self.config,
+            None,
         )
         .map_err(|error| {
             // The location of the error may be in another module.
