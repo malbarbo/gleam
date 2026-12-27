@@ -532,7 +532,7 @@ impl<'a> Generator<'a> {
     fn code_union_repr(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
         args: &[Arc<Type>],
     ) -> FunctionId {
         let value_vt = self.val_type(type_);

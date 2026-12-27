@@ -219,13 +219,7 @@ impl<'a> Generator<'a> {
     /// so the copies can be filled, but an array is not changed after it is
     /// built.
     pub(super) fn array_type_id(&mut self, element: &Arc<Type>) -> TypeId {
-        let element_vt = self.val_type(element);
-        let id = self.declare_type(WasmType::Array(StorageType::Val(element_vt)));
-        if self.wasm_module.types.get(id).name.is_none() {
-            let name = format!("Array({})", self.type_pretty_name(element)).replace(" ", "");
-            self.wasm_module.types.get_mut(id).name = Some(name);
-        }
-        id
+        self.declared_type_id(DeclaredType::Data(DataType::Array(element.clone())))
     }
 
     fn code_array(&mut self, array_function: ArrayFunction, element: &Arc<Type>) -> FunctionId {

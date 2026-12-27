@@ -849,3 +849,4 @@ mod try_;
 mod tuples;
 mod units;
 mod view;
+mod wasm_types;

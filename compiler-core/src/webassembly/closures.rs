@@ -35,7 +35,8 @@ pub(super) struct Closures {
 
 impl<'a> Generator<'a> {
     /// The closure types of functions with these arguments and return. They
-    /// are created once for each signature, in their own rec group:
+    /// are created once for each signature, in their own rec group, unless the
+    /// function type is recursive (see `define_types`):
     ///
     /// ```wat
     /// (rec
@@ -54,7 +55,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The closure type of `closure_type`, with the qualified name of the
-    /// function type, which does not change when the closure type moves.
+    /// function type.
     fn named_closure_type(
         &mut self,
         arguments: impl IntoIterator<Item = Arc<Type>>,
@@ -62,57 +63,8 @@ impl<'a> Generator<'a> {
     ) -> (EcoString, ClosureType) {
         let arguments = arguments.into_iter().collect_vec();
         let name = qualified_function_type_name(&arguments, &return_);
-        let closure = self.closure_type_by_name(name.clone(), &arguments, return_);
-        (name, closure)
-    }
-
-    fn closure_type_by_name(
-        &mut self,
-        name: EcoString,
-        arguments: &[Arc<Type>],
-        return_: Arc<Type>,
-    ) -> ClosureType {
-        if let Some(type_id) = self.wasm_types.closure(&name) {
-            return self.closure_type_of(type_id);
-        }
-        // Computing the val types may define recursive types that move the
-        // closure types, so the cache is checked after it.
-        let params = self.val_types(arguments.iter().cloned());
-        let results = self.val_types([return_]);
-        let signature = (params.clone(), results.clone());
-        if let Some(type_id) = self.wasm_types.closure_with_signature(&signature) {
-            self.wasm_types.insert_closure(name, signature, type_id);
-            return self.closure_type_of(type_id);
-        }
-        let ids = self.wasm_module.types.add_rec_group(2, |ids| {
-            let &[type_id, code_type_id] = ids else {
-                panic!("two closure types");
-            };
-            let closure_definition = immutable_struct([val_type_ref(code_type_id)]);
-            let code_params = iter::once(val_type_ref(type_id))
-                .chain(params)
-                .collect_vec();
-            let code_definition = walrus::CompositeType::Function(walrus::FunctionType::new(
-                code_params.into_boxed_slice(),
-                results.into_boxed_slice(),
-            ));
-            vec![
-                (closure_definition, false, None),
-                (code_definition, true, None),
-            ]
-        });
-        let [type_id, code_type_id] = ids[..] else {
-            panic!("two closure types");
-        };
-        let types = &mut self.wasm_module.types;
-        let wasm_name = name.replace(" ", "");
-        types.get_mut(code_type_id).name = Some(format!("{wasm_name}::code"));
-        types.get_mut(type_id).name = Some(wasm_name.to_string());
-        self.wasm_types.insert_closure(name, signature, type_id);
-        ClosureType {
-            type_id,
-            code_type_id,
-        }
+        let type_id = self.declared_type_id(DeclaredType::Function { arguments, return_ });
+        (name, self.closure_type_of(type_id))
     }
 
     fn closure_type_of(&self, type_id: TypeId) -> ClosureType {

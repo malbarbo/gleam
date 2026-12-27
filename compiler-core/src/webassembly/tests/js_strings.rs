@@ -41,8 +41,7 @@ fn parse_float(a: String) -> Result(Float, Nil)
 fn lowercase(a: String) -> String
 "#;
 
-/// A string is an `externref`, which a recursive type keeps when its types
-/// are moved to their rec group.
+/// A string is an `externref`, which a recursive type keeps in its rec group.
 #[test]
 fn recursive_type_with_a_string() {
     let _ = run_ok(

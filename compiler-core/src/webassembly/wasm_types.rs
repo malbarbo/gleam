@@ -144,26 +144,6 @@ impl WasmType {
             supertype,
         }
     }
-
-    fn remap(self, remap: &impl Fn(TypeId) -> TypeId) -> WasmType {
-        match self {
-            WasmType::Array(storage_type) => {
-                WasmType::Array(remap_storage_type(storage_type, remap))
-            }
-            WasmType::Struct { name, fields, kind } => WasmType::Struct {
-                name,
-                fields: fields
-                    .into_iter()
-                    .map(|(name, val_type)| (name, remap_val_type(&val_type, remap)))
-                    .collect(),
-                kind: match kind {
-                    StructKind::Final | StructKind::Union => kind,
-                    StructKind::Variant(union) => StructKind::Variant(remap(union)),
-                },
-            },
-            WasmType::DynamicBox(dynamic) => WasmType::DynamicBox(remap_val_type(&dynamic, remap)),
-        }
-    }
 }
 
 struct TypeDefinition {
@@ -175,94 +155,88 @@ struct TypeDefinition {
 /// The params, without the closure itself, and the results of a closure.
 type ClosureSignature = (Vec<ValType>, Vec<ValType>);
 
-enum CustomTypeState {
-    /// Its definition is in progress, at this position of
-    /// `WasmTypes::definitions`.
-    Defining(usize),
-    Defined(TypeId),
+/// A Gleam type whose values have a type that the module declares.
+#[derive(Debug, Clone)]
+pub(super) enum DeclaredType {
+    /// See `closure_type`.
+    Function {
+        arguments: Vec<Arc<Type>>,
+        return_: Arc<Type>,
+    },
+    Data(DataType),
 }
 
-/// A custom type definition in progress. Definitions that reference each
-/// other form a cycle, and the types of a cycle are added to a rec group
-/// when the outermost definition of the cycle is finished.
-struct CustomTypeDefinition {
-    /// The id reserved for the type when its definition references it.
-    reserved: Option<TypeId>,
-    /// The position of the outermost definition in progress that this
-    /// definition, or the definitions inside it, references.
-    outermost: usize,
-    /// The first id reserved by this definition or the definitions inside it.
-    first_reserved: Option<TypeId>,
+#[derive(Debug, Clone)]
+pub(super) enum DataType {
+    Tuple(Vec<Arc<Type>>),
+    /// The array of the elements of this type.
+    Array(Arc<Type>),
+    /// A custom type with one constructor.
+    Struct {
+        type_: Arc<Type>,
+        custom_type: Rc<TypedCustomType>,
+    },
+    Union {
+        type_: Arc<Type>,
+        custom_type: Rc<TypedCustomType>,
+    },
 }
 
-/// The types that the module declares. The ids change when a rec group is
-/// made, see `rec_group_from`.
+impl DeclaredType {
+    /// The qualified name of the type, with `represent` applied to the types
+    /// in it. The name of an array comes only from its elements, as more than
+    /// one external type can be the array.
+    fn name(&self, represent: impl Fn(&Arc<Type>) -> Arc<Type>) -> EcoString {
+        match self {
+            DeclaredType::Function { arguments, return_ } => qualified_function_type_name(
+                &arguments.iter().map(&represent).collect_vec(),
+                &represent(return_),
+            ),
+            DeclaredType::Data(DataType::Tuple(elements)) => {
+                qualified_type_name(&type_::tuple(elements.iter().map(represent).collect()))
+            }
+            DeclaredType::Data(DataType::Array(element)) => {
+                ecow::eco_format!("Array({})", qualified_type_name(&represent(element)))
+            }
+            DeclaredType::Data(DataType::Struct { type_, .. } | DataType::Union { type_, .. }) => {
+                qualified_type_name(&represent(type_))
+            }
+        }
+    }
+
+    /// The number of types in the rec group of the type.
+    fn member_count(&self) -> usize {
+        match self {
+            // The closure and its code.
+            DeclaredType::Function { .. } => 2,
+            DeclaredType::Data(_) => 1,
+        }
+    }
+}
+
+/// A type of a graph of types, see `define_types`.
+struct TypeNode {
+    /// See `Generator::canonical_name`.
+    name: EcoString,
+    type_: DeclaredType,
+}
+
+/// The types that the module declares.
 #[derive(Default)]
 pub(super) struct WasmTypes {
     ids: IndexMap<WasmType, TypeId>,
-    /// The custom types, each with its arguments, by qualified name.
-    custom_types: HashMap<EcoString, CustomTypeState>,
-    /// The definitions of custom types in progress, from the outermost.
-    definitions: Vec<CustomTypeDefinition>,
-    /// The closure type of each function type, by its qualified name, see
-    /// `closure_type`.
-    closures: HashMap<EcoString, TypeId>,
+    /// The type of each `DeclaredType`, by its canonical name. The one of a
+    /// function is its closure.
+    declared: HashMap<EcoString, TypeId>,
+    /// The canonical name of each `DeclaredType`, by its name.
+    canonical_names: HashMap<EcoString, EcoString>,
+    /// The closures of the function types that are not recursive.
     closure_signatures: HashMap<ClosureSignature, TypeId>,
 }
 
 impl WasmTypes {
-    fn get(&self, type_: &WasmType) -> Option<TypeId> {
-        self.ids.get(type_).copied()
-    }
-
     pub(super) fn insert(&mut self, type_: WasmType, id: TypeId) {
         let _ = self.ids.insert(type_, id);
-    }
-
-    pub(super) fn closure(&self, name: &EcoString) -> Option<TypeId> {
-        self.closures.get(name).copied()
-    }
-
-    pub(super) fn closure_with_signature(&self, signature: &ClosureSignature) -> Option<TypeId> {
-        self.closure_signatures.get(signature).copied()
-    }
-
-    /// Adds the closure type `id` of the function type `name`, which can have
-    /// the signature of another one.
-    pub(super) fn insert_closure(
-        &mut self,
-        name: EcoString,
-        signature: ClosureSignature,
-        id: TypeId,
-    ) {
-        let _ = self.closures.insert(name, id);
-        let _ = self.closure_signatures.insert(signature, id);
-    }
-
-    /// Changes each id to the one that `remap` gives.
-    fn remap(&mut self, remap: &impl Fn(TypeId) -> TypeId) {
-        self.ids = std::mem::take(&mut self.ids)
-            .into_iter()
-            .map(|(type_, id)| (type_.remap(remap), remap(id)))
-            .collect();
-        for custom_type in self.custom_types.values_mut() {
-            if let CustomTypeState::Defined(id) = custom_type {
-                *id = remap(*id);
-            }
-        }
-        for id in self.closures.values_mut() {
-            *id = remap(*id);
-        }
-        let remap_all = |val_types: Vec<ValType>| {
-            val_types
-                .iter()
-                .map(|val_type| remap_val_type(val_type, remap))
-                .collect()
-        };
-        self.closure_signatures = std::mem::take(&mut self.closure_signatures)
-            .into_iter()
-            .map(|((params, results), id)| ((remap_all(params), remap_all(results)), remap(id)))
-            .collect();
     }
 }
 
@@ -346,9 +320,7 @@ impl<'a> Generator<'a> {
                     let element = args.first().expect("array element type");
                     self.array_type_id(element)
                 }
-                CustomType::Struct { custom_type } => {
-                    self.struct_type_id(type_, &custom_type, &args)
-                }
+                CustomType::Struct { custom_type } => self.struct_type_id(type_, &custom_type),
                 CustomType::Union { custom_type } => {
                     if let Some(index) = type_.custom_type_inferred_variant() {
                         let index = index as usize;
@@ -366,29 +338,20 @@ impl<'a> Generator<'a> {
 
     /// The type `type_` of the module, added when it is not there yet.
     pub(super) fn declare_type(&mut self, type_: WasmType) -> TypeId {
-        match self.wasm_types.get(&type_) {
-            Some(id) => id,
-            None => self.add_type(type_, None),
+        match self.wasm_types.ids.get(&type_) {
+            Some(id) => *id,
+            None => self.add_type(type_),
         }
     }
 
-    fn add_type(&mut self, type_: WasmType, reserved: Option<TypeId>) -> TypeId {
+    fn add_type(&mut self, type_: WasmType) -> TypeId {
         let TypeDefinition {
             kind,
             is_final,
             supertype,
         } = type_.definition();
         let types = &mut self.wasm_module.types;
-        let id = match reserved {
-            Some(id) => {
-                let type_ = types.get_mut(id);
-                *type_.kind_mut() = kind;
-                type_.is_final = is_final;
-                type_.supertype = supertype;
-                id
-            }
-            None => types.add_composite(kind, is_final, supertype),
-        };
+        let id = types.add_composite(kind, is_final, supertype);
         if let Some(name) = type_.name() {
             types.get_mut(id).name = Some(name.to_string());
         }
@@ -396,196 +359,287 @@ impl<'a> Generator<'a> {
         id
     }
 
+    /// The type of `type_`, whose types, with the ones that it references, are
+    /// added when they are not there yet.
+    pub(super) fn declared_type_id(&mut self, type_: DeclaredType) -> TypeId {
+        let name = type_.name(Arc::clone);
+        let canonical_name = match self.wasm_types.canonical_names.get(&name) {
+            Some(canonical_name) => canonical_name.clone(),
+            None => {
+                let canonical_name = self.canonical_name(&type_);
+                let names = &mut self.wasm_types.canonical_names;
+                let _ = names.insert(name, canonical_name.clone());
+                canonical_name
+            }
+        };
+        if let Some(id) = self.wasm_types.declared.get(&canonical_name) {
+            return *id;
+        }
+        self.define_types(TypeNode {
+            name: canonical_name.clone(),
+            type_,
+        });
+        *self
+            .wasm_types
+            .declared
+            .get(&canonical_name)
+            .expect("defined type")
+    }
+
+    /// The name of `type_` with the external types represented by the runtime
+    /// replaced by their representation, so the types with the same values
+    /// have the same name.
+    fn canonical_name(&self, type_: &DeclaredType) -> EcoString {
+        type_.name(|type_| self.represent(type_))
+    }
+
+    /// `type_`, if its values have a type that the module declares for it. A
+    /// type that is too large has none, see `val_type`.
+    fn declared_type(&self, type_: &Arc<Type>) -> Option<DeclaredType> {
+        let mut size = TYPE_SIZE_LIMIT;
+        if is_type_too_large(type_, TYPE_DEPTH_LIMIT, &mut size) {
+            return None;
+        }
+        if let Some(representation) = self.representation(type_) {
+            return self.declared_type(&representation);
+        }
+        if let Some(elements) = type_.tuple_types() {
+            return Some(DeclaredType::Data(DataType::Tuple(elements)));
+        }
+        if let Some((arguments, return_)) = type_.fn_types() {
+            return Some(DeclaredType::Function { arguments, return_ });
+        }
+        let (custom_type, arguments) = self.custom_type(type_)?;
+        let type_ = type_.clone();
+        let data = match custom_type {
+            CustomType::Array => {
+                DataType::Array(arguments.first().expect("array element type").clone())
+            }
+            CustomType::Struct { custom_type } => DataType::Struct { type_, custom_type },
+            CustomType::Union { custom_type } => DataType::Union { type_, custom_type },
+            CustomType::External(_) | CustomType::Runtime { .. } | CustomType::Enum { .. } => {
+                return None;
+            }
+        };
+        Some(DeclaredType::Data(data))
+    }
+
+    /// The types that the definition of `type_` references. The fields that
+    /// are only in some variants of a union are in the structs of the
+    /// variants, which no type references.
+    fn referenced_types(&self, type_: &DeclaredType) -> Vec<Arc<Type>> {
+        match type_ {
+            DeclaredType::Function { arguments, return_ } => {
+                arguments.iter().chain([return_]).cloned().collect()
+            }
+            DeclaredType::Data(DataType::Tuple(elements)) => elements.clone(),
+            DeclaredType::Data(DataType::Array(element)) => vec![element.clone()],
+            DeclaredType::Data(DataType::Struct { type_, custom_type }) => self
+                .struct_fields(custom_type, &type_arguments(type_))
+                .into_iter()
+                .map(|field| field.type_)
+                .collect(),
+            DeclaredType::Data(DataType::Union { type_, custom_type }) => self
+                .union_shared_fields(type_, custom_type)
+                .into_iter()
+                .map(|(_, type_)| type_)
+                .collect(),
+        }
+    }
+
+    /// Defines the type of `root` and the types that it references that are
+    /// not defined yet. The types that reference each other, which are the
+    /// strongly connected components of the graph of the types, are in a rec
+    /// group with only them. So the rec group of a type is the same whatever
+    /// the types that the program uses first, and two programs can exchange
+    /// values.
+    fn define_types(&mut self, root: TypeNode) {
+        let mut graph = petgraph::graph::DiGraph::new();
+        let mut nodes = HashMap::new();
+        let name = root.name.clone();
+        let root = graph.add_node(root);
+        let _ = nodes.insert(name, root);
+        let mut pending = vec![root];
+        while let Some(index) = pending.pop() {
+            let node: &TypeNode = graph.node_weight(index).expect("type");
+            for referenced in self.referenced_types(&node.type_) {
+                let Some(type_) = self.declared_type(&referenced) else {
+                    continue;
+                };
+                let name = self.canonical_name(&type_);
+                if self.wasm_types.declared.contains_key(&name) {
+                    continue;
+                }
+                let referenced = *nodes.entry(name.clone()).or_insert_with(|| {
+                    let referenced = graph.add_node(TypeNode { name, type_ });
+                    pending.push(referenced);
+                    referenced
+                });
+                let _ = graph.update_edge(index, referenced, ());
+            }
+        }
+        // Each component comes after the ones that it references.
+        for component in petgraph::algo::tarjan_scc(&graph) {
+            let is_recursive = component
+                .iter()
+                .any(|index| component.len() > 1 || graph.contains_edge(*index, *index));
+            let types = component
+                .iter()
+                .map(|index| graph.node_weight(*index).expect("type"));
+            if is_recursive {
+                let _ =
+                    self.define_rec_group(&types.sorted_by_key(|node| &node.name).collect_vec());
+            } else {
+                types.for_each(|node| self.define_type(node));
+            }
+        }
+    }
+
+    /// Defines the type of `node`, which only references types that are
+    /// defined.
+    fn define_type(&mut self, node: &TypeNode) {
+        let id = match &node.type_ {
+            DeclaredType::Function { arguments, return_ } => {
+                let signature = self.closure_signature(arguments, return_);
+                let Some(id) = self.wasm_types.closure_signatures.get(&signature) else {
+                    let id = self.define_rec_group(&[node]);
+                    let _ = self.wasm_types.closure_signatures.insert(signature, id);
+                    return;
+                };
+                *id
+            }
+            DeclaredType::Data(data) => {
+                let type_ = self.data_type(data);
+                let id = self.declare_type(type_);
+                if self.wasm_module.types.get(id).name.is_none() {
+                    self.wasm_module.types.get_mut(id).name = self.array_name(data);
+                }
+                id
+            }
+        };
+        let _ = self.wasm_types.declared.insert(node.name.clone(), id);
+    }
+
+    /// Defines the types of `nodes`, which reference each other, in a rec group
+    /// with only them, in this order. Each one has its own type, even when it
+    /// has the fields of another one. Returns the id of the first.
+    fn define_rec_group(&mut self, nodes: &[&TypeNode]) -> TypeId {
+        // The definitions are made with placeholders, as making them needs the
+        // generator, and the ids of a rec group are known only while it is
+        // added.
+        let count = nodes.iter().map(|node| node.type_.member_count()).sum();
+        let placeholders = self.wasm_module.types.add_rec_group(count, |ids| {
+            // It references itself, so no other type is equal to it.
+            let placeholder = |id: &TypeId| (immutable_struct([val_type_ref(*id)]), true, None);
+            ids.iter().map(placeholder).collect()
+        });
+        self.insert_declared(nodes, &placeholders);
+        let mut definitions = Vec::with_capacity(count);
+        let mut names = Vec::with_capacity(count);
+        for node in nodes {
+            match &node.type_ {
+                DeclaredType::Function { arguments, return_ } => {
+                    let position = definitions.len();
+                    let id = |position: usize| *placeholders.get(position).expect("placeholder");
+                    let signature = self.closure_signature(arguments, return_);
+                    definitions.extend(closure_definitions(
+                        id(position),
+                        id(position + 1),
+                        signature,
+                    ));
+                    let name = qualified_function_type_name(arguments, return_).replace(" ", "");
+                    names.push(Some(name.to_string()));
+                    names.push(Some(format!("{name}::code")));
+                }
+                DeclaredType::Data(data) => {
+                    let type_ = self.data_type(data);
+                    definitions.push(type_.definition());
+                    names.push(type_.name().map(str::to_string).or(self.array_name(data)));
+                }
+            }
+        }
+        let types = &mut self.wasm_module.types;
+        let ids = types.add_rec_group(count, |ids| {
+            let remap: HashMap<_, _> = placeholders.iter().copied().zip(ids).collect();
+            let remap = |id: TypeId| remap.get(&id).map_or(id, |id| **id);
+            definitions
+                .into_iter()
+                .map(|definition| {
+                    let kind = remap_composite_type(&definition.kind, &remap);
+                    (kind, definition.is_final, definition.supertype.map(remap))
+                })
+                .collect()
+        });
+        for placeholder in placeholders {
+            types.delete(placeholder);
+        }
+        for (id, name) in ids.iter().zip(names) {
+            types.get_mut(*id).name = name;
+        }
+        self.insert_declared(nodes, &ids);
+        *ids.first().expect("rec group with types")
+    }
+
+    /// Records the types of `nodes`, whose members in their rec group are
+    /// `members`.
+    fn insert_declared(&mut self, nodes: &[&TypeNode], members: &[TypeId]) {
+        let mut position = 0;
+        for node in nodes {
+            let id = *members.get(position).expect("member of the rec group");
+            let _ = self.wasm_types.declared.insert(node.name.clone(), id);
+            position += node.type_.member_count();
+        }
+    }
+
+    fn closure_signature(
+        &mut self,
+        arguments: &[Arc<Type>],
+        return_: &Arc<Type>,
+    ) -> ClosureSignature {
+        let params = self.val_types(arguments.iter().cloned());
+        let results = self.val_types([return_.clone()]);
+        (params, results)
+    }
+
+    fn data_type(&mut self, type_: &DataType) -> WasmType {
+        match type_ {
+            DataType::Tuple(elements) => self.tuple_type(elements),
+            DataType::Array(element) => WasmType::Array(StorageType::Val(self.val_type(element))),
+            DataType::Struct { type_, custom_type } => {
+                let fields = self.struct_fields(custom_type, &type_arguments(type_));
+                let names = field_names(constructor_at(custom_type, 0));
+                WasmType::Struct {
+                    name: self.type_pretty_name(type_),
+                    fields: self.stored_types(&fields, names),
+                    kind: StructKind::Final,
+                }
+            }
+            DataType::Union { type_, custom_type } => self.union_type(type_, custom_type),
+        }
+    }
+
+    /// The name in the module of the type of `type_`, if it is an array. The
+    /// other types have theirs in `WasmType`.
+    fn array_name(&self, type_: &DataType) -> Option<String> {
+        match type_ {
+            DataType::Array(element) => {
+                Some(format!("Array({})", self.type_pretty_name(element)).replace(" ", ""))
+            }
+            DataType::Tuple(_) | DataType::Struct { .. } | DataType::Union { .. } => None,
+        }
+    }
+
     /// The struct of `type_`, whose only constructor is the one of
     /// `custom_type`.
     pub(super) fn struct_type_id(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
-        args: &[Arc<Type>],
+        custom_type: &Rc<TypedCustomType>,
     ) -> TypeId {
-        self.custom_type_id(type_, |s| {
-            let fields = s.struct_fields(custom_type, args);
-            let names = field_names(constructor_at(custom_type, 0));
-            WasmType::Struct {
-                name: s.type_pretty_name(type_),
-                fields: s.stored_types(&fields, names),
-                kind: StructKind::Final,
-            }
-        })
-    }
-
-    /// The type of the custom type `type_`, which `definition` gives when it is
-    /// not there yet. `definition` can ask for the type again, which then gets
-    /// an id reserved for it.
-    pub(super) fn custom_type_id(
-        &mut self,
-        type_: &Arc<Type>,
-        definition: impl FnOnce(&mut Self) -> WasmType,
-    ) -> TypeId {
-        let key = qualified_type_name(type_);
-        match self.custom_type_begin(&key) {
-            Some(id) => id,
-            None => {
-                let type_ = definition(self);
-                self.custom_type_end(key, type_)
-            }
-        }
-    }
-
-    /// Returns the id of the custom type `key` if it is defined or its
-    /// definition is in progress, reserving the id in this case. Otherwise
-    /// starts its definition, which is finished by `custom_type_end`.
-    fn custom_type_begin(&mut self, key: &EcoString) -> Option<TypeId> {
-        let position = match self.wasm_types.custom_types.get(key) {
-            Some(CustomTypeState::Defined(id)) => return Some(*id),
-            Some(CustomTypeState::Defining(position)) => *position,
-            None => {
-                let position = self.wasm_types.definitions.len();
-                let _ = self
-                    .wasm_types
-                    .custom_types
-                    .insert(key.clone(), CustomTypeState::Defining(position));
-                self.wasm_types.definitions.push(CustomTypeDefinition {
-                    reserved: None,
-                    outermost: position,
-                    first_reserved: None,
-                });
-                return None;
-            }
-        };
-        let current = self
-            .wasm_types
-            .definitions
-            .last_mut()
-            .expect("definition in progress");
-        current.outermost = current.outermost.min(position);
-        let definition = self
-            .wasm_types
-            .definitions
-            .get_mut(position)
-            .expect("definition in progress");
-        if let Some(id) = definition.reserved {
-            return Some(id);
-        }
-        // A placeholder that references itself, so no other type is
-        // deduplicated to it.
-        let placeholder =
-            |id: &TypeId| (immutable_struct([val_type_ref_nullable(*id)]), true, None);
-        let id = *self
-            .wasm_module
-            .types
-            .add_rec_group(1, |ids| ids.iter().map(placeholder).collect())
-            .first()
-            .expect("reserved type");
-        definition.reserved = Some(id);
-        let _ = definition.first_reserved.get_or_insert(id);
-        Some(id)
-    }
-
-    /// Finishes the definition of the custom type `key`, which is `type_`.
-    fn custom_type_end(&mut self, key: EcoString, type_: WasmType) -> TypeId {
-        let reserved = self
-            .wasm_types
-            .definitions
-            .last()
-            .expect("definition in progress")
-            .reserved;
-        let id = match reserved {
-            // The id is already in other types, so it is the one of the type
-            // even when there is another type with the same key.
-            Some(_) => self.add_type(type_, reserved),
-            None => self.declare_type(type_),
-        };
-        let definition = self
-            .wasm_types
-            .definitions
-            .pop()
-            .expect("definition in progress");
-        let _ = self
-            .wasm_types
-            .custom_types
-            .insert(key, CustomTypeState::Defined(id));
-        let position = self.wasm_types.definitions.len();
-        if let Some(enclosing) = self.wasm_types.definitions.last_mut()
-            && definition.outermost < position
-        {
-            enclosing.outermost = enclosing.outermost.min(definition.outermost);
-            enclosing.first_reserved = enclosing
-                .first_reserved
-                .into_iter()
-                .chain(definition.first_reserved)
-                .min_by_key(|id| id.index());
-            return id;
-        }
-        match definition.first_reserved {
-            Some(first) => self.rec_group_from(first, id),
-            None => id,
-        }
-    }
-
-    /// Moves the types created since `first` to a new rec group, so they can
-    /// reference each other. No rec group may contain both these types and
-    /// types created before `first`. Returns the new id of `id`.
-    pub(super) fn rec_group_from(&mut self, first: TypeId, id: TypeId) -> TypeId {
-        let types = &mut self.wasm_module.types;
-        // Only the types that reference a type created after them, like the reserved ones, or a
-        // type moved before them, are moved, so a type shared by the program, like the supertype
-        // of the unions, stays in its own rec group, and so it is the same type as in the other
-        // programs.
-        let mut old: Vec<TypeId> = vec![];
-        for type_ in types
-            .iter()
-            .skip_while(|type_| type_.id().index() < first.index())
-        {
-            let referenced = RefCell::new(type_.supertype.into_iter().collect_vec());
-            let _ = remap_composite_type(type_.kind(), &|id| {
-                referenced.borrow_mut().push(id);
-                id
-            });
-            if referenced
-                .into_inner()
-                .iter()
-                .any(|id| id.index() >= type_.id().index() || old.contains(id))
-            {
-                old.push(type_.id());
-            }
-        }
-        let definitions: Vec<_> = old
-            .iter()
-            .map(|id| {
-                let type_ = types.get(*id);
-                (
-                    type_.kind().clone(),
-                    type_.is_final,
-                    type_.supertype,
-                    type_.name.clone(),
-                )
-            })
-            .collect();
-        let new = types.add_rec_group(old.len(), |new| {
-            let remap: HashMap<TypeId, TypeId> =
-                old.iter().copied().zip(new.iter().copied()).collect();
-            let remap = |id: TypeId| remap.get(&id).copied().unwrap_or(id);
-            definitions
-                .iter()
-                .map(|(kind, is_final, supertype, _)| {
-                    (
-                        remap_composite_type(kind, &remap),
-                        *is_final,
-                        supertype.map(remap),
-                    )
-                })
-                .collect()
-        });
-        for ((old, new), (.., name)) in old.iter().zip(&new).zip(definitions) {
-            types.delete(*old);
-            types.get_mut(*new).name = name;
-        }
-        let remap: HashMap<TypeId, TypeId> = old.into_iter().zip(new).collect();
-        let remap = |id: TypeId| remap.get(&id).copied().unwrap_or(id);
-        self.wasm_types.remap(&remap);
-        remap(id)
+        self.declared_type_id(DeclaredType::Data(DataType::Struct {
+            type_: type_.clone(),
+            custom_type: custom_type.clone(),
+        }))
     }
 
     fn custom_type_val_type(
@@ -606,7 +660,7 @@ impl<'a> Generator<'a> {
                 val_type_ref(self.array_type_id(element))
             }
             CustomType::Struct { custom_type } => {
-                val_type_ref(self.struct_type_id(type_, custom_type, args))
+                val_type_ref(self.struct_type_id(type_, custom_type))
             }
             CustomType::Union { custom_type } => {
                 let struct_id = self.union_type_id(type_, custom_type);
@@ -634,6 +688,31 @@ impl<'a> Generator<'a> {
                 }
             }
     }
+}
+
+/// The definitions of the closure type `type_id` and of its code, `code_type_id`,
+/// see `closure_type`.
+fn closure_definitions(
+    type_id: TypeId,
+    code_type_id: TypeId,
+    (params, results): ClosureSignature,
+) -> [TypeDefinition; 2] {
+    let params = iter::once(val_type_ref(type_id)).chain(params);
+    [
+        TypeDefinition {
+            kind: immutable_struct([val_type_ref(code_type_id)]),
+            is_final: false,
+            supertype: None,
+        },
+        TypeDefinition {
+            kind: walrus::CompositeType::Function(walrus::FunctionType::new(
+                params.collect(),
+                results.into_boxed_slice(),
+            )),
+            is_final: true,
+            supertype: None,
+        },
+    ]
 }
 
 /// The names of the fields of `constructor`.

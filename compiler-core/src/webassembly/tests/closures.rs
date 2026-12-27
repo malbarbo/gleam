@@ -154,22 +154,6 @@ fn closure_environment_type_validates() {
 }
 
 #[test]
-fn closure_type_moved_to_rec_group() {
-    with_generator(|generator| {
-        let old = generator.closure_type([int()], int());
-        let type_id = generator.rec_group_from(old.type_id, old.type_id);
-        let closure = generator.closure_type([int()], int());
-        assert_eq!(closure.type_id, type_id);
-        assert_ne!(closure, old);
-        let code = add_code_function(generator, closure, &[ValType::I32], &[ValType::I32]);
-        assert_eq!(
-            generator.wasm_module.funcs.get(code).ty(),
-            closure.code_type_id
-        );
-    });
-}
-
-#[test]
 fn function_values() {
     let result = super::run_wasm(
         r#"

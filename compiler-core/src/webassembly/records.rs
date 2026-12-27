@@ -63,18 +63,23 @@ impl Record {
 
 impl Generator<'_> {
     pub(super) fn tuple_record(&mut self, types: Vec<Arc<Type>>) -> Record {
+        let fields = self.fields_in_order(types.clone());
+        let type_id = self.declared_type_id(DeclaredType::Data(DataType::Tuple(types)));
+        Record { type_id, fields }
+    }
+
+    /// The struct of the tuples of `types`.
+    pub(super) fn tuple_type(&mut self, types: &[Arc<Type>]) -> WasmType {
         let name = self
-            .type_pretty_name(&type_::tuple(types.clone()))
+            .type_pretty_name(&type_::tuple(types.to_vec()))
             .replace("#", "Tuple");
         let names = (0..types.len()).map(|position| position.to_string().into());
-        let fields = self.fields_in_order(types);
-        let stored = self.stored_types(&fields, names);
-        let type_id = self.declare_type(WasmType::Struct {
+        let fields = self.fields_in_order(types.to_vec());
+        WasmType::Struct {
             name,
-            fields: stored,
+            fields: self.stored_types(&fields, names),
             kind: StructKind::Final,
-        });
-        Record { type_id, fields }
+        }
     }
 
     /// The name, from `names`, and the wasm type of each field of `fields` that
@@ -93,10 +98,10 @@ impl Generator<'_> {
     pub(super) fn struct_record(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
         args: &[Arc<Type>],
     ) -> Record {
-        let type_id = self.struct_type_id(type_, custom_type, args);
+        let type_id = self.struct_type_id(type_, custom_type);
         let fields = self.struct_fields(custom_type, args);
         Record { type_id, fields }
     }
@@ -122,7 +127,7 @@ impl Generator<'_> {
     pub(super) fn variant_record(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
         index: usize,
         args: &[Arc<Type>],
     ) -> Record {

@@ -263,29 +263,50 @@ impl<'a> Generator<'a> {
     pub(super) fn union_type_id(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
     ) -> TypeId {
-        self.custom_type_id(type_, |s| {
-            let layout = s.union_layout(type_);
-            let first = constructor_at(custom_type, 0);
-            let args = type_
-                .named_type_information()
-                .map(|(_, _, a)| a)
-                .unwrap_or_default();
-            let types = Monomorphizer::variant_constructor(custom_type, first, &args);
+        self.declared_type_id(DeclaredType::Data(DataType::Union {
+            type_: type_.clone(),
+            custom_type: custom_type.clone(),
+        }))
+    }
 
-            let mut shared_fields = Vec::with_capacity(layout.shared_positions.len());
-            for pos in &layout.shared_positions {
-                let arg = first.arguments.get(*pos).expect("shared field");
-                let type_ = types.get(*pos).expect("shared field");
-                shared_fields.push((field_name(*pos, arg), s.val_type(type_)));
-            }
-            WasmType::Struct {
-                name: custom_type.name.clone(),
-                fields: layout.with_tag(shared_fields),
-                kind: StructKind::Union,
-            }
-        })
+    /// The struct that the variants of the union `type_` extend.
+    pub(super) fn union_type(
+        &mut self,
+        type_: &Arc<Type>,
+        custom_type: &TypedCustomType,
+    ) -> WasmType {
+        let fields = self
+            .union_shared_fields(type_, custom_type)
+            .into_iter()
+            .map(|(name, type_)| (name, self.val_type(&type_)))
+            .collect();
+        WasmType::Struct {
+            name: custom_type.name.clone(),
+            fields: self.union_layout(type_).with_tag(fields),
+            kind: StructKind::Union,
+        }
+    }
+
+    /// The fields that all the variants of the union `type_` share, which are
+    /// the ones in the struct that they extend.
+    pub(super) fn union_shared_fields(
+        &self,
+        type_: &Arc<Type>,
+        custom_type: &TypedCustomType,
+    ) -> Vec<(EcoString, Arc<Type>)> {
+        let first = constructor_at(custom_type, 0);
+        let types = Monomorphizer::variant_constructor(custom_type, first, &type_arguments(type_));
+        self.union_layout(type_)
+            .shared_positions
+            .iter()
+            .map(|position| {
+                let argument = first.arguments.get(*position).expect("shared field");
+                let type_ = types.get(*position).expect("shared field");
+                (field_name(*position, argument), type_.clone())
+            })
+            .collect()
     }
 
     /// The struct of the constructor `constructor` of the union `type_`, with
@@ -293,7 +314,7 @@ impl<'a> Generator<'a> {
     pub(super) fn variant_type_id(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
         constructor: &TypedRecordConstructor,
         fields: &[RecordField],
         layout: &UnionFieldLayout,
@@ -313,7 +334,7 @@ impl<'a> Generator<'a> {
     pub(super) fn union_functions(
         &mut self,
         type_: &Arc<Type>,
-        custom_type: &TypedCustomType,
+        custom_type: &Rc<TypedCustomType>,
         args: &[Arc<Type>],
         mut function: impl FnMut(&mut Self, usize, &TypedRecordConstructor, Record) -> FunctionId,
     ) -> UnionFunctions {

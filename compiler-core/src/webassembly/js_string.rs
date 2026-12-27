@@ -48,8 +48,7 @@ impl JsString {
     /// unused ones are removed with the rest of the dead code.
     pub(super) fn new(module: &mut walrus::Module, bytes: BytesType) -> JsString {
         // The builtins take an array of code units that is final and alone
-        // in its rec group, so it is created before the types of the program
-        // (see `rec_group_from`).
+        // in its rec group.
         let units = module.types.add_array(FieldType {
             element_type: StorageType::I16,
             mutable: true,
