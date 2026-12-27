@@ -54,8 +54,10 @@ What is open, one line each, with where its detail lives.
   compile time of a large program, such as the tests of `gleam-stdlib`,
   before caching them by `TypeKey` or `qualified_type_name`.
 - **One cast per pattern**: `match_constructor` casts a union variant, and
-  `match_list` a cons cell, once per field it reads. A cast into a local
-  could be cheaper; measure with `benchmark/webassembly` and its `case/`.
+  `match_list` a cons cell, once per field it reads. Put off by a
+  measurement: casting each once into a local left the counts of `case/` on
+  node within its noise (the copy of `list.sort` ran 4.44e9 instructions
+  against 4.43e9), as node seems to drop the repeated casts.
 - **utf16 and utf32 segments** copy the string twice through
   `string_to_bits` in `runtime/bit_array.gleam`; walking the code units with
   `string_codepoint_at` could skip it. Measure first.
