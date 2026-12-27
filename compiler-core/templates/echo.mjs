@@ -146,7 +146,10 @@ class Echo$Inspector {
     const props = globalThis.Object.keys(record)
       .map((label) => {
         const value = this.inspect(record[label]);
-        return isNaN(parseInt(label)) ? `${label}: ${value}` : value;
+        // The JavaScript target adds a `$` to a label that is not a usable
+        // property, such as `then`, and no Gleam label has one.
+        const name = label.replace(/\$$/, "");
+        return isNaN(parseInt(label)) ? `${name}: ${value}` : value;
       })
       .join(", ");
     return props
