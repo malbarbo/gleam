@@ -52,9 +52,12 @@ What is open, one line each, with where its detail lives.
   are outside the safe range of JavaScript.
 - **Compile-time caches**: `union_layout`, `variant_record`,
   `variant_type_id`, `tuple_record` and `custom_type` compute again or clone
-  on each call, `union_layout` on each `val_type` of a union. Measure the
-  compile time of a large program, such as the tests of `gleam-stdlib`,
-  before caching them by `TypeKey` or `qualified_type_name`.
+  on each call, `union_layout` on each `val_type` of a union. Put off by a
+  measurement: in `gleam build --target webassembly` of `gleam-stdlib`,
+  which writes 54 modules in about 0.5 s of user time, the stacks that pass
+  through them are 8.8% of the samples (`union_layout` 5.1%), so caching
+  them by `TypeKey` or `qualified_type_name` saves at most about 40 ms
+  there, and under 1 ms for the one module of a program of sgleam.
 - **One cast per pattern**: `match_constructor` casts a union variant, and
   `match_list` a cons cell, once per field it reads. Put off by a
   measurement: casting each once into a local left the counts of `case/` on
