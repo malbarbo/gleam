@@ -159,7 +159,12 @@ class Echo$Inspector {
       return "[]";
     }
 
-    let char_out = 'charlist.from_string("';
+    // A host whose users never write a charlist, such as one for teaching,
+    // turns it off, and a list of printable codes prints as a list.
+    let char_out =
+      globalThis.gleam_inspect_charlist === false
+        ? null
+        : 'charlist.from_string("';
     let list_out = "[";
 
     let current = list;
