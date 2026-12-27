@@ -176,6 +176,11 @@ pub(super) fn reflection_type() -> Arc<Type> {
     runtime_named_type(DYNAMIC_MODULE, "Reflection", vec![])
 }
 
+/// The table of functions of a value in `DOther`.
+pub(super) fn vtable_type() -> Arc<Type> {
+    runtime_named_type(DYNAMIC_MODULE, "VTable", vec![])
+}
+
 pub(super) fn any_ref_type() -> Arc<Type> {
     runtime_named_type(DYNAMIC_MODULE, "AnyRef", vec![])
 }

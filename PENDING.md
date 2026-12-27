@@ -65,9 +65,6 @@ What is open, one line each, with where its detail lives.
   `js_index_with` (plan 009). One import that tells a plain object and reads
   the property could make it one, at the cost of repeating the test of
   `kind` in the host; measure with `benchmark/webassembly` first.
-- **`dynamic_other` builds a `VTable` on each cast** of a value of an other
-  type to `Dynamic`, now of seven fields; a global table per type, made as
-  `closure_global` makes closures, would not allocate it.
 - **The hooks of a host value are generated per type**: `_js_fields(T)` and
   `_js_index(T)` depend only on the representation of `T`, which is
   `externref` for each type hooked as `JsValue` (check), so one per

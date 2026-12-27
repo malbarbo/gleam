@@ -150,9 +150,14 @@ pub fn dynamic_from_array(value: Array(Dynamic)) -> Dynamic {
   DArray(value)
 }
 
-/// Used by `dynamic_cast` for the other types.
-pub fn dynamic_other(
-  value: AnyRef,
+/// Used by `dynamic_cast` for the other types, with the table of the type of
+/// `value`, which `dynamic_vtable` made.
+pub fn dynamic_other(value: AnyRef, vtable: VTable) -> Dynamic {
+  DOther(value, vtable)
+}
+
+/// Used by `dynamic_cast` to make the table of a type, once for each type.
+pub fn dynamic_vtable(
   name: String,
   equal: fn(AnyRef, AnyRef) -> Bool,
   hash: fn(AnyRef) -> Int,
@@ -160,8 +165,8 @@ pub fn dynamic_other(
   fields: fn(AnyRef) -> Result(Dict(Dynamic, Dynamic), Nil),
   index: fn(AnyRef, Dynamic) -> Result(Result(Dynamic, Nil), Nil),
   view: fn(AnyRef) -> Reflection,
-) -> Dynamic {
-  DOther(value, VTable(name:, equal:, hash:, inspect:, fields:, index:, view:))
+) -> VTable {
+  VTable(name:, equal:, hash:, inspect:, fields:, index:, view:)
 }
 
 /// Used by the `view` of a table for a value of a custom type.

@@ -47,12 +47,15 @@ enum Cast {
     },
     /// Puts the cast elements of an `Array` in an array of `Dynamic`.
     Array { type_id: TypeId, cast: FunctionId },
-    /// Boxes the value with `function`, which takes the name of its type and the
-    /// table of functions for it, `closures`.
+    /// Boxes the value with `function`, which takes the table of functions of
+    /// its type. The table is made once, by `make_table` from the name of the
+    /// type and `closures`, and kept in `table`.
     Other {
         boxed: AnyRefBox,
-        name: GlobalId,
         function: FunctionId,
+        table: GlobalId,
+        make_table: FunctionId,
+        name: GlobalId,
         closures: Vec<GlobalId>,
     },
 }
@@ -282,15 +285,27 @@ impl<'a> Generator<'a> {
             }
             Cast::Other {
                 boxed,
-                name,
                 function,
+                table,
+                make_table,
+                name,
                 closures,
             } => {
                 let _ = instructions.local_get(value);
                 boxed.box_value(&mut instructions);
+                let table_vt = self.val_type(&vtable_type());
                 instructions
-                    .global_as_non_null(name)
-                    .call_with_closures(function, closures)
+                    .block_(table_vt, |block| {
+                        let id = block.id();
+                        let _ = block
+                            .global_get(table)
+                            .br_on_non_null(id)
+                            .global_as_non_null(name)
+                            .call_with_closures(make_table, closures)
+                            .global_set(table)
+                            .global_as_non_null(table);
+                    })
+                    .call(function)
             }
         };
         function.finish(self)
@@ -440,16 +455,37 @@ impl<'a> Generator<'a> {
             .iter()
             .map(|(function, type_)| self.closure_of(*function, type_))
             .collect();
-        let params = [any_ref, type_::string()]
-            .into_iter()
+        let params = iter::once(type_::string())
             .chain(table.into_iter().map(|(_, type_)| type_))
             .collect();
-        let function =
-            self.function_runtime(DYNAMIC_MODULE, "dynamic_other", params, dynamic_type());
+        let vtable = vtable_type();
+        let make_table =
+            self.function_runtime(DYNAMIC_MODULE, "dynamic_vtable", params, vtable.clone());
+        let ValType::Ref(table_ref) = self.val_type(&vtable) else {
+            panic!("VTable should be a reference");
+        };
+        let table_ref = RefType {
+            nullable: true,
+            ..table_ref
+        };
+        let table = self.add_global(
+            &format!("vtable({})", qualified_type_name(type_)),
+            ValType::Ref(table_ref),
+            ConstExpr::RefNull(table_ref),
+            true,
+        );
+        let function = self.function_runtime(
+            DYNAMIC_MODULE,
+            "dynamic_other",
+            vec![any_ref, vtable],
+            dynamic_type(),
+        );
         Cast::Other {
             boxed,
-            name,
             function,
+            table,
+            make_table,
+            name,
             closures,
         }
     }

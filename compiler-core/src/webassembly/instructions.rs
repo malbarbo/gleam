@@ -627,6 +627,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
         unreachable(),
         br(l: InstrSeqId),
         br_if(l: InstrSeqId),
+        br_on_non_null(block: InstrSeqId),
         i32_const(x: i32),
         i64_const(x: i64),
         f32_const(x: f32),
