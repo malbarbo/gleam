@@ -154,6 +154,10 @@ fn numbers() -> Nil {
   run("int to_string", fn() { int.to_string(number) })
   run("int bitwise_not", fn() { int.bitwise_not(number) })
   run("int bitwise_and", fn() { int.bitwise_and(number, 255) })
+  // A product of 1000 ints that stays at 1 or -1, which `make checked`
+  // checks for overflow.
+  let signs = list.flatten(list.repeat([1, -1], 500))
+  run("int product", fn() { int.product(signs) })
 }
 
 fn trees(text: String) -> Nil {
