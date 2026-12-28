@@ -36,6 +36,7 @@ pub fn top() -> usize {
     }
 }
 
+/// Gives back what was allocated after `mark`, or the whole arena when it is 0.
 pub fn release(mark: usize) {
     unsafe { TOP = mark }
 }

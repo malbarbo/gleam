@@ -54,13 +54,17 @@ Rust owns a bump arena in linear memory, which is also its global allocator.
 |---|---|---|
 | `cabi_realloc` | `(old_ptr: i32, old_size: i32, align: i32, new_size: i32) -> i32` | allocate in the arena (grows memory as needed, traps when it cannot) |
 | `arena_mark` | `() -> i32` | current top of the arena |
-| `arena_release` | `(mark: i32)` | reset the top to `mark` |
+| `arena_release` | `(mark: i32)` | reset the top to `mark`, or to the start of the arena when it is 0 |
 
 A glue call that lowers a `String` or lifts a `String` or a `Result` does:
 `mark = arena_mark()`, lower the arguments (allocating with `cabi_realloc`),
 allocate the return area, call, lift the result, then `arena_release(mark)`.
 One of numbers leaves the arena alone. Calls may nest (a repr calls Gleam code that calls Rust),
-so the arena is never reset to zero.
+so the arena is never reset to zero in the middle of a program.
+
+The programs of a session share the memory. Each one starts with an empty arena.
+It writes the data segments again when it is instantiated, so they hold only
+constants: a static that changes starts at zero.
 
 A text whose size is not known before it is written, as the one of `inspect`
 and of `echo`, is written from `arena_mark()` on, and so are the bytes that

@@ -26,7 +26,8 @@ impl<'a> Generator<'a> {
     /// catches is printed by `_panic_exit`, see `panic`.
     ///
     /// In a session the function is `run`, and it always catches a failure, as
-    /// a closure of an earlier program can fail in a program that cannot.
+    /// a closure of an earlier program can fail in a program that cannot. It
+    /// starts with the arena and the stack of Rust empty, see `session`.
     pub(super) fn generate_command_start(&mut self) {
         let Some(entry) = self.entry else {
             assert!(self.session.is_none(), "a program of a session has a main");
@@ -49,8 +50,20 @@ impl<'a> Generator<'a> {
                 Entry::Main(main) => instructions.call(main).drop(),
             };
         };
+        let empty_memory = self.session.map(|_| {
+            (
+                self.function_rust(ARENA_RELEASE),
+                self.linker.reset_stack_pointer(&mut self.wasm_module),
+            )
+        });
         let mut function = Function::new(self, name, &[], &[]);
         let mut instructions = function.extend_instructions(self);
+        if let Some((arena_release, reset_stack_pointer)) = empty_memory {
+            let _ = instructions
+                .i32_const(0)
+                .call(arena_release)
+                .call(reset_stack_pointer);
+        }
         match uncaught {
             Some((panic_exit, tag, failure)) => {
                 let _ = instructions

@@ -13,7 +13,9 @@ use crate::webassembly::{Error, Once, Place, Session};
 use pretty_assertions::assert_eq;
 
 /// Runs the programs in order. A program that ends with an exit code other
-/// than 0 publishes nothing, and the next one runs.
+/// than 0 publishes nothing, and the next one runs. A write to the descriptor 9
+/// throws, as the trap of a Stop, inside the Rust that calls it, and the program
+/// ends too. It prints the address of the bytes, which is in the stack of Rust.
 const RUNNER: &str = r#"
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
@@ -21,10 +23,20 @@ const repl = {};
 for (const path of process.argv.slice(2)) {
   const wasi = new WASI({ version: "preview1", returnOnExit: true });
   const { instance } = await WebAssembly.instantiate(readFileSync(path), {
-    wasi_snapshot_preview1: wasi.wasiImport,
+    wasi_snapshot_preview1: {
+      ...wasi.wasiImport,
+      fd_write(fd, address, ...args) {
+        if (fd === 9) {
+          console.error(address);
+          throw Symbol("stop");
+        }
+        return wasi.wasiImport.fd_write(fd, address, ...args);
+      },
+    },
     repl,
   });
-  const { memory, run, ...published } = instance.exports;
+  const { run, ...published } = instance.exports;
+  const { memory } = published;
   wasi.finalizeBindings(instance, { memory: memory ?? new WebAssembly.Memory({ initial: 0 }) });
   try {
     run();
@@ -304,7 +316,10 @@ pub fn main() { Nil }
         .map(|(name, ..)| name)
         .collect();
     names.sort();
-    assert_eq!(names, ["failure", "memory", "run", "values.values"]);
+    assert_eq!(
+        names,
+        ["failure", "memory", "run", "stack_pointer", "values.values"]
+    );
     let modules: Vec<_> = wasm_function_imports(&wasm)
         .into_iter()
         .map(|(module, _)| module)
@@ -325,9 +340,26 @@ fn exports_of_each_place() {
         (
             Place::First,
             Some(&once),
-            &["failure", "shared.one", "shared.two", "shared.once"][..],
+            &[
+                "memory",
+                "stack_pointer",
+                "failure",
+                "shared.one",
+                "shared.two",
+                "shared.once",
+            ][..],
         ),
-        (Place::First, None, &["failure", "shared.one", "shared.two"]),
+        (
+            Place::First,
+            None,
+            &[
+                "memory",
+                "stack_pointer",
+                "failure",
+                "shared.one",
+                "shared.two",
+            ],
+        ),
         (later, Some(&once), &["shared.once"]),
         (later, None, &[]),
     ] {
@@ -342,7 +374,9 @@ fn exports_of_each_place() {
         let mut names: Vec<_> = wasm_exports(&wasm)
             .into_iter()
             .map(|(name, ..)| name)
-            .filter(|name| name != "run" && name != "memory")
+            .filter(|name| name != "run")
+            // Every program has it, and only the first one gives it.
+            .filter(|name| name != "memory" || matches!(place, Place::First))
             .collect();
         names.sort();
         let mut expected = expected.to_vec();
@@ -638,4 +672,148 @@ pub fn main() { 1 }
         function: "good".into(),
     };
     assert_eq!(codegen(&["good"], Some(&once)), repeated);
+}
+
+/// The functions of the memory and of the arena.
+const MEMORY: &str = r#"
+pub type I32
+
+@external(webassembly, "builtins", "arena_base")
+pub fn arena_base() -> I32
+@external(webassembly, "builtins", "arena_mark")
+pub fn arena_mark() -> I32
+@external(webassembly, "builtins", "arena_alloc")
+pub fn arena_alloc(size: I32) -> I32
+@external(webassembly, "builtins", "memory_load_u32")
+pub fn load(address: I32) -> I32
+@external(webassembly, "builtins", "memory_store_u32")
+pub fn store(address: I32, value: I32) -> Nil
+@external(webassembly, "builtins", "i32_to_int")
+pub fn to_int(n: I32) -> Int
+@external(webassembly, "builtins", "int_to_i32")
+pub fn to_i32(n: Int) -> I32
+@external(webassembly, "builtins", "io_print")
+pub fn print(descriptor: Int, text: String) -> Nil
+
+/// Allocates `size` bytes and gives the address of the last 8.
+pub fn grow(size: Int) -> Int {
+  to_int(arena_alloc(to_i32(size))) + size - 8
+}
+"#;
+
+/// The programs of a session that shares `functions` of `MEMORY`, whose module
+/// is `shared`.
+fn with_memory(functions: &[&str], mains: &[&str]) -> Vec<Vec<u8>> {
+    sharing(MEMORY, functions, mains)
+}
+
+fn assert_success(output: &WasmOutput) {
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stderr, "");
+}
+
+/// The first program does not use the memory, and exports it.
+#[test]
+fn only_the_first_program_defines_the_memory() {
+    let main = r#"
+import shared
+pub fn main() { shared.print(1, "text") }
+"#;
+    let programs = with_memory(&[], &[main, "pub fn main() { 1 }"]);
+    for (index, wasm) in programs.iter().enumerate() {
+        let mut memories = 0;
+        let mut globals = 0;
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            #[expect(clippy::wildcard_enum_match_arm, reason = "Only two sections matter.")]
+            match payload.expect("valid wasm") {
+                wasmparser::Payload::MemorySection(reader) => memories += reader.count(),
+                wasmparser::Payload::GlobalSection(reader) => {
+                    // The stack pointer is the only one with this value.
+                    globals += reader
+                        .into_iter()
+                        .map(|global| global.expect("valid wasm").init_expr)
+                        .filter(|init| {
+                            matches!(
+                                init.get_operators_reader().read(),
+                                Ok(wasmparser::Operator::I32Const { value: 1048576 })
+                            )
+                        })
+                        .count();
+                }
+                _ => {}
+            }
+        }
+        let defined = u32::from(index == 0);
+        assert_eq!((memories, globals), (defined, defined as usize), "{index}");
+        let exports: Vec<_> = wasm_exports(wasm).into_iter().map(|e| e.0).collect();
+        assert!(exports.contains(&"memory".into()), "{index}: {exports:?}");
+        assert_eq!(exports.contains(&"stack_pointer".into()), index == 0);
+    }
+    let output = run_programs(programs);
+    assert_success(&output);
+    assert_eq!(output.stdout, "text");
+}
+
+#[test]
+fn a_program_reads_what_an_earlier_one_wrote() {
+    let write = r#"
+import shared
+pub fn main() { shared.store(shared.arena_alloc(shared.to_i32(8)), shared.to_i32(77)) }
+"#;
+    let read = r#"
+import shared
+pub fn main() {
+  assert shared.to_int(shared.load(shared.arena_base())) == 77
+}
+"#;
+    assert_success(&run_programs(with_memory(&[], &[write, read])));
+}
+
+const ARENA_IS_EMPTY: &str = r#"
+import shared
+pub fn main() {
+  assert shared.to_int(shared.arena_mark()) == shared.to_int(shared.arena_base())
+}
+"#;
+
+#[test]
+fn a_program_starts_with_the_arena_empty() {
+    let leak = r#"
+import shared
+pub fn main() { shared.grow(1000) }
+"#;
+    assert_success(&run_programs(with_memory(&[], &[leak, ARENA_IS_EMPTY])));
+}
+
+/// The text of the print stays in the arena, and the frames of its functions in
+/// the stack of Rust.
+#[test]
+fn a_trap_in_rust_leaves_nothing_for_the_next_program() {
+    let trap = r#"
+import shared
+pub fn main() { shared.print(9, "text") }
+"#;
+    let programs = with_memory(&[], &[trap, ARENA_IS_EMPTY, trap, trap]);
+    let output = run_programs(programs);
+    assert!(output.status.success(), "{}", output.stderr);
+    let (stop, _) = output.stderr.split_once("exit\n").expect("a stop");
+    assert_eq!(output.stderr, format!("{stop}exit\n").repeat(3));
+    assert_eq!(output.stdout, "");
+}
+
+#[test]
+fn a_shared_function_grows_the_memory_in_the_middle_of_a_program() {
+    let main = r#"
+import shared
+
+pub fn main() {
+  let address = shared.to_i32(shared.grow(8_000_000))
+  shared.store(address, shared.to_i32(5))
+  assert shared.to_int(shared.load(address)) == 5
+  shared.print(1, "ok")
+}
+"#;
+    let output = run_programs(with_memory(&["grow"], &[main, main]));
+    assert_success(&output);
+    assert_eq!(output.stdout, "okok");
 }

@@ -11,7 +11,10 @@
 //! builtins-wasm in place of the stubs. builtins-wasm is parsed only once,
 //! and its code never goes through walrus.
 
-use super::MEMORY_EXPORT;
+use super::{
+    MEMORY_EXPORT, Place,
+    session::{SESSION_MODULE, STACK_POINTER},
+};
 use itertools::Itertools;
 use std::{
     borrow::Cow,
@@ -429,6 +432,9 @@ fn const_i32(expr: &wasmparser::ConstExpr<'_>) -> i32 {
 #[derive(Debug)]
 pub(super) struct Linker {
     memory: MemoryId,
+    /// The stack pointer that the programs of a session share. Another program
+    /// gets its own only when a builtin uses it.
+    session_stack_pointer: Option<GlobalId>,
     /// The index in builtins-wasm of each exported function, and its stub,
     /// by the name of the export.
     stubs: HashMap<&'static str, (u32, FunctionId)>,
@@ -449,8 +455,10 @@ pub(super) fn import_type(module: &str, name: &str) -> Option<&'static Signature
 
 impl Linker {
     /// Adds to `module` the memory and the custom sections of builtins-wasm
-    /// and a stub for each of its exported functions.
-    pub(super) fn new(module: &mut walrus::Module) -> Self {
+    /// and a stub for each of its exported functions. The memory and the stack
+    /// pointer of the programs of a session, whose place is `place`, are the
+    /// ones of the first.
+    pub(super) fn new(module: &mut walrus::Module, place: Option<Place<'_>>) -> Self {
         let rust = &*RUST_MODULE;
         for &(name, data) in &rust.customs {
             let _ = module.customs.add(walrus::RawCustomSection {
@@ -458,7 +466,37 @@ impl Linker {
                 data: data.into(),
             });
         }
-        let memory = add_memory(module);
+        let (memory, session_stack_pointer) = match place {
+            None => (add_memory(module), None),
+            Some(Place::First) => {
+                let memory = add_memory(module);
+                let stack_pointer = add_stack_pointer(module);
+                let _ = module.exports.add(STACK_POINTER, stack_pointer);
+                (memory, Some(stack_pointer))
+            }
+            Some(Place::Later { .. }) => {
+                let (memory, _) = module.add_import_memory(
+                    SESSION_MODULE,
+                    MEMORY_EXPORT,
+                    false,
+                    false,
+                    rust.memory,
+                    None,
+                    None,
+                );
+                let (stack_pointer, _) = module.add_import_global(
+                    SESSION_MODULE,
+                    STACK_POINTER,
+                    ValType::I32,
+                    true,
+                    false,
+                );
+                (memory, Some(stack_pointer))
+            }
+        };
+        if place.is_some() {
+            export_memory(module, memory);
+        }
         let imports = rust.imports.len() as u32;
         let stubs = rust
             .functions
@@ -471,6 +509,7 @@ impl Linker {
             .collect();
         Linker {
             memory,
+            session_stack_pointer,
             stubs,
             reset_stack_pointer: None,
         }
@@ -478,12 +517,17 @@ impl Linker {
 
     /// A function that sets the stack pointer of builtins-wasm to its
     /// initial value. A trap can leave it lower, and nothing else moves it
-    /// back. The function is empty when no builtin uses the stack pointer.
+    /// back. The function is empty when no builtin uses the stack pointer, but
+    /// in a session, where a builtin of another program can use it.
     pub(super) fn reset_stack_pointer(&mut self, module: &mut walrus::Module) -> FunctionId {
         *self.reset_stack_pointer.get_or_insert_with(|| {
             let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
             let _ = builder.name("_reset_stack_pointer".into());
-            builder.finish(vec![], &mut module.funcs)
+            let reset = builder.finish(vec![], &mut module.funcs);
+            if let Some(stack_pointer) = self.session_stack_pointer {
+                fill_reset_stack_pointer(module, reset, stack_pointer);
+            }
+            reset
         })
     }
 
@@ -545,9 +589,14 @@ impl Linker {
                 .any(use_)
         };
         let (functions, types) = declare_functions(module, stubs, &reached);
-        let global = uses(|function| function.global).then(|| {
-            let reset = self.reset_stack_pointer.filter(|id| alive.contains(id));
-            add_stack_pointer(module, reset)
+        let global = self.session_stack_pointer.or_else(|| {
+            uses(|function| function.global).then(|| {
+                let stack_pointer = add_stack_pointer(module);
+                if let Some(reset) = self.reset_stack_pointer.filter(|id| alive.contains(id)) {
+                    fill_reset_stack_pointer(module, reset, stack_pointer);
+                }
+                stack_pointer
+            })
         });
         let table = uses(|function| function.indirect).then(|| add_table(module, &functions));
         if uses(|function| function.data) {
@@ -650,28 +699,32 @@ fn imported_function(
         })
 }
 
-/// Adds to `module` the stack pointer of builtins-wasm, which the function
-/// `reset` sets to its initial value.
-fn add_stack_pointer(module: &mut walrus::Module, reset: Option<FunctionId>) -> GlobalId {
-    let initial = RUST_MODULE.global;
-    let global = module.globals.add_local(
+/// Adds to `module` the stack pointer of builtins-wasm.
+fn add_stack_pointer(module: &mut walrus::Module) -> GlobalId {
+    module.globals.add_local(
         ValType::I32,
         true,
         false,
-        ConstExpr::Value(Value::I32(initial)),
-    );
-    if let Some(reset) = reset {
-        let _ = module
-            .funcs
-            .get_mut(reset)
-            .kind
-            .unwrap_local_mut()
-            .builder_mut()
-            .func_body()
-            .i32_const(initial)
-            .global_set(global);
-    }
-    global
+        ConstExpr::Value(Value::I32(RUST_MODULE.global)),
+    )
+}
+
+/// Makes the function `reset` of `module` set the stack pointer to its initial
+/// value.
+fn fill_reset_stack_pointer(
+    module: &mut walrus::Module,
+    reset: FunctionId,
+    stack_pointer: GlobalId,
+) {
+    let _ = module
+        .funcs
+        .get_mut(reset)
+        .kind
+        .unwrap_local_mut()
+        .builder_mut()
+        .func_body()
+        .i32_const(RUST_MODULE.global)
+        .global_set(stack_pointer);
 }
 
 /// Adds to `module` the table of builtins-wasm, with its elements.

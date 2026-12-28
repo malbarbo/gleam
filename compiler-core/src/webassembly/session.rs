@@ -8,18 +8,27 @@
 //! `Session::shared` are generated only in the first one, and the others call
 //! them there.
 //!
+//! The programs share one linear memory, which the first one defines, with the
+//! stack pointer of the functions in Rust. Each program has a copy of the Rust
+//! functions that it uses, which all have their state at the same addresses. `run`
+//! empties the arena and the stack of Rust, where a program that a trap ended
+//! left what it was using, so an address is not valid in a later program.
+//!
 //! A program of a session exports only `run`, which calls its `main`, the value
-//! that it computes, and the memory, and the first one exports the shared
-//! functions and the tag of a failure too. It imports what the earlier programs
-//! export from the module `repl`.
+//! that it computes, and the memory, and the first one exports the stack pointer,
+//! the shared functions and the tag of a failure too. It imports what the earlier
+//! programs export from the module `repl`.
 
 use super::*;
 
 /// The module of the imports that come from the earlier programs.
-const SESSION_MODULE: &str = "repl";
+pub(super) const SESSION_MODULE: &str = "repl";
 
 /// The tag of a failure, which has no dot, as the names of `Once` do.
 const FAILURE_TAG: &str = "failure";
+
+/// The stack pointer of the functions in Rust, which has no dot either.
+pub(super) const STACK_POINTER: &str = "stack_pointer";
 
 /// How a program is linked to the programs that ran before it in the same
 /// session. It needs `failure = "exception"`, and `stack_overflow = "trap"`, as
@@ -30,8 +39,7 @@ pub struct Session<'a> {
     /// Public functions that the first program exports and the others import.
     /// The list and the configuration are the same in every program. Each one
     /// has a body in Gleam and no type variables. It runs in the first program,
-    /// with its memory, its global and its random numbers, so it cannot take or
-    /// give an address of the memory.
+    /// with the global of that one.
     pub shared: &'a [WasmFunction],
     /// The function that this program computes, if any, whose value it exports.
     /// The value is null until the program calls the function.
@@ -57,7 +65,7 @@ impl<'a> Session<'a> {
     pub fn exports(&self) -> Vec<EcoString> {
         let mut names = vec![];
         if matches!(self.place, Place::First) {
-            names.push(FAILURE_TAG.into());
+            names.extend([MEMORY_EXPORT, STACK_POINTER, FAILURE_TAG].map(EcoString::from));
             names.extend(
                 self.shared
                     .iter()

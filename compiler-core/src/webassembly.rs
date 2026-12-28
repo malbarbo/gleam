@@ -565,7 +565,7 @@ impl<'a> Generator<'a> {
         let mut module_config = walrus::ModuleConfig::default();
         let _ = module_config.preserve_code_transform(call_lines);
         let mut wasm_module = walrus::Module::with_config(module_config);
-        let linker = link::Linker::new(&mut wasm_module);
+        let linker = link::Linker::new(&mut wasm_module, session.map(|session| session.place));
         let bytes = BytesType::new(&mut wasm_module);
         let words = WordsType::new(&mut wasm_module);
         let cell = wasm_module.types.add_struct(vec![FieldType {
