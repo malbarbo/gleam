@@ -108,7 +108,7 @@ impl<'a> Session<'a> {
                 });
             }
             let mut computed = self.computes.into_iter().chain(self.computed());
-            if self.shared[..index].contains(shared)
+            if self.shared.iter().take(index).any(|other| other == shared)
                 || computed.any(|once| once.is(module, function))
             {
                 return Err(Error::RepeatedSharedFunction {

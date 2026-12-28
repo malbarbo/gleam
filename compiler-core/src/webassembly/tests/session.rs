@@ -466,11 +466,11 @@ pub fn main() {
 }
 "#;
     let programs = sharing(module, &["print"], &[main, main]);
-    assert_eq!(
-        shared_functions(&programs[0]),
-        ["shared.inner", "shared.print"]
-    );
-    for wasm in &programs[1..] {
+    let [first, later @ ..] = programs.as_slice() else {
+        panic!("a first program");
+    };
+    assert_eq!(shared_functions(first), ["shared.inner", "shared.print"]);
+    for wasm in later {
         assert_eq!(shared_functions(wasm), ["shared.print"]);
         let imports = wasm_function_imports(wasm);
         assert!(imports.contains(&("repl".into(), "shared.print".into())));
@@ -500,7 +500,10 @@ pub fn main() {
         &["twice"],
         &[main],
     );
-    assert_eq!(shared_functions(&programs[1]), ["shared.twice"]);
+    let [_, later] = programs.as_slice() else {
+        panic!("two programs");
+    };
+    assert_eq!(shared_functions(later), ["shared.twice"]);
     let output = run_programs(programs);
     assert!(output.status.success(), "{}", output.stderr);
     assert_eq!(output.stderr, "");
