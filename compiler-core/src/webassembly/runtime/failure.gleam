@@ -260,8 +260,8 @@ fn message_or_default(message: Result(String, Nil), kind: Kind) -> String {
   }
 }
 
-/// The text of a line. `int_to_string` would bring its tables to every program
-/// that can fail.
+/// The text of a line. `int_to_string` would bring the arena of the Rust code
+/// to every program that can fail.
 fn line_to_string(line: Int) -> String {
   let digit = string_slice("0123456789", line % 10, 1)
   case line < 10 {

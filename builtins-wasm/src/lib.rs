@@ -25,7 +25,7 @@ mod io;
 mod exports {
     use crate::abi::{Out, bytes_arg, str_arg};
     use crate::io::{self, STDERR};
-    use crate::num::{self, FLOAT_BUF_LEN, FloatWidth, Xoshiro256};
+    use crate::num::{self, FLOAT_BUF_LEN, FloatWidth, INT_BUF_LEN, Xoshiro256};
     use crate::text;
     use core::ptr;
 
@@ -138,18 +138,22 @@ mod exports {
     }
 
     unsafe fn write_to(ptr: *mut u8, s: &str) -> u32 {
-        unsafe { ptr::copy_nonoverlapping(s.as_ptr(), ptr, s.len()) };
-        s.len() as u32
+        unsafe { write_bytes_to(ptr, s.as_bytes()) }
+    }
+
+    unsafe fn write_bytes_to(ptr: *mut u8, bytes: &[u8]) -> u32 {
+        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
+        bytes.len() as u32
     }
 
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn _i32_to_str(n: i32, ptr: *mut u8) -> u32 {
-        unsafe { write_to(ptr, itoa::Buffer::new().format(n)) }
+        unsafe { _i64_to_str(n as i64, ptr) }
     }
 
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn _i64_to_str(n: i64, ptr: *mut u8) -> u32 {
-        unsafe { write_to(ptr, itoa::Buffer::new().format(n)) }
+        unsafe { write_bytes_to(ptr, num::format_int(n, &mut [0; INT_BUF_LEN])) }
     }
 
     #[unsafe(no_mangle)]
@@ -193,7 +197,15 @@ mod exports {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn int_to_string(n: i64, ret: i32) {
-        Out::new(ret).string(num::int_to_string(n))
+        // Not a `String`, whose allocation can panic, see `format_int`.
+        let ptr = crate::arena::alloc(INT_BUF_LEN, 1);
+        if ptr.is_null() {
+            core::arch::wasm32::unreachable()
+        }
+        let len = unsafe { _i64_to_str(n, ptr) };
+        let out = Out::new(ret);
+        out.u32(ptr as usize as u32);
+        out.at(4).u32(len);
     }
 
     // float

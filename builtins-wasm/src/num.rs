@@ -7,8 +7,30 @@ use core::str::FromStr;
 //////////////
 // int
 
-pub fn int_to_string(n: i64) -> String {
-    String::from(itoa::Buffer::new().format(n))
+/// Enough for the text of any `i64`.
+pub const INT_BUF_LEN: usize = 20;
+
+/// The text of `n`, at the end of `buf`. It takes one digit at a time, and has
+/// no code that panics, as a table of digits or the message of a panic would
+/// bring the data of this crate to every program with an `Int`.
+pub fn format_int(n: i64, buf: &mut [u8; INT_BUF_LEN]) -> &[u8] {
+    let mut rest = n.unsigned_abs();
+    let mut sign = n < 0;
+    let mut start = INT_BUF_LEN;
+    for (index, byte) in buf.iter_mut().enumerate().rev() {
+        if rest > 0 || start == INT_BUF_LEN {
+            *byte = b'0' + (rest % 10) as u8;
+            rest /= 10;
+        } else if sign {
+            *byte = b'-';
+            sign = false;
+        } else {
+            break;
+        }
+        start = index;
+    }
+    // `min` shows to the compiler that the index is in the bounds.
+    &buf[start.min(INT_BUF_LEN)..]
 }
 
 /// The width of a float.
@@ -282,10 +304,15 @@ mod tests {
     }
 
     #[test]
-    fn int_to_string_cases() {
-        assert_eq!(int_to_string(0), "0");
-        assert_eq!(int_to_string(-42), "-42");
-        assert_eq!(int_to_string(i64::MIN), "-9223372036854775808");
+    fn format_int_cases() {
+        for n in [0, 7, 10, 42, 1_000, 1_234_567_890, i64::MAX] {
+            for n in [n, -n, -n - 1] {
+                assert_eq!(
+                    format_int(n, &mut [0; INT_BUF_LEN]),
+                    n.to_string().as_bytes()
+                );
+            }
+        }
     }
 
     #[test]

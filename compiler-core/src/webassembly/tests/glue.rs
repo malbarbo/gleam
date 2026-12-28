@@ -297,6 +297,17 @@ fn data_of_builtins_only_when_read() {
     };
     // A panic prints its message and exits.
     assert!(!data("pub fn main() { let assert 1 = 2 }"));
+    assert!(!data(
+        r#"
+@external(webassembly, "builtins", "inspect")
+fn inspect(value: a) -> String
+
+@external(webassembly, "builtins", "int_to_string")
+fn int_to_string(n: Int) -> String
+
+pub fn main() { inspect(#(1, "a", [True])) == int_to_string(12) }
+"#
+    ));
     assert!(data(&format!(
         r#"{RUST}
 pub fn main() {{
