@@ -619,6 +619,32 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
         ("assert_without_exception", Error::AssertWithoutException),
         ("session_without_exception", Error::SessionWithoutException),
         (
+            "session_with_stack_overflow_fail",
+            Error::SessionWithStackOverflowFail,
+        ),
+        (
+            "unknown_shared_function",
+            Error::UnknownSharedFunction {
+                module: module.clone(),
+                function: "show".into(),
+            },
+        ),
+        (
+            "wrong_shared_function",
+            Error::WrongSharedFunction {
+                module: module.clone(),
+                function: "show".into(),
+                location,
+            },
+        ),
+        (
+            "repeated_shared_function",
+            Error::RepeatedSharedFunction {
+                module: module.clone(),
+                function: "show".into(),
+            },
+        ),
+        (
             "wrong_once_function",
             Error::WrongOnceFunction {
                 module: module.clone(),

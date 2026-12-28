@@ -1,0 +1,8 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Repeated shared function
+
+The programs of a session share the function `my/mod.show` more than once,
+or its value is computed once in the session too.

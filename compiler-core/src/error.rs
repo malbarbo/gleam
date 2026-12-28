@@ -5828,6 +5828,49 @@ and a failure only raises one with `failure = \"exception\"` in the \
             Some("Add `failure = \"exception\"` to `[webassembly]`.".into()),
             None,
         ),
+        Error::SessionWithStackOverflowFail => (
+            "Session that counts the calls",
+            wrap(
+                "Each program of a session would count the depth of its own \
+calls, so a session does not take `stack_overflow = \"fail\"`, in the \
+`[webassembly]` section of `gleam.toml`.",
+            ),
+            Some("Remove `stack_overflow = \"fail\"` from `[webassembly]`.".into()),
+            None,
+        ),
+        Error::UnknownSharedFunction { module, function } => (
+            "Unknown shared function",
+            wrap_format!(
+                "The programs of a session share the function \
+`{module}.{function}`, but the program has no public function with this name."
+            ),
+            None,
+            None,
+        ),
+        Error::WrongSharedFunction {
+            module,
+            function,
+            location,
+        } => (
+            "Wrong shared function",
+            wrap_format!(
+                "The programs of a session share the function \
+`{module}.{function}`, which needs a body in Gleam that the WebAssembly target \
+supports and a type without type variables."
+            ),
+            None,
+            Some(*location),
+        ),
+        Error::RepeatedSharedFunction { module, function } => (
+            "Repeated shared function",
+            wrap_format!(
+                "The programs of a session share the function \
+`{module}.{function}` more than once, or its value is computed once in the \
+session too."
+            ),
+            None,
+            None,
+        ),
         Error::WrongOnceFunction {
             function, location, ..
         } => (

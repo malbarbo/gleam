@@ -70,7 +70,7 @@ pub use environment::{is_environment_param, is_environment_result, is_wasm_numbe
 pub use externals::{ExternalModule, builtin_function_names};
 pub use lines::{Lines, LinesError, LinesFunction};
 pub use runtime::{RuntimeModule, modules as runtime_modules};
-pub use session::{FailureTag, Once, Session};
+pub use session::{Once, Place, Session};
 
 use array::*;
 use asserts::assert_function;
@@ -303,6 +303,27 @@ pub enum Error {
     AssertWithoutException,
     /// A program of a session without `failure = "exception"`.
     SessionWithoutException,
+    /// A program of a session with `stack_overflow = "fail"`.
+    SessionWithStackOverflowFail,
+    /// The function `function` of `Session::shared` is not public in a module
+    /// of the program.
+    UnknownSharedFunction {
+        module: EcoString,
+        function: EcoString,
+    },
+    /// The function `function` of `Session::shared`, at `location` in
+    /// `module`, has no body in Gleam or has type variables.
+    WrongSharedFunction {
+        module: EcoString,
+        function: EcoString,
+        location: SrcSpan,
+    },
+    /// The function `function` is twice in `Session::shared`, or its value is
+    /// computed once too.
+    RepeatedSharedFunction {
+        module: EcoString,
+        function: EcoString,
+    },
     /// The function `function` of a session, at `location` in `module`, whose
     /// value is computed once, has a value that can be null, see `Once`.
     WrongOnceFunction {
@@ -354,6 +375,7 @@ impl Error {
             | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
             | Error::WrongOnceFunction { module, .. }
+            | Error::WrongSharedFunction { module, .. }
             | Error::UnsupportedUnsafeCast { module, .. }
             | Error::HookFunctionWithoutWebAssembly { module, .. }
             | Error::WrongHookFunctionSignature { module, .. }
@@ -376,6 +398,9 @@ impl Error {
             }
             | Error::AssertWithoutException
             | Error::SessionWithoutException
+            | Error::SessionWithStackOverflowFail
+            | Error::UnknownSharedFunction { .. }
+            | Error::RepeatedSharedFunction { .. }
             | Error::UnknownHookFunction { .. } => None,
         }
     }
@@ -423,18 +448,16 @@ pub fn module(
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
     };
-    if session.is_some() {
-        if config.failure != WasmFailure::Exception {
-            return Err(Error::SessionWithoutException);
-        }
-    } else {
-        check_export_names(module)?;
+    match session {
+        Some(session) => session.check(config, all_modules)?,
+        None => check_export_names(module)?,
     }
+    let shared = session.map_or(&[][..], |session| session.shared);
     let hooks = HookFunctions::new(config, all_modules)?;
     // The `assert`s of the package of the program, but not those of
     // `hook_imports`.
     let wrapped: Vec<TypedModule> = match &assert_function {
-        Some(function) => program_modules(module, hooks.iter(), all_modules)
+        Some(function) => program_modules(module, &hooks, shared, all_modules)
             .into_iter()
             .filter(|m| {
                 m.type_info.package == module.type_info.package
@@ -452,7 +475,14 @@ pub fn module(
     for wrapped_module in &wrapped {
         let _ = all_modules.insert(wrapped_module.name.clone(), wrapped_module);
     }
-    let program = Program::new(&module.name, all_modules, all_line_numbers, runtime, hooks)?;
+    let program = Program::new(
+        &module.name,
+        all_modules,
+        all_line_numbers,
+        runtime,
+        hooks,
+        shared,
+    )?;
     validate_numeric_literals(&program.modules, config.int, config.float)?;
     let javascript_host =
         config.string == WasmString::JsString || program.declares_host_functions();
@@ -631,6 +661,7 @@ impl<'a> Generator<'a> {
         self.export_enum_values();
         self.register_constants();
         self.generate_functions();
+        self.generate_shared_functions();
         self.generate_computed_value();
         let constants = self.code_constants();
         self.generate_command_start();

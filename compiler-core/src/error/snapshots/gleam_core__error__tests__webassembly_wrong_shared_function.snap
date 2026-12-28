@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Wrong shared function
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+The programs of a session share the function `my/mod.show`, which needs a
+body in Gleam that the WebAssembly target supports and a type without type
+variables.

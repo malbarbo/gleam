@@ -19,7 +19,7 @@ fn with_generator(test: impl FnOnce(&mut Generator<'_>)) {
     let line_numbers = HashMap::from([(module.name.clone(), LineNumbers::new(src))]);
     let config = WebAssemblyConfig::default();
     let hooks = HookFunctions::new(&config, &all_modules).expect("no hooks");
-    let program = Program::new(&module.name, all_modules, &line_numbers, &[], hooks)
+    let program = Program::new(&module.name, all_modules, &line_numbers, &[], hooks, &[])
         .expect("a program without the runtime");
     let mut generator = Generator::new(&program, &config, None, false);
     generator.register_prelude_types();

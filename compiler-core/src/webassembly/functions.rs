@@ -302,6 +302,9 @@ impl<'a> Generator<'a> {
         if let Some(id) = self.find_function(&name) {
             return id;
         }
+        if let Some(id) = self.function_of_first_program(function, module, &name) {
+            return id;
+        }
         if let Some(id) = self.function_computed_once(function, module, type_, &name) {
             return id;
         }

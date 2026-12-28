@@ -4,11 +4,14 @@
 //! The programs of a session, which run one after the other in the same host,
 //! such as the inputs of a REPL. Each one is a module of its own, with the code
 //! of all that it reaches, and what goes from one to the next is the value of
-//! the functions that a session computes once, see `Once`.
+//! the functions that a session computes once, see `Once`. The functions of
+//! `Session::shared` are generated only in the first one, and the others call
+//! them there.
 //!
 //! A program of a session exports only `run`, which calls its `main`, the value
-//! that it computes, the tag of a failure and the memory. It imports the values
-//! of the earlier programs from the module `repl`.
+//! that it computes, and the memory, and the first one exports the shared
+//! functions and the tag of a failure too. It imports what the earlier programs
+//! export from the module `repl`.
 
 use super::*;
 
@@ -19,26 +22,96 @@ const SESSION_MODULE: &str = "repl";
 const FAILURE_TAG: &str = "failure";
 
 /// How a program is linked to the programs that ran before it in the same
-/// session. It needs `failure = "exception"`.
+/// session. It needs `failure = "exception"`, and `stack_overflow = "trap"`, as
+/// each program would count the depth of its own calls.
 #[derive(Debug, Clone, Copy)]
 pub struct Session<'a> {
+    pub place: Place<'a>,
+    /// Public functions that the first program exports and the others import.
+    /// The list and the configuration are the same in every program. Each one
+    /// has a body in Gleam and no type variables. It runs in the first program,
+    /// with its memory, its global and its random numbers, so it cannot take or
+    /// give an address of the memory.
+    pub shared: &'a [WasmFunction],
     /// The function that this program computes, if any, whose value it exports.
     /// The value is null until the program calls the function.
     pub computes: Option<&'a Once>,
-    /// The functions that earlier programs computed.
-    pub computed: &'a [Once],
-    pub tag: FailureTag,
 }
 
-/// Which program has the tag of the exception of a failure. All the programs
-/// of a session have the same, so each one catches the failures of the
-/// closures that another one made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FailureTag {
-    /// This one, which exports it.
-    Defined,
-    /// An earlier one.
-    Imported,
+/// Which program of the session it is.
+#[derive(Debug, Clone, Copy)]
+pub enum Place<'a> {
+    /// It has the shared functions and the tag of the exception of a failure,
+    /// which all the programs use, so each one catches the failures of the
+    /// closures that another one made.
+    First,
+    Later {
+        /// The functions that earlier programs computed.
+        computed: &'a [Once],
+    },
+}
+
+impl<'a> Session<'a> {
+    /// The functions that earlier programs computed.
+    fn computed(&self) -> &'a [Once] {
+        match self.place {
+            Place::First => &[],
+            Place::Later { computed } => computed,
+        }
+    }
+
+    /// Refuses the configuration and the shared functions that a session
+    /// cannot have.
+    pub(super) fn check(
+        &self,
+        config: &WebAssemblyConfig,
+        all_modules: &HashMap<EcoString, &TypedModule>,
+    ) -> Result<(), Error> {
+        if config.failure != WasmFailure::Exception {
+            return Err(Error::SessionWithoutException);
+        }
+        if config.stack_overflow == WasmStackOverflow::Fail {
+            return Err(Error::SessionWithStackOverflowFail);
+        }
+        let mut names: HashSet<_> = self
+            .computes
+            .into_iter()
+            .chain(self.computed())
+            .map(Once::name)
+            .collect();
+        for shared in self.shared {
+            let WasmFunction { module, function } = shared;
+            let Some(definition) = public_function(all_modules, shared) else {
+                return Err(Error::UnknownSharedFunction {
+                    module: module.clone(),
+                    function: function.clone(),
+                });
+            };
+            if definition.external_webassembly.is_some()
+                || !definition.implementations.supports(Target::WebAssembly)
+                || is_generic_type(&function_type(definition))
+            {
+                return Err(Error::WrongSharedFunction {
+                    module: module.clone(),
+                    function: function.clone(),
+                    location: definition.location,
+                });
+            }
+            if !names.insert(export_name(module, function)) {
+                return Err(Error::RepeatedSharedFunction {
+                    module: module.clone(),
+                    function: function.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The name of the export with the function `function` of the module `module`
+/// or with its value, and of its import in the module `repl`.
+fn export_name(module: &EcoString, function: &EcoString) -> EcoString {
+    ecow::eco_format!("{module}.{function}")
 }
 
 /// A public function without arguments whose value is computed once in a
@@ -55,7 +128,7 @@ impl Once {
     /// The name of the export with the value, and of its import in the module
     /// `repl`.
     pub fn name(&self) -> EcoString {
-        ecow::eco_format!("{}.{}", self.module, self.function)
+        export_name(&self.module, &self.function)
     }
 
     fn is(&self, module: &EcoString, function: &EcoString) -> bool {
@@ -64,6 +137,65 @@ impl Once {
 }
 
 impl<'a> Generator<'a> {
+    /// Generates and exports the shared functions, in the first program of a
+    /// session.
+    pub(super) fn generate_shared_functions(&mut self) {
+        let Some(Session {
+            place: Place::First,
+            shared,
+            ..
+        }) = self.session
+        else {
+            return;
+        };
+        for WasmFunction { module, function } in *shared {
+            let type_ = function_type(self.program.function(module, function));
+            let id = self.function_named(module, function, &type_);
+            let _ = self
+                .wasm_module
+                .exports
+                .add(&export_name(module, function), id);
+        }
+    }
+
+    /// Whether the function `name` of the module `module` is shared by the
+    /// programs of the session.
+    pub(super) fn is_shared(&self, module: &EcoString, name: &EcoString) -> bool {
+        self.session.is_some_and(|session| {
+            session
+                .shared
+                .iter()
+                .any(|shared| shared.module == *module && shared.function == *name)
+        })
+    }
+
+    /// The import of `function` of the module `module`, when it is shared and
+    /// the first program of the session has it. Its name in the module is
+    /// `name`.
+    pub(super) fn function_of_first_program(
+        &mut self,
+        function: &TypedFunction,
+        module: &EcoString,
+        name: &EcoString,
+    ) -> Option<FunctionId> {
+        let session = self.session?;
+        if matches!(session.place, Place::First) || !self.is_shared(module, function_name(function))
+        {
+            return None;
+        }
+        let (params, result) = function_type(function).fn_types().expect("function type");
+        let params = self.val_types(params);
+        let results = self.val_types([result]);
+        let type_ = self.wasm_module.types.add(&params, &results);
+        let export = export_name(module, function_name(function));
+        let (id, _) = self
+            .wasm_module
+            .add_import_func(SESSION_MODULE, &export, type_);
+        self.wasm_module.funcs.get_mut(id).name = Some(name.to_string());
+        self.register_function(name, id);
+        Some(id)
+    }
+
     /// Generates the function that the program computes for its session, so its
     /// value is exported even when nothing calls it.
     pub(super) fn generate_computed_value(&mut self) {
@@ -87,7 +219,7 @@ impl<'a> Generator<'a> {
         let session = self.session?;
         let is_function = |once: &&Once| once.is(module, function_name(function));
         let computes = session.computes.filter(is_function);
-        let once = computes.or_else(|| session.computed.iter().find(is_function))?;
+        let once = computes.or_else(|| session.computed().iter().find(is_function))?;
         if qualified_type_name(type_) != qualified_type_name(&open_type(function)) {
             return None;
         }
@@ -170,14 +302,14 @@ impl<'a> Generator<'a> {
     /// Adds the tag of a failure, whose exception has a value of `type_`. A
     /// program that is not of a session has its own.
     pub(super) fn add_failure_tag(&mut self, type_: TypeId) -> walrus::TagId {
-        match self.session.map(|session| session.tag) {
+        match self.session.map(|session| session.place) {
             None => self.wasm_module.tags.add(type_),
-            Some(FailureTag::Defined) => {
+            Some(Place::First) => {
                 let tag = self.wasm_module.tags.add(type_);
                 let _ = self.wasm_module.exports.add(FAILURE_TAG, tag);
                 tag
             }
-            Some(FailureTag::Imported) => {
+            Some(Place::Later { .. }) => {
                 let (tag, _) = self
                     .wasm_module
                     .add_import_tag(SESSION_MODULE, FAILURE_TAG, type_);

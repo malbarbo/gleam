@@ -1,0 +1,11 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Session that counts the calls
+
+Each program of a session would count the depth of its own calls, so a
+session does not take `stack_overflow = "fail"`, in the `[webassembly]`
+section of `gleam.toml`.
+
+Hint: Remove `stack_overflow = "fail"` from `[webassembly]`.

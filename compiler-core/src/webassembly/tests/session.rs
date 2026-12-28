@@ -5,11 +5,11 @@
 //! the programs by the names that they export.
 
 use super::{
-    TEST_PACKAGE, WasmOutput, all_line_numbers, codegen_session, compile, failure_modules,
-    unique_name, wasm_exports, wasm_function_imports,
+    MAIN_MODULE, TEST_PACKAGE, WasmOutput, all_line_numbers, codegen_session, compile,
+    failure_modules, unique_name, wasm_exports, wasm_function_imports,
 };
-use crate::config::{WasmFailure, WebAssemblyConfig};
-use crate::webassembly::{Error, FailureTag, Once, Session};
+use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
+use crate::webassembly::{Error, Once, Place, Session};
 use pretty_assertions::assert_eq;
 
 /// Runs the programs in order. A program that ends with an exit code other
@@ -54,11 +54,15 @@ fn config() -> WebAssemblyConfig {
     }
 }
 
-/// The program with the main module `main`, which can import `values`, the
-/// module with the function `values` that the session computes once.
-fn program(values: &str, main: &str, session: &Session<'_>) -> Result<Vec<u8>, Error> {
+/// The program with the main module `main`, which can import the module `name`
+/// with the source `source`.
+fn program(
+    (name, source): (&str, &str),
+    main: &str,
+    session: &Session<'_>,
+) -> Result<Vec<u8>, Error> {
     let mut deps = failure_modules();
-    deps.push((TEST_PACKAGE, VALUES, values));
+    deps.push((TEST_PACKAGE, name, source));
     let lines = all_line_numbers(main, &deps);
     let (module, dep_modules) = compile(main, deps);
     codegen_session(&module, &dep_modules, &lines, &config(), Some(session))
@@ -67,34 +71,41 @@ fn program(values: &str, main: &str, session: &Session<'_>) -> Result<Vec<u8>, E
 /// The first program of a session, which computes `values`.
 fn first(values_module: &str, main: &str) -> Result<Vec<u8>, Error> {
     let session = Session {
+        place: Place::First,
+        shared: &[],
         computes: Some(&values()),
-        computed: &[],
-        tag: FailureTag::Defined,
     };
-    program(values_module, main, &session)
+    program((VALUES, values_module), main, &session)
 }
 
 /// Runs a program with the main module `first_main`, which computes `values`,
 /// and then a program for each of `mains`, which read it.
 fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
     let session = Session {
+        place: Place::Later {
+            computed: &[values()],
+        },
+        shared: &[],
         computes: None,
-        computed: &[values()],
-        tag: FailureTag::Imported,
     };
     let programs = std::iter::once(first(values_module, first_main))
         .chain(
             mains
                 .iter()
-                .map(|main| program(values_module, main, &session)),
+                .map(|main| program((VALUES, values_module), main, &session)),
         )
         .map(|wasm| wasm.expect("wasm codegen failed"));
+    run_programs(programs)
+}
+
+/// Runs the programs in order.
+fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmOutput {
     let dir = std::env::temp_dir().join(unique_name("gleam_wasm_session_test"));
     std::fs::create_dir_all(&dir).expect("failed to create the test directory");
     std::fs::write(dir.join("run.mjs"), RUNNER).expect("failed to write the runner");
     let mut command = std::process::Command::new("node");
     let _ = command.arg("--no-warnings").arg(dir.join("run.mjs"));
-    for (index, wasm) in programs.enumerate() {
+    for (index, wasm) in programs.into_iter().enumerate() {
         super::validate_wasm(&wasm);
         let path = dir.join(format!("{index}.wasm"));
         std::fs::write(&path, wasm).expect("failed to write a program");
@@ -328,17 +339,262 @@ fn equality_of_a_type_that_grows() {
 fn session_without_exception() {
     let (module, dep_modules) = compile("pub fn main() { 1 }", vec![]);
     let session = Session {
+        place: Place::First,
+        shared: &[],
         computes: None,
-        computed: &[],
-        tag: FailureTag::Defined,
     };
-    let error = codegen_session(
-        &module,
-        &dep_modules,
-        &all_line_numbers("pub fn main() { 1 }", &[]),
-        &WebAssemblyConfig::default(),
-        Some(&session),
-    )
-    .expect_err("an error");
-    assert_eq!(error, Error::SessionWithoutException);
+    let codegen = |config| {
+        codegen_session(
+            &module,
+            &dep_modules,
+            &all_line_numbers("pub fn main() { 1 }", &[]),
+            &config,
+            Some(&session),
+        )
+    };
+    assert_eq!(
+        codegen(WebAssemblyConfig::default()),
+        Err(Error::SessionWithoutException)
+    );
+    let counts_calls = WebAssemblyConfig {
+        stack_overflow: WasmStackOverflow::Fail,
+        ..config()
+    };
+    assert_eq!(
+        codegen(counts_calls),
+        Err(Error::SessionWithStackOverflowFail)
+    );
+}
+
+const SHARED: &str = "shared";
+
+fn shared(functions: &[&str]) -> Vec<WasmFunction> {
+    functions
+        .iter()
+        .map(|function| WasmFunction {
+            module: SHARED.into(),
+            function: (*function).into(),
+        })
+        .collect()
+}
+
+/// The programs of a session that shares `functions` of the module `shared`.
+/// The `main` of the first one does nothing, and does not import the module.
+fn sharing(shared_module: &str, functions: &[&str], mains: &[&str]) -> Vec<Vec<u8>> {
+    let functions = shared(functions);
+    let session = |place| Session {
+        place,
+        shared: &functions,
+        computes: None,
+    };
+    let later = session(Place::Later { computed: &[] });
+    std::iter::once(("pub fn main() { Nil }", session(Place::First)))
+        .chain(mains.iter().map(|main| (*main, later)))
+        .map(|(main, session)| {
+            program((SHARED, shared_module), main, &session).expect("wasm codegen failed")
+        })
+        .collect()
+}
+
+/// The names of the functions of `wasm` that are of the module `shared`.
+fn shared_functions(wasm: &[u8]) -> Vec<String> {
+    let mut names: Vec<_> = super::indexed_function_names(wasm)
+        .into_iter()
+        .map(|(_, name)| name)
+        .filter(|name| name.starts_with("shared."))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn programs_share_a_function_that_prints() {
+    let module = r#"
+pub type Shape { Circle(radius: Int) Named(name: String, inner: Shape) }
+
+pub fn print(shape: Shape) -> Shape {
+  echo shape
+  Named("outer", inner(shape))
+}
+
+fn inner(shape: Shape) { shape }
+"#;
+    let main = r#"
+import shared.{Circle, Named}
+
+pub fn main() {
+  assert shared.print(Circle(1)) == Named("outer", Circle(1))
+  shared.print(Named("a", Circle(2)))
+}
+"#;
+    let programs = sharing(module, &["print"], &[main, main]);
+    assert_eq!(
+        shared_functions(&programs[0]),
+        ["shared.inner", "shared.print"]
+    );
+    for wasm in &programs[1..] {
+        assert_eq!(shared_functions(wasm), ["shared.print"]);
+        let imports = wasm_function_imports(wasm);
+        assert!(imports.contains(&("repl".into(), "shared.print".into())));
+    }
+    let output = run_programs(programs);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert!(!output.stderr.contains("exit"), "{}", output.stderr);
+    assert_eq!(output.stderr.matches("Circle(radius: 1)").count(), 2);
+    assert_eq!(output.stderr.matches("Named(name: \"a\"").count(), 2);
+}
+
+/// A function that is called with a function literal is specialized for it, but
+/// not when it is shared.
+#[test]
+fn shared_function_receives_a_closure() {
+    let main = r#"
+import shared
+
+pub fn main() {
+  let n = 10
+  assert shared.twice(fn(x) { x + n }, 1) == 21
+  assert shared.twice(fn(x) { x * 2 }, 1) == 4
+}
+"#;
+    let programs = sharing(
+        "pub fn twice(f: fn(Int) -> Int, x: Int) -> Int { f(f(x)) }",
+        &["twice"],
+        &[main],
+    );
+    assert_eq!(shared_functions(&programs[1]), ["shared.twice"]);
+    let output = run_programs(programs);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn shared_function_is_a_value() {
+    let main = r#"
+import shared
+
+const double = shared.double
+
+fn apply(f: fn(Int) -> Int, x: Int) { f(x) }
+
+pub fn main() {
+  let functions = #(shared.double, double)
+  assert functions.0(1) == 2
+  assert functions.1(2) == 4
+  assert apply(shared.double, 3) == 6
+  assert apply(double, 4) == 8
+}
+"#;
+    let programs = sharing(
+        "pub fn double(x: Int) -> Int { x * 2 }",
+        &["double"],
+        &[main],
+    );
+    let output = run_programs(programs);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stderr, "");
+}
+
+#[test]
+fn failure_goes_through_a_shared_function() {
+    let module = r#"
+import failure
+
+pub fn fail() -> Nil { panic as "in shared" }
+
+pub fn message(run: fn() -> Nil) -> Result(String, Nil) {
+  let assert Error(failure) = failure.catch(run)
+  failure.message
+}
+"#;
+    let main = r#"
+import failure
+import shared
+
+pub fn main() {
+  let assert Error(failure) = failure.catch(shared.fail)
+  assert failure.message == Ok("in shared")
+  assert shared.message(fn() { panic as "in main" }) == Ok("in main")
+  assert shared.message(shared.fail) == Ok("in shared")
+}
+"#;
+    let uncaught = "import shared pub fn main() { shared.fail() }";
+    let programs = sharing(module, &["fail", "message"], &[main]);
+    let output = run_programs(programs);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stderr, "");
+    let output = run_programs(sharing(module, &["fail", "message"], &[uncaught]));
+    assert!(output.status.success(), "{}", output.stderr);
+    assert!(output.stderr.contains("in shared"), "{}", output.stderr);
+    assert!(output.stderr.contains("exit"), "{}", output.stderr);
+}
+
+#[test]
+fn function_that_cannot_be_shared() {
+    let module = r#"
+@external(webassembly, "builtins", "inspect")
+pub fn external(value: Int) -> String
+
+pub fn generic(value: a) -> a { value }
+
+pub fn good() -> Nil { Nil }
+
+fn private() -> Nil { Nil }
+"#;
+    let codegen = |functions: &[&str], computes: Option<&Once>| {
+        let functions = shared(functions);
+        let session = Session {
+            place: Place::First,
+            shared: &functions,
+            computes,
+        };
+        program((SHARED, module), "pub fn main() { 1 }", &session)
+    };
+    assert!(codegen(&["good"], None).is_ok());
+    for name in ["external", "generic"] {
+        let error = codegen(&["good", name], None).expect_err("an error");
+        assert!(
+            matches!(&error, Error::WrongSharedFunction { function, .. } if function == name),
+            "got {error:?}"
+        );
+    }
+    for name in ["private", "missing"] {
+        assert_eq!(
+            codegen(&[name], None),
+            Err(Error::UnknownSharedFunction {
+                module: SHARED.into(),
+                function: name.into(),
+            })
+        );
+    }
+    let other_target = [WasmFunction {
+        module: MAIN_MODULE.into(),
+        function: "other".into(),
+    }];
+    let session = Session {
+        place: Place::First,
+        shared: &other_target,
+        computes: None,
+    };
+    let main = r#"
+@external(javascript, "./ffi.mjs", "other")
+pub fn other() -> Int
+
+pub fn main() { 1 }
+"#;
+    let error = program((SHARED, module), main, &session).expect_err("an error");
+    assert!(
+        matches!(&error, Error::WrongSharedFunction { function, .. } if function == "other"),
+        "got {error:?}"
+    );
+    let repeated = Err(Error::RepeatedSharedFunction {
+        module: SHARED.into(),
+        function: "good".into(),
+    });
+    assert_eq!(codegen(&["good", "good"], None), repeated);
+    let once = Once {
+        module: SHARED.into(),
+        function: "good".into(),
+    };
+    assert_eq!(codegen(&["good"], Some(&once)), repeated);
 }

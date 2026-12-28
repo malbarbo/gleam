@@ -23,13 +23,15 @@ pub(super) struct Program<'a> {
 
 impl<'a> Program<'a> {
     /// The program of the module `name` of `modules`, which do not have the
-    /// ones of `runtime`, with the functions `hooks` of the configuration.
+    /// ones of `runtime`, with the functions `hooks` of the configuration and
+    /// the functions `shared` of its session.
     pub(super) fn new(
         name: &EcoString,
         modules: HashMap<EcoString, &'a TypedModule>,
         line_numbers: &'a HashMap<EcoString, LineNumbers>,
         runtime: &'a [RuntimeModule],
         hooks: HookFunctions,
+        shared: &[WasmFunction],
     ) -> Result<Self, Error> {
         let mut all_modules = modules;
         let mut line_numbers: HashMap<_, _> = line_numbers.iter().collect();
@@ -45,7 +47,7 @@ impl<'a> Program<'a> {
         let module = find_module(&all_modules, name);
         Ok(Program {
             module,
-            modules: program_modules(module, hooks.iter(), &all_modules),
+            modules: program_modules(module, &hooks, shared, &all_modules),
             functions: all_modules
                 .values()
                 .flat_map(|module| {
@@ -190,16 +192,19 @@ pub(super) fn find_module<'a>(
 }
 
 /// The modules of the program of `module`: `module`, the first one, the
-/// modules of `hooks`, which the program may not import, and the modules that
-/// these import, directly or not.
-pub(super) fn program_modules<'a, 'h>(
+/// modules of `hooks` and of `shared`, which the program may not import, and the
+/// modules that these import, directly or not.
+pub(super) fn program_modules<'a>(
     module: &'a TypedModule,
-    hooks: impl IntoIterator<Item = &'h HookFunction>,
+    hooks: &HookFunctions,
+    shared: &[WasmFunction],
     all_modules: &HashMap<EcoString, &'a TypedModule>,
 ) -> Vec<&'a TypedModule> {
     let mut modules: Vec<_> = hooks
-        .into_iter()
-        .map(|hook| find_module(all_modules, &hook.module))
+        .iter()
+        .map(|hook| &hook.module)
+        .chain(shared.iter().map(|function| &function.module))
+        .map(|module| find_module(all_modules, module))
         .collect();
     modules.push(module);
     imported_modules(modules, all_modules)

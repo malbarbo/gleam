@@ -1,0 +1,8 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Unknown shared function
+
+The programs of a session share the function `my/mod.show`, but the program
+has no public function with this name.

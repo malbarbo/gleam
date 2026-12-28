@@ -251,10 +251,12 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The function `name` of the module `module`, if it has a body.
+    /// The function `name` of the module `module`, if it has a body that this
+    /// program can specialize. The one of a shared function is only in the
+    /// first program of the session.
     fn module_function(&self, module: &EcoString, name: &EcoString) -> Option<Callee<'a>> {
         let function = self.program.function(module, name);
-        if function.external_webassembly.is_some() {
+        if function.external_webassembly.is_some() || self.is_shared(module, name) {
             return None;
         }
         Some(Callee {

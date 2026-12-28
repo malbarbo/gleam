@@ -162,15 +162,7 @@ pub(super) fn hook_function<'a>(
     all_modules: &HashMap<EcoString, &'a TypedModule>,
     expected: &Arc<Type>,
 ) -> Result<&'a TypedFunction, Error> {
-    let function = all_modules.get(&hook.module).and_then(|module| {
-        module
-            .definitions
-            .functions
-            .iter()
-            .find(|f| function_name(f) == &hook.function && f.publicity.is_importable())
-            .map(|f| (module, f))
-    });
-    let Some((module, function)) = function else {
+    let Some(function) = public_function(all_modules, hook) else {
         return Err(Error::UnknownHookFunction {
             option: option.into(),
             module: hook.module.clone(),
@@ -187,16 +179,30 @@ pub(super) fn hook_function<'a>(
     }
     let type_ = function_type(function);
     if !same_hook_type(&type_, expected) {
+        let names = &find_module(all_modules, &hook.module).names;
         return Err(Error::WrongHookFunctionSignature {
             option: option.into(),
             module: hook.module.clone(),
             function: hook.function.clone(),
             location: function.location,
-            expected: type_pretty_name(&module.names, expected),
-            got: type_pretty_name(&module.names, &type_),
+            expected: type_pretty_name(names, expected),
+            got: type_pretty_name(names, &type_),
         });
     }
     Ok(function)
+}
+
+/// The definition of `function`, when `all_modules` have it and it is public.
+pub(super) fn public_function<'a>(
+    all_modules: &HashMap<EcoString, &'a TypedModule>,
+    function: &WasmFunction,
+) -> Option<&'a TypedFunction> {
+    all_modules
+        .get(&function.module)?
+        .definitions
+        .functions
+        .iter()
+        .find(|f| function_name(f) == &function.function && f.publicity.is_importable())
 }
 
 /// Returns `true` if `got` is `expected`, where a type variable of
