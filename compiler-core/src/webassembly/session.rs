@@ -9,8 +9,9 @@
 //! them there.
 //!
 //! The programs share one linear memory, which the first one defines, with the
-//! stack pointer of the functions in Rust. Each program has a copy of the Rust
-//! functions that it uses, which all have their state at the same addresses. `run`
+//! stack pointer and the data of the functions in Rust. Each program has a copy
+//! of the Rust functions that it uses, which find the data and their state at the
+//! same addresses. `run`
 //! empties the arena and the stack of Rust, where a program that a trap ended
 //! left what it was using, so an address is not valid in a later program.
 //!
@@ -49,9 +50,9 @@ pub struct Session<'a> {
 /// Which program of the session it is.
 #[derive(Debug, Clone, Copy)]
 pub enum Place<'a> {
-    /// It has the shared functions and the tag of the exception of a failure,
-    /// which all the programs use, so each one catches the failures of the
-    /// closures that another one made.
+    /// It has what all the programs use: the memory, the shared functions, and
+    /// the tag of the exception of a failure, so each one catches the failures of
+    /// the closures that another one made.
     First,
     Later {
         /// The functions that earlier programs computed.

@@ -62,9 +62,8 @@ allocate the return area, call, lift the result, then `arena_release(mark)`.
 One of numbers leaves the arena alone. Calls may nest (a repr calls Gleam code that calls Rust),
 so the arena is never reset to zero in the middle of a program.
 
-The programs of a session share the memory. Each one starts with an empty arena.
-It writes the data segments again when it is instantiated, so they hold only
-constants: a static that changes starts at zero.
+The programs of a session share the memory, whose data segments only the first
+one writes. Each one starts with an empty arena.
 
 A text whose size is not known before it is written, as the one of `inspect`
 and of `echo`, is written from `arena_mark()` on, and so are the bytes that

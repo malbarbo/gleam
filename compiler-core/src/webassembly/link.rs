@@ -432,9 +432,6 @@ fn const_i32(expr: &wasmparser::ConstExpr<'_>) -> i32 {
 #[derive(Debug)]
 pub(super) struct Linker {
     memory: MemoryId,
-    /// The stack pointer that the programs of a session share. Another program
-    /// gets its own only when a builtin uses it.
-    session_stack_pointer: Option<GlobalId>,
     /// The index in builtins-wasm of each exported function, and its stub,
     /// by the name of the export.
     stubs: HashMap<&'static str, (u32, FunctionId)>,
@@ -455,9 +452,8 @@ pub(super) fn import_type(module: &str, name: &str) -> Option<&'static Signature
 
 impl Linker {
     /// Adds to `module` the memory and the custom sections of builtins-wasm
-    /// and a stub for each of its exported functions. The memory and the stack
-    /// pointer of the programs of a session, whose place is `place`, are the
-    /// ones of the first.
+    /// and a stub for each of its exported functions. The memory of the programs
+    /// of a session, whose place is `place`, is the one of the first.
     pub(super) fn new(module: &mut walrus::Module, place: Option<Place<'_>>) -> Self {
         let rust = &*RUST_MODULE;
         for &(name, data) in &rust.customs {
@@ -466,14 +462,8 @@ impl Linker {
                 data: data.into(),
             });
         }
-        let (memory, session_stack_pointer) = match place {
-            None => (add_memory(module), None),
-            Some(Place::First) => {
-                let memory = add_memory(module);
-                let stack_pointer = add_stack_pointer(module);
-                let _ = module.exports.add(STACK_POINTER, stack_pointer);
-                (memory, Some(stack_pointer))
-            }
+        let memory = match place {
+            None | Some(Place::First) => add_memory(module),
             Some(Place::Later { .. }) => {
                 let (memory, _) = module.add_import_memory(
                     SESSION_MODULE,
@@ -484,19 +474,9 @@ impl Linker {
                     None,
                     None,
                 );
-                let (stack_pointer, _) = module.add_import_global(
-                    SESSION_MODULE,
-                    STACK_POINTER,
-                    ValType::I32,
-                    true,
-                    false,
-                );
-                (memory, Some(stack_pointer))
+                memory
             }
         };
-        if place.is_some() {
-            export_memory(module, memory);
-        }
         let imports = rust.imports.len() as u32;
         let stubs = rust
             .functions
@@ -509,7 +489,6 @@ impl Linker {
             .collect();
         Linker {
             memory,
-            session_stack_pointer,
             stubs,
             reset_stack_pointer: None,
         }
@@ -517,17 +496,13 @@ impl Linker {
 
     /// A function that sets the stack pointer of builtins-wasm to its
     /// initial value. A trap can leave it lower, and nothing else moves it
-    /// back. The function is empty when no builtin uses the stack pointer, but
-    /// in a session, where a builtin of another program can use it.
+    /// back. The function is empty when the module has no stack pointer, as no
+    /// builtin uses it.
     pub(super) fn reset_stack_pointer(&mut self, module: &mut walrus::Module) -> FunctionId {
         *self.reset_stack_pointer.get_or_insert_with(|| {
             let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
             let _ = builder.name("_reset_stack_pointer".into());
-            let reset = builder.finish(vec![], &mut module.funcs);
-            if let Some(stack_pointer) = self.session_stack_pointer {
-                fill_reset_stack_pointer(module, reset, stack_pointer);
-            }
-            reset
+            builder.finish(vec![], &mut module.funcs)
         })
     }
 
@@ -557,8 +532,10 @@ impl Linker {
     }
 
     /// Eliminates the dead code of `module` and declares in it the items of
-    /// builtins-wasm that the surviving stubs reach, see `emit`.
-    pub(super) fn link(self, module: &mut walrus::Module) -> Link {
+    /// builtins-wasm that the surviving stubs reach, see `emit`. The first program
+    /// of a session has the stack pointer and the data for the others, which have
+    /// the same place as in `new`.
+    pub(super) fn link(self, module: &mut walrus::Module, place: Option<Place<'_>>) -> Link {
         let rust = &*RUST_MODULE;
         walrus::passes::gc::run(module);
         let alive: HashSet<FunctionId> = module.funcs.iter().map(|f| f.id()).collect();
@@ -589,17 +566,36 @@ impl Linker {
                 .any(use_)
         };
         let (functions, types) = declare_functions(module, stubs, &reached);
-        let global = self.session_stack_pointer.or_else(|| {
-            uses(|function| function.global).then(|| {
+        let global = match place {
+            None => uses(|function| function.global).then(|| add_stack_pointer(module)),
+            Some(Place::First) => {
                 let stack_pointer = add_stack_pointer(module);
-                if let Some(reset) = self.reset_stack_pointer.filter(|id| alive.contains(id)) {
-                    fill_reset_stack_pointer(module, reset, stack_pointer);
-                }
-                stack_pointer
-            })
-        });
+                let _ = module.exports.add(STACK_POINTER, stack_pointer);
+                Some(stack_pointer)
+            }
+            Some(Place::Later { .. }) => {
+                let (stack_pointer, _) = module.add_import_global(
+                    SESSION_MODULE,
+                    STACK_POINTER,
+                    ValType::I32,
+                    true,
+                    false,
+                );
+                Some(stack_pointer)
+            }
+        };
+        if let Some(stack_pointer) = global
+            && let Some(reset) = self.reset_stack_pointer.filter(|id| alive.contains(id))
+        {
+            fill_reset_stack_pointer(module, reset, stack_pointer);
+        }
         let table = uses(|function| function.indirect).then(|| add_table(module, &functions));
-        if uses(|function| function.data) {
+        let has_data = match place {
+            None => uses(|function| function.data),
+            Some(Place::First) => true,
+            Some(Place::Later { .. }) => false,
+        };
+        if has_data {
             add_data(module, memory);
         }
         let indexes = Arc::new(OnceLock::new());

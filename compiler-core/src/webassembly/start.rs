@@ -50,19 +50,13 @@ impl<'a> Generator<'a> {
                 Entry::Main(main) => instructions.call(main).drop(),
             };
         };
-        let empty_memory = self.session.map(|_| {
-            (
-                self.function_rust(ARENA_RELEASE),
-                self.linker.reset_stack_pointer(&mut self.wasm_module),
-            )
-        });
         let mut function = Function::new(self, name, &[], &[]);
         let mut instructions = function.extend_instructions(self);
-        if let Some((arena_release, reset_stack_pointer)) = empty_memory {
+        if self.session.is_some() {
             let _ = instructions
                 .i32_const(0)
-                .call(arena_release)
-                .call(reset_stack_pointer);
+                .call(self.function_rust(ARENA_RELEASE))
+                .call(self.linker.reset_stack_pointer(&mut self.wasm_module));
         }
         match uncaught {
             Some((panic_exit, tag, failure)) => {

@@ -1101,28 +1101,3 @@ fn string_find_js_string() {
         result.stderr
     );
 }
-
-/// Each program of a session writes the data of builtins-wasm again in the
-/// memory that they share, so the data cannot change. A static that changes has
-/// to start at zero, which leaves it out of the data.
-#[test]
-fn the_data_of_builtins_wasm_is_constant() {
-    let mut names = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(crate::webassembly::link::BUILTINS_WASM) {
-        if let wasmparser::Payload::CustomSection(section) = payload.expect("valid wasm")
-            && let wasmparser::KnownCustom::Name(reader) = section.as_known()
-        {
-            for subsection in reader {
-                if let wasmparser::Name::Data(map) = subsection.expect("valid names") {
-                    names.extend(
-                        map.into_iter()
-                            .map(|naming| naming.expect("valid names").name.to_string()),
-                    );
-                }
-            }
-        }
-    }
-    assert!(!names.is_empty());
-    names.retain(|name| !name.starts_with(".rodata"));
-    assert_eq!(names, Vec::<String>::new());
-}

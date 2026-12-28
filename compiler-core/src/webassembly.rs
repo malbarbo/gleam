@@ -643,11 +643,13 @@ impl<'a> Generator<'a> {
         }
         self.wasm_module.name = Some(self.program.module.name.to_string());
         self.wasm_module.start = Some(start);
-        if self.imports_environment {
+        if self.imports_environment || self.session.is_some() {
             self.linker.export_memory(&mut self.wasm_module);
         }
         self.add_lines_section();
-        let link = self.linker.link(&mut self.wasm_module);
+        let link = self
+            .linker
+            .link(&mut self.wasm_module, self.session.map(|s| s.place));
         liveness::clear_dead_locals(&mut self.wasm_module);
         Ok(Some(link::emit(&mut self.wasm_module, link)))
     }

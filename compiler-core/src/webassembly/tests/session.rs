@@ -727,21 +727,35 @@ fn assert_success(output: &WasmOutput) {
     assert_eq!(output.stderr, "");
 }
 
-/// The first program does not use the memory, and exports it.
+/// The first program does not use the memory, and exports it with the data that
+/// the text of a float uses.
 #[test]
 fn only_the_first_program_defines_the_memory() {
     let main = r#"
 import shared
-pub fn main() { shared.print(1, "text") }
+@external(webassembly, "builtins", "float_to_string")
+fn text(value: Float) -> String
+pub fn main() { shared.print(1, text(0.1)) }
 "#;
     let programs = with_memory(&[], &[main, "pub fn main() { 1 }"]);
     for (index, wasm) in programs.iter().enumerate() {
         let mut memories = 0;
         let mut globals = 0;
+        let mut data = 0;
         for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-            #[expect(clippy::wildcard_enum_match_arm, reason = "Only two sections matter.")]
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "Only these sections matter."
+            )]
             match payload.expect("valid wasm") {
                 wasmparser::Payload::MemorySection(reader) => memories += reader.count(),
+                wasmparser::Payload::DataSection(reader) => {
+                    data += reader
+                        .into_iter()
+                        .map(|data| data.expect("valid wasm").kind)
+                        .filter(|kind| matches!(kind, wasmparser::DataKind::Active { .. }))
+                        .count();
+                }
                 wasmparser::Payload::GlobalSection(reader) => {
                     // The stack pointer is the only one with this value.
                     globals += reader
@@ -760,13 +774,14 @@ pub fn main() { shared.print(1, "text") }
         }
         let defined = u32::from(index == 0);
         assert_eq!((memories, globals), (defined, defined as usize), "{index}");
+        assert_eq!(data > 0, index == 0, "{index}");
         let exports: Vec<_> = wasm_exports(wasm).into_iter().map(|e| e.0).collect();
         assert!(exports.contains(&"memory".into()), "{index}: {exports:?}");
         assert_eq!(exports.contains(&"stack_pointer".into()), index == 0);
     }
     let output = run_programs(programs);
     assert_success(&output);
-    assert_eq!(output.stdout, "text");
+    assert_eq!(output.stdout, "0.1");
 }
 
 #[test]
