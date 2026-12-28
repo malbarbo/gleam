@@ -4,13 +4,11 @@
 //! `check_interrupt = true`, see `interrupt`. The host is the one of `session`,
 //! which asks for a Stop in the third time that a program asks.
 
-use super::session::{config, program_with, run_programs};
+use super::session::{VALUES, config, program_with, run_programs, values};
 use super::{WasmOutput, for_each_operator, indexed_function_names, wasm_function_imports};
 use crate::config::WebAssemblyConfig;
-use crate::webassembly::{Once, Place, Session};
+use crate::webassembly::{Place, Session};
 use pretty_assertions::assert_eq;
-
-const VALUES: &str = "values";
 
 /// The value that the first program computes, with a function that does not
 /// end.
@@ -46,10 +44,7 @@ fn count(n: Int) -> Int {
 "#;
 
 fn programs(config: &WebAssemblyConfig, bodies: &[&str]) -> Vec<Vec<u8>> {
-    let once = Once {
-        module: VALUES.into(),
-        function: "values".into(),
-    };
+    let once = values();
     let computed = std::slice::from_ref(&once);
     let first = Session {
         place: Place::First,
@@ -91,29 +86,37 @@ fn run(bodies: &[&str]) -> WasmOutput {
 /// Nothing after the call runs, and nothing catches the Stop.
 #[test]
 fn a_stop_ends_the_program_and_not_the_session() {
-    for call in [
+    let calls = [
         "forever(0)",
         "ping(0)",
         "values.values().0()",
         "failure.catch(fn() { forever(0) })",
         "try_(fn() { forever(0) })",
         "try_(fn() { failure.catch(values.values().0) })",
-    ] {
-        let stopped = format!("print(1, \"before \") let _ = {call} print(1, \"no\")");
-        let output = run(&[&stopped, r#"print(1, "after")"#, &stopped]);
-        assert_eq!(output.stdout, "before afterbefore ", "{call}");
-        assert_eq!(output.stderr, "stopped\nstopped\n", "{call}");
-    }
+    ];
+    let bodies: Vec<_> = calls
+        .iter()
+        .flat_map(|call| {
+            [
+                format!("print(1, \"{call}\") let _ = {call} print(1, \"no\")"),
+                "print(1, \", after\n\")".into(),
+            ]
+        })
+        .collect();
+    let output = run(&bodies.iter().map(String::as_str).collect::<Vec<_>>());
+    let expected: String = calls.map(|call| format!("{call}, after\n")).concat();
+    assert_eq!(output.stdout, expected);
+    assert_eq!(output.stderr, "stopped\n".repeat(calls.len()));
 }
 
 /// The host answers twice that there is no Stop.
 #[test]
 fn a_program_goes_on_without_a_stop() {
-    let output = run(&["assert count(2500) == 0 print(1, \"end\")"]);
+    let output = run(&[
+        "assert count(3500) == 0 print(1, \"stopped\")",
+        "assert count(2500) == 0 print(1, \"end\")",
+    ]);
     assert_eq!(output.stdout, "end");
-    assert_eq!(output.stderr, "");
-    let output = run(&["assert count(3500) == 0 print(1, \"end\")"]);
-    assert_eq!(output.stdout, "");
     assert_eq!(output.stderr, "stopped\n");
 }
 

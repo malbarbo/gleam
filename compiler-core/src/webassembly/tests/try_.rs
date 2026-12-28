@@ -3,30 +3,18 @@
 
 //! `stack_overflow_try`, see `panic`.
 
-use super::{TEST_PACKAGE, WasmOutput, compile_wasm_in, for_each_operator, unique_name};
+use super::{TEST_PACKAGE, WASM_TRY, WasmOutput, compile_wasm_in, for_each_operator, unique_name};
 use crate::config::{WasmFailure, WasmStackOverflow, WebAssemblyConfig};
 
-/// A host with WASI and `env.wasm_try`, which returns 1 when a stack
-/// overflow ended the call.
+/// A host with WASI and `WASM_TRY`.
 const RUNNER: &str = r#"
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
 const wasi = new WASI({ version: "preview1", returnOnExit: true });
-const env = {
-  wasm_try(f, x) {
-    try {
-      f(x);
-      return 0;
-    } catch (error) {
-      if (error instanceof RangeError) return 1;
-      throw error;
-    }
-  },
-};
 const module = await WebAssembly.compile(readFileSync(process.argv[2]));
 const instance = await WebAssembly.instantiate(module, {
   wasi_snapshot_preview1: wasi.getImportObject().wasi_snapshot_preview1,
-  env,
+  env: { wasm_try },
 });
 process.exitCode = wasi.start(instance);
 "#;
@@ -45,7 +33,8 @@ fn run(src: &str, config: WebAssemblyConfig) -> WasmOutput {
     let dir = std::env::temp_dir().join(unique_name("gleam_wasm_try_test"));
     std::fs::create_dir_all(&dir).expect("failed to create the test directory");
     std::fs::write(dir.join("main.wasm"), wasm).expect("failed to write the module");
-    std::fs::write(dir.join("run.mjs"), RUNNER).expect("failed to write the runner");
+    std::fs::write(dir.join("run.mjs"), format!("{RUNNER}{WASM_TRY}"))
+        .expect("failed to write the runner");
     let output = std::process::Command::new("node")
         .arg("--no-warnings")
         .arg(dir.join("run.mjs"))

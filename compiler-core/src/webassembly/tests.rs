@@ -220,6 +220,20 @@ fn operands(asserted: List(Asserted)) -> List(Operand) {
 }
 "#;
 
+/// The JavaScript of `env.wasm_try`, which returns 1 when a stack overflow ended
+/// the call.
+const WASM_TRY: &str = r#"
+function wasm_try(f, x) {
+  try {
+    f(x);
+    return 0;
+  } catch (error) {
+    if (error instanceof RangeError) return 1;
+    throw error;
+  }
+}
+"#;
+
 /// The module `failure`, and the one that it imports.
 fn failure_modules() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![

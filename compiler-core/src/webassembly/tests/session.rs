@@ -5,7 +5,7 @@
 //! the programs by the names that they export.
 
 use super::{
-    MAIN_MODULE, TEST_PACKAGE, WasmOutput, all_line_numbers, codegen_session, compile,
+    MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session, compile,
     failure_modules, unique_name, wasm_exports, wasm_function_imports,
 };
 use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
@@ -22,18 +22,7 @@ import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
 const repl = {};
 let asked = 0;
-const env = {
-  check_interrupt: () => (++asked >= 3 ? 1 : 0),
-  wasm_try(f, x) {
-    try {
-      f(x);
-      return 0;
-    } catch (error) {
-      if (error instanceof RangeError) return 1;
-      throw error;
-    }
-  },
-};
+const env = { wasm_try, check_interrupt: () => (++asked >= 3 ? 1 : 0) };
 for (const path of process.argv.slice(2)) {
   const wasi = new WASI({ version: "preview1", returnOnExit: true });
   const { instance } = await WebAssembly.instantiate(readFileSync(path), {
@@ -51,8 +40,7 @@ for (const path of process.argv.slice(2)) {
     repl,
   });
   const { run, ...published } = instance.exports;
-  const { memory } = published;
-  wasi.finalizeBindings(instance, { memory: memory ?? new WebAssembly.Memory({ initial: 0 }) });
+  wasi.finalizeBindings(instance);
   asked = 0;
   try {
     run();
@@ -70,9 +58,9 @@ for (const path of process.argv.slice(2)) {
 }
 "#;
 
-const VALUES: &str = "values";
+pub(super) const VALUES: &str = "values";
 
-fn values() -> Once {
+pub(super) fn values() -> Once {
     Once {
         module: VALUES.into(),
         function: "values".into(),
@@ -140,7 +128,8 @@ fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
 pub(super) fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmOutput {
     let dir = std::env::temp_dir().join(unique_name("gleam_wasm_session_test"));
     std::fs::create_dir_all(&dir).expect("failed to create the test directory");
-    std::fs::write(dir.join("run.mjs"), RUNNER).expect("failed to write the runner");
+    std::fs::write(dir.join("run.mjs"), format!("{RUNNER}{WASM_TRY}"))
+        .expect("failed to write the runner");
     let mut command = std::process::Command::new("node");
     let _ = command.arg("--no-warnings").arg(dir.join("run.mjs"));
     for (index, wasm) in programs.into_iter().enumerate() {
