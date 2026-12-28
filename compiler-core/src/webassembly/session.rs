@@ -52,6 +52,22 @@ pub enum Place<'a> {
 }
 
 impl<'a> Session<'a> {
+    /// The names of the exports of the program that a later one can import from
+    /// the module `repl`.
+    pub fn exports(&self) -> Vec<EcoString> {
+        let mut names = vec![];
+        if matches!(self.place, Place::First) {
+            names.push(FAILURE_TAG.into());
+            names.extend(
+                self.shared
+                    .iter()
+                    .map(|shared| export_name(&shared.module, &shared.function)),
+            );
+        }
+        names.extend(self.computes.map(Once::name));
+        names
+    }
+
     /// The functions that earlier programs computed.
     fn computed(&self) -> &'a [Once] {
         match self.place {

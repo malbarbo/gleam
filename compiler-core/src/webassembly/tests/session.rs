@@ -313,6 +313,45 @@ pub fn main() { Nil }
 }
 
 #[test]
+fn exports_of_each_place() {
+    let functions = shared(&["one", "two"]);
+    let deps = "pub fn one() { 1 } pub fn two() { 2 } pub fn once() { #(1) }";
+    let once = Once {
+        module: SHARED.into(),
+        function: "once".into(),
+    };
+    let later = Place::Later { computed: &[] };
+    for (place, computes, expected) in [
+        (
+            Place::First,
+            Some(&once),
+            &["failure", "shared.one", "shared.two", "shared.once"][..],
+        ),
+        (Place::First, None, &["failure", "shared.one", "shared.two"]),
+        (later, Some(&once), &["shared.once"]),
+        (later, None, &[]),
+    ] {
+        let session = Session {
+            place,
+            shared: &functions,
+            computes,
+        };
+        assert_eq!(session.exports(), expected);
+        let wasm =
+            program((SHARED, deps), "pub fn main() { 1 }", &session).expect("wasm codegen failed");
+        let mut names: Vec<_> = wasm_exports(&wasm)
+            .into_iter()
+            .map(|(name, ..)| name)
+            .filter(|name| name != "run" && name != "memory")
+            .collect();
+        names.sort();
+        let mut expected = expected.to_vec();
+        expected.sort();
+        assert_eq!(names, expected);
+    }
+}
+
+#[test]
 fn value_that_can_be_null() {
     for body in ["1", "Nil", "[1]"] {
         let error = first(&format!("pub fn values() {{ {body} }}"), READ).expect_err("an error");
