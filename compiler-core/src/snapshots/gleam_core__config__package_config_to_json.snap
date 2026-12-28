@@ -128,7 +128,8 @@ allow_read = ["./database.sqlite"]
     "int_overflow": "wrap",
     "stack_overflow": "trap",
     "stack_limit": 5000,
-    "call_lines": false
+    "call_lines": false,
+    "check_interrupt": false
   },
   "target": "erlang",
   "internal_modules": [

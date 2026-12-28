@@ -277,6 +277,7 @@ impl<'a> Generator<'a> {
         if counts_stack_depth {
             self.enter_stack_depth(&mut instructions, &scope, location.start);
         }
+        self.count_for_interrupt(&mut instructions);
         self.statements(&mut instructions, &scope, body, true);
         self.restore_call_line(line);
         let _ = instructions.leave_stack_depth();

@@ -841,6 +841,7 @@ mod global;
 mod glue;
 mod host;
 mod inspect_hook;
+mod interrupt;
 mod js_strings;
 mod lines;
 mod link;

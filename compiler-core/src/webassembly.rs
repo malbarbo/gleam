@@ -32,6 +32,7 @@ mod host;
 mod host_classes;
 mod inspect;
 mod instructions;
+mod interrupt;
 mod js_string;
 mod kinds;
 mod lines;
@@ -538,6 +539,8 @@ struct Generator<'a> {
     state_global: Option<GlobalId>,
     /// With `stack_overflow = "fail"`, see `stack`.
     stack_depth: Option<stack::StackDepth>,
+    /// With `check_interrupt`, see `interrupt`.
+    interrupt_check: Option<interrupt::InterruptCheck>,
     /// With `call_lines`, see `lines`.
     lines: Option<lines::LineRecords>,
     /// Whether the program runs in a JavaScript host, see `panic`: always
@@ -609,6 +612,7 @@ impl<'a> Generator<'a> {
             failures: Failures::default(),
             state_global: None,
             stack_depth: None,
+            interrupt_check: None,
             lines: call_lines.then(lines::LineRecords::default),
             javascript_host,
             calls_host: false,

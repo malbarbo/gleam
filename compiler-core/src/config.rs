@@ -846,6 +846,11 @@ pub struct WebAssemblyConfig {
     /// each call. It has none with `opt_level`, which moves the code.
     #[serde(default)]
     pub call_lines: bool,
+    /// Whether the program calls `env.check_interrupt` from time to time, with
+    /// type `fn() -> i32`, and traps when the result is not 0. It makes the calls
+    /// slower, and is for a host that cannot stop the code by itself.
+    #[serde(default)]
+    pub check_interrupt: bool,
 }
 
 /// Node, which runs the program in `gleam run`, ends its stack between
@@ -870,6 +875,7 @@ impl Default for WebAssemblyConfig {
             stack_overflow: WasmStackOverflow::default(),
             stack_limit: default_stack_limit(),
             call_lines: false,
+            check_interrupt: false,
         }
     }
 }
@@ -1663,6 +1669,20 @@ stack_limit = 100000
     let config = toml::from_str::<PackageConfig>("name = \"one_two\"").unwrap();
     assert_eq!(config.webassembly.stack_overflow, WasmStackOverflow::Trap);
     assert_eq!(config.webassembly.stack_limit, 5000);
+}
+
+#[test]
+fn webassembly_check_interrupt() {
+    let input = r#"
+name = "one_two"
+
+[webassembly]
+check_interrupt = true
+"#;
+    let config = toml::from_str::<PackageConfig>(input).unwrap();
+    assert!(config.webassembly.check_interrupt);
+    let config = toml::from_str::<PackageConfig>("name = \"one_two\"").unwrap();
+    assert!(!config.webassembly.check_interrupt);
 }
 
 /// The WebAssembly target has no shorthand, as the shorthands of the other

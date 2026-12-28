@@ -16,10 +16,24 @@ use pretty_assertions::assert_eq;
 /// than 0 publishes nothing, and the next one runs. A write to the descriptor 9
 /// throws, as the trap of a Stop, inside the Rust that calls it, and the program
 /// ends too. It prints the address of the bytes, which is in the stack of Rust.
+/// `env.check_interrupt` asks for a Stop in the third time that a program calls it.
 const RUNNER: &str = r#"
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
 const repl = {};
+let asked = 0;
+const env = {
+  check_interrupt: () => (++asked >= 3 ? 1 : 0),
+  wasm_try(f, x) {
+    try {
+      f(x);
+      return 0;
+    } catch (error) {
+      if (error instanceof RangeError) return 1;
+      throw error;
+    }
+  },
+};
 for (const path of process.argv.slice(2)) {
   const wasi = new WASI({ version: "preview1", returnOnExit: true });
   const { instance } = await WebAssembly.instantiate(readFileSync(path), {
@@ -33,14 +47,20 @@ for (const path of process.argv.slice(2)) {
         return wasi.wasiImport.fd_write(fd, address, ...args);
       },
     },
+    env,
     repl,
   });
   const { run, ...published } = instance.exports;
   const { memory } = published;
   wasi.finalizeBindings(instance, { memory: memory ?? new WebAssembly.Memory({ initial: 0 }) });
+  asked = 0;
   try {
     run();
   } catch (error) {
+    if (asked >= 3 && error.message === "unreachable") {
+      console.error("stopped");
+      continue;
+    }
     // The exit of WASI throws a symbol.
     if (typeof error !== "symbol") throw error;
     console.error("exit");
@@ -59,7 +79,7 @@ fn values() -> Once {
     }
 }
 
-fn config() -> WebAssemblyConfig {
+pub(super) fn config() -> WebAssemblyConfig {
     WebAssemblyConfig {
         failure: WasmFailure::Exception,
         ..WebAssemblyConfig::default()
@@ -68,7 +88,13 @@ fn config() -> WebAssemblyConfig {
 
 /// The program with the main module `main`, which can import the module `name`
 /// with the source `source`.
-fn program(
+fn program(module: (&str, &str), main: &str, session: &Session<'_>) -> Result<Vec<u8>, Error> {
+    program_with(&config(), module, main, session)
+}
+
+/// Like `program`, with the configuration `config`.
+pub(super) fn program_with(
+    config: &WebAssemblyConfig,
     (name, source): (&str, &str),
     main: &str,
     session: &Session<'_>,
@@ -77,7 +103,7 @@ fn program(
     deps.push((TEST_PACKAGE, name, source));
     let lines = all_line_numbers(main, &deps);
     let (module, dep_modules) = compile(main, deps);
-    codegen_session(&module, &dep_modules, &lines, &config(), Some(session))
+    codegen_session(&module, &dep_modules, &lines, config, Some(session))
 }
 
 /// The first program of a session, which computes `values`.
@@ -111,7 +137,7 @@ fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
 }
 
 /// Runs the programs in order.
-fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmOutput {
+pub(super) fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmOutput {
     let dir = std::env::temp_dir().join(unique_name("gleam_wasm_session_test"));
     std::fs::create_dir_all(&dir).expect("failed to create the test directory");
     std::fs::write(dir.join("run.mjs"), RUNNER).expect("failed to write the runner");
