@@ -47,8 +47,13 @@ impl Out {
     /// A `String` owning `s`; its bytes stay in the arena until released.
     pub fn string(self, s: String) {
         let s = s.leak();
-        self.u32(s.as_ptr() as usize as u32);
-        self.at(4).u32(s.len() as u32);
+        self.string_at(s.as_ptr(), s.len() as u32);
+    }
+
+    /// The string of the `len` bytes at `ptr`, which are UTF-8.
+    pub fn string_at(self, ptr: *const u8, len: u32) {
+        self.u32(ptr as usize as u32);
+        self.at(4).u32(len);
     }
 
     /// `Ok(payload)`, the payload written by `write` at +8.

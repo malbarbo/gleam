@@ -437,9 +437,8 @@ fn sharing(shared_module: &str, functions: &[&str], mains: &[&str]) -> Vec<Vec<u
 
 /// The names of the functions of `wasm` that are of the module `shared`.
 fn shared_functions(wasm: &[u8]) -> Vec<String> {
-    let mut names: Vec<_> = super::indexed_function_names(wasm)
+    let mut names: Vec<_> = super::wasm_function_names(wasm)
         .into_iter()
-        .map(|(_, name)| name)
         .filter(|name| name.starts_with("shared."))
         .collect();
     names.sort();

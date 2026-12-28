@@ -203,9 +203,7 @@ mod exports {
             core::arch::wasm32::unreachable()
         }
         let len = unsafe { _i64_to_str(n, ptr) };
-        let out = Out::new(ret);
-        out.u32(ptr as usize as u32);
-        out.at(4).u32(len);
+        Out::new(ret).string_at(ptr, len)
     }
 
     // float

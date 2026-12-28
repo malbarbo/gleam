@@ -89,13 +89,7 @@ impl<'a> Session<'a> {
         if config.stack_overflow == WasmStackOverflow::Fail {
             return Err(Error::SessionWithStackOverflowFail);
         }
-        let mut names: HashSet<_> = self
-            .computes
-            .into_iter()
-            .chain(self.computed())
-            .map(Once::name)
-            .collect();
-        for shared in self.shared {
+        for (index, shared) in self.shared.iter().enumerate() {
             let WasmFunction { module, function } = shared;
             let Some(definition) = public_function(all_modules, shared) else {
                 return Err(Error::UnknownSharedFunction {
@@ -113,7 +107,10 @@ impl<'a> Session<'a> {
                     location: definition.location,
                 });
             }
-            if !names.insert(export_name(module, function)) {
+            let mut computed = self.computes.into_iter().chain(self.computed());
+            if self.shared[..index].contains(shared)
+                || computed.any(|once| once.is(module, function))
+            {
                 return Err(Error::RepeatedSharedFunction {
                     module: module.clone(),
                     function: function.clone(),
@@ -202,11 +199,8 @@ impl<'a> Generator<'a> {
         let (params, result) = function_type(function).fn_types().expect("function type");
         let params = self.val_types(params);
         let results = self.val_types([result]);
-        let type_ = self.wasm_module.types.add(&params, &results);
         let export = export_name(module, function_name(function));
-        let (id, _) = self
-            .wasm_module
-            .add_import_func(SESSION_MODULE, &export, type_);
+        let id = self.function_import(SESSION_MODULE, &export, &params, &results);
         self.wasm_module.funcs.get_mut(id).name = Some(name.to_string());
         self.register_function(name, id);
         Some(id)
