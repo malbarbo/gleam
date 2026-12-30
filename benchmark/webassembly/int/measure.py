@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The Gleam contributors
 """Prints the user cycles of each program of src/int_bench.gleam, in the code
-that the compiler generates and in the prototype."""
+that the compiler generates with each `int` and in the prototype."""
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -29,10 +30,16 @@ def build() -> list[str]:
         wat.write_text(module(inline))
         output = ["-o", str(HERE / f"{name}.wasm")]
         subprocess.run(["wasm-tools", "parse", str(wat), *output], check=True)
-    subprocess.run([GLEAM, "build", "--no-print-progress"], cwd=HERE, check=True)
-    built = HERE / "build/dev/webassembly/int_bench/int_bench.wasm"
-    (HERE / "today.wasm").write_bytes(built.read_bytes())
-    return ["today", "big_call", "big_inline"]
+    config = (HERE / "gleam.toml").read_text()
+    for name, int_type in [("i64", "i64"), ("big", "big")]:
+        project = HERE / "build" / name
+        shutil.copytree(HERE / "src", project / "src", dirs_exist_ok=True)
+        changed = config.replace('int = "i64"', f'int = "{int_type}"')
+        (project / "gleam.toml").write_text(changed)
+        subprocess.run([GLEAM, "build", "--no-print-progress"], cwd=project, check=True)
+        built = project / "build/dev/webassembly/int_bench/int_bench.wasm"
+        (HERE / f"{name}.wasm").write_bytes(built.read_bytes())
+    return ["i64", "big", "big_call", "big_inline"]
 
 
 def cycles(command: list[str]) -> int:
@@ -65,7 +72,7 @@ def main() -> None:
             count = cycles(ENGINES[engine](f"{variant}.wasm", program))
             least[run] = min(least.get(run, count), count)
 
-    print("engine", "program", *variants, "(millions of cycles, times today)")
+    print("engine", "program", *variants, "(millions of cycles, times i64)")
     for engine in ENGINES:
         for program in PROGRAMS:
             counts = [
