@@ -412,7 +412,8 @@ pub fn integer_to_string(value: Integer) -> String {
     Medium(value) -> inspect(value)
     Large(negative:, digits:) -> {
       let size = digits_size(digits)
-      let rest = copied(digits)
+      let rest = digits_new(size)
+      digits_copy(rest, 0, digits, 0, size)
       let text = chunks(rest, size, [])
       case negative {
         True -> concat_strings(["-", ..text])
@@ -554,13 +555,6 @@ fn resized(digits: Digits, size: Int) -> Digits {
       new
     }
   }
-}
-
-fn copied(digits: Digits) -> Digits {
-  let size = digits_size(digits)
-  let copy = digits_new(size)
-  digits_copy(copy, 0, digits, 0, size)
-  copy
 }
 
 // -- The operations -----------------------------------------------------------
@@ -1300,7 +1294,8 @@ fn large_text(negative: Bool, digits: Digits, base: Int) -> String {
   let start = case bitwise_shift_left(1, bits) == base {
     True -> write_bits(bytes, end, digits, bits, 0, 0, 0)
     False -> {
-      let rest = copied(digits)
+      let rest = digits_new(size)
+      digits_copy(rest, 0, digits, 0, size)
       write_groups(bytes, end, rest, size, new_group(base))
     }
   }
