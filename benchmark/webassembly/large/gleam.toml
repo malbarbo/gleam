@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
+
+name = "large"
+version = "0.1.0"
+
+[dependencies]
+gleam_stdlib = { path = "../../../../gleam-stdlib" }
+
+[webassembly]
+int = "big"

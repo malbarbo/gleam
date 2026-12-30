@@ -20,6 +20,15 @@ checked:
 	printf 'int_overflow = "fail"\ncall_lines = true\nfailure = "exception"\n' >> $(CHECKED)/gleam.toml
 	cd $(CHECKED) && $(GLEAM) run --no-print-progress
 
+# An Int of any size.
+.PHONY: big
+big:
+	rm -rf build/big
+	mkdir -p build/big
+	cp -R src build/big
+	sed -e 's|"\.\./\.\./\.\./|"../../../../../|' -e 's|^int = .*|int = "big"|' gleam.toml > build/big/gleam.toml
+	cd build/big && $(GLEAM) run --no-print-progress
+
 # The lines of $(BEFORE) with the time of $(AFTER) and how many times slower it
 # is, from the most to the least.
 .PHONY: compare
