@@ -241,14 +241,16 @@ impl Instructions<'_, '_> {
         large: InstrSeqId,
     ) -> &mut Self {
         let heap_type = HeapType::Concrete(medium.type_id);
-        self.local_get(from)
-            .ref_test(false, heap_type)
-            .i32_eqz()
-            .br_if(large)
-            .local_get(from)
-            .ref_cast(false, heap_type)
-            .struct_get(medium.type_id, medium.field)
-            .local_set(to)
+        self.block_(val_type_ref(medium.type_id), |block| {
+            let id = block.id();
+            let _ = block
+                .local_get(from)
+                .br_on_cast(id, heap_type)
+                .drop()
+                .br(large);
+        })
+        .struct_get(medium.type_id, medium.field)
+        .local_set(to)
     }
 
     /// `medium_to_i64` of any `Int`.
