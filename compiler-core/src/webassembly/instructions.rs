@@ -272,13 +272,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// `[eqref] -> [eqref]`: branches to `block` with the value of the heap type
     /// `to`, if it is one.
     pub(super) fn br_on_cast(&mut self, block: InstrSeqId, to: HeapType) -> &mut Self {
-        let _ = self.seq.as_mut().instr(walrus::ir::BrOnCast {
-            block,
-            from_nullable: false,
-            from_heap_type: HeapType::Abstract(walrus::AbstractHeapType::Eq),
-            to_nullable: false,
-            to_heap_type: to,
-        });
+        let from = HeapType::Abstract(walrus::AbstractHeapType::Eq);
+        let _ = self.seq.as_mut().br_on_cast(block, false, from, false, to);
         self
     }
 
