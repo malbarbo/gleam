@@ -108,49 +108,42 @@ fn leading_zeros(value: Int) -> Int
 
 // -- Functions of the compiler ------------------------------------------------
 
-/// The nearest `Int`.
+/// The `Int` nearest to a value that is not small.
 pub fn integer_saturated(value: Integer) -> Int {
-  case is_small(value) {
-    True -> small(value)
-    False ->
-      case big(value) {
-        Medium(value) -> value
-        Large(negative: True, ..) -> bitwise_shift_left(1, 63)
-        Large(negative: False, ..) -> bitwise_shift_left(1, 63) - 1
-      }
+  case big(value) {
+    Medium(value) -> value
+    Large(negative: True, ..) -> bitwise_shift_left(1, 63)
+    Large(negative: False, ..) -> bitwise_shift_left(1, 63) - 1
   }
 }
 
-/// The low 64 bits, in two's complement.
+/// The low 64 bits, in two's complement, of a value that is not small.
 pub fn integer_low_bits(value: Integer) -> Int {
-  case is_small(value) {
-    True -> small(value)
-    False ->
-      case big(value) {
-        Medium(value) -> value
-        Large(negative: True, digits:) -> 0 - low_digits(digits)
-        Large(negative: False, digits:) -> low_digits(digits)
-      }
+  case big(value) {
+    Medium(value) -> value
+    Large(negative: True, digits:) -> 0 - low_digits(digits)
+    Large(negative: False, digits:) -> low_digits(digits)
   }
 }
 
-/// `==` of two values that are not small.
+/// `==` of two values that are not small, nor both of 64 bits.
 pub fn integer_equal(a: Integer, b: Integer) -> Bool {
   case big(a), big(b) {
-    Medium(a), Medium(b) -> a == b
     Large(a_negative, a), Large(b_negative, b) ->
       a_negative == b_negative && compare_digits(a, b) == 0
     _, _ -> False
   }
 }
 
-/// A number below, equal to or above 0, as `a` is to `b`.
+/// A number below, equal to or above 0, as `a` is to `b`, where one of them does
+/// not fit in 64 bits.
 pub fn integer_compare(a: Integer, b: Integer) -> Int {
-  case is_negative(a), is_negative(b) {
-    True, False -> -1
-    False, True -> 1
-    True, True -> compare_digits(digits_of(b), digits_of(a))
-    False, False -> compare_digits(digits_of(a), digits_of(b))
+  let a_sign = large_sign(a)
+  case compare(a_sign, large_sign(b)) {
+    0 if a_sign < 0 -> compare_digits(digits_of(b), digits_of(a))
+    0 -> compare_digits(digits_of(a), digits_of(b))
+    // The number that does not fit is beyond the other one.
+    order -> order
   }
 }
 
@@ -236,6 +229,20 @@ fn is_negative(value: Integer) -> Bool {
       case big(value) {
         Medium(value) -> value < 0
         Large(negative:, ..) -> negative
+      }
+  }
+}
+
+/// -1 or 1, the sign of a value that does not fit in 64 bits, or 0 for the
+/// others.
+fn large_sign(value: Integer) -> Int {
+  case is_small(value) {
+    True -> 0
+    False ->
+      case big(value) {
+        Medium(_) -> 0
+        Large(negative: True, ..) -> -1
+        Large(negative: False, ..) -> 1
       }
   }
 }
@@ -607,27 +614,9 @@ fn divide_by_digit(
 /// digit more.
 fn shifted_left(xs: Digits, size: Int, bits: Int) -> Digits {
   let result = digits_new(size + 1)
-  shift_left_from(result, xs, size, bits, 0, 0)
+  let carry = add_row(result, 0, xs, 0, size, bitwise_shift_left(1, bits), 0)
+  digits_set(result, size, carry)
   result
-}
-
-fn shift_left_from(
-  result: Digits,
-  xs: Digits,
-  size: Int,
-  bits: Int,
-  at: Int,
-  carry: Int,
-) -> Nil {
-  case at < size {
-    True -> {
-      let value = bitwise_shift_left(digits_get(xs, at), bits) + carry
-      digits_set(result, at, value)
-      let carry = shift_right_unsigned(value, 32)
-      shift_left_from(result, xs, size, bits, at + 1, carry)
-    }
-    False -> digits_set(result, at, carry)
-  }
 }
 
 /// The first `size` digits of `xs`, with the one after them, over 2 to the
@@ -687,7 +676,9 @@ fn divide_from(
         // The guess was 1 above the digit, so the divisor is added back.
         True -> {
           digits_set(quotient, at, guess - 1)
-          add_back(xs, at, ys, 0, size, 0)
+          // The carry cancels the borrow, and what leaves the digit is dropped.
+          let carry = add_row(xs, at, ys, 0, size, 1, 0)
+          digits_set(xs, at + size, digits_get(xs, at + size) + carry)
         }
         False -> digits_set(quotient, at, guess)
       }
@@ -745,27 +736,6 @@ fn subtract_row(
       subtract_row(xs, at + 1, ys, y + 1, end, factor, borrow)
     }
     False -> borrow
-  }
-}
-
-/// Adds the digits of `ys` from `y` to `end` to the ones of `xs` from `at` on.
-/// The carry that leaves the last digit cancels the borrow, and is dropped.
-fn add_back(
-  xs: Digits,
-  at: Int,
-  ys: Digits,
-  y: Int,
-  end: Int,
-  carry: Int,
-) -> Nil {
-  let value = digits_get(xs, at) + carry
-  case y < end {
-    True -> {
-      let value = value + digits_get(ys, y)
-      digits_set(xs, at, value)
-      add_back(xs, at + 1, ys, y + 1, end, shift_right_unsigned(value, 32))
-    }
-    False -> digits_set(xs, at, value)
   }
 }
 
