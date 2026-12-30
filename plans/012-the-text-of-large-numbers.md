@@ -5,7 +5,9 @@
 
 # The text of large numbers in the runtime
 
-Status: reviewed
+Status: in progress, from 8eafb4e43
+
+The user approved it on 2026-12-30.
 
 Two subagents reviewed it on 2026-12-30, at 887bf811c. One read the design
 against the compiler, and tried the two builtins with the three widths in a
