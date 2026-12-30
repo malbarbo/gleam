@@ -31,10 +31,10 @@ def build() -> list[str]:
         output = ["-o", str(HERE / f"{name}.wasm")]
         subprocess.run(["wasm-tools", "parse", str(wat), *output], check=True)
     config = (HERE / "gleam.toml").read_text()
-    for name, int_type in [("i64", "i64"), ("big", "big")]:
+    for name in ["i64", "big"]:
         project = HERE / "build" / name
         shutil.copytree(HERE / "src", project / "src", dirs_exist_ok=True)
-        changed = config.replace('int = "i64"', f'int = "{int_type}"')
+        changed = config.replace('int = "i64"', f'int = "{name}"')
         (project / "gleam.toml").write_text(changed)
         subprocess.run([GLEAM, "build", "--no-print-progress"], cwd=project, check=True)
         built = project / "build/dev/webassembly/int_bench/int_bench.wasm"
