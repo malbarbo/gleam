@@ -43,17 +43,25 @@ impl Instructions<'_, '_> {
             B::IntToI32 | B::UnsafeIntToUtfCodepoint => self.int_to_i32(),
             B::I64ToInt => self.i64_to_int(),
             B::IntToI64 => self.int_to_i64(),
-            B::IntToInteger | B::IntegerToInt => {
-                // With an `Int` of any size they are functions.
+            // With an `Int` of any size these are functions.
+            B::IntToInteger | B::IntegerToInt | B::IntegerToF64 | B::IntegerFromF64 => {
                 let ProgramInt::Machine(int) = self.base.program_int else {
                     return false;
                 };
-                let (from, to) = if builtin == B::IntToInteger {
-                    (self.base.int, int)
+                let machine = self.base.int;
+                if builtin == B::IntToInteger {
+                    let (from, to) = (machine, int);
+                    self.convert_int(IntConversion::Machine { from, to })
+                } else if builtin == B::IntegerToInt {
+                    let (from, to) = (int, machine);
+                    self.convert_int(IntConversion::Machine { from, to })
+                } else if builtin == B::IntegerToF64 {
+                    let _ = self.with_int(int).int_to_float().float_to_f64();
+                    self
                 } else {
-                    (int, self.base.int)
-                };
-                self.convert_int(IntConversion::Machine { from, to })
+                    let _ = self.with_int(int).f64_to_float().float_to_int_sat();
+                    self
+                }
             }
             B::IntegerIsSmall => self.integer_is_small(),
             B::IntegerSmall => self.integer_small().i32_to_int(),

@@ -173,6 +173,16 @@ impl<'a, 'b> Instructions<'a, 'b> {
         }
     }
 
+    /// The same instructions, where a `Float` has the width `float`.
+    pub(super) fn with_float(&mut self, float: WasmFloat) -> Instructions<'_, 'b> {
+        Instructions {
+            base: BaseTypes { float, ..self.base },
+            memory: self.memory,
+            calls: self.calls.clone(),
+            seq: SeqRef::Borrowed(self.seq.as_mut()),
+        }
+    }
+
     /// A tail call, which leaves the function, so it decrements the depth of
     /// the calls first, and the function called counts itself.
     pub(super) fn return_call(&mut self, function: FunctionId) -> &mut Self {

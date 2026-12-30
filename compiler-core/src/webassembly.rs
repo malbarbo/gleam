@@ -94,6 +94,7 @@ use glue::*;
 use hash::*;
 use hooks::*;
 use instructions::*;
+use integer_builtins::Declaration;
 use integers::{IntegerOperation, IntegerOrder, big_type, checked_integer_type, small_value};
 use ints::{IntConversion, RuntimeInts, declared_type, is_integer};
 use js_string::*;

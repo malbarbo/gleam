@@ -95,12 +95,6 @@ impl<'a> Session<'a> {
         if config.failure != WasmFailure::Exception {
             return Err(Error::SessionWithoutException);
         }
-        if config.int == WasmInt::Big {
-            return Err(Error::UnsupportedFeature {
-                location: SrcSpan::default(),
-                feature: "a session with int = \"big\"".into(),
-            });
-        }
         if config.stack_overflow == WasmStackOverflow::Fail {
             return Err(Error::SessionWithStackOverflowFail);
         }

@@ -648,9 +648,13 @@ pub fn run_wasm_in(
     deps: Vec<(&str, &str, &str)>,
     config: WebAssemblyConfig,
 ) -> WasmOutput {
-    let wasm_bytes = compile_wasm_in(package, src, deps, config);
+    run_wasmtime(&compile_wasm_in(package, src, deps, config), &[])
+}
+
+/// Runs the module `wasm` in wasmtime, with the options `options`.
+pub fn run_wasmtime(wasm: &[u8], options: &[&std::ffi::OsStr]) -> WasmOutput {
     let tmp = std::env::temp_dir().join(format!("{}.wasm", unique_name("gleam_wasm_test")));
-    std::fs::write(&tmp, &wasm_bytes).expect("failed to write temp wasm file");
+    std::fs::write(&tmp, wasm).expect("failed to write temp wasm file");
     let output = std::process::Command::new("wasmtime")
         .args([
             "-W",
@@ -660,6 +664,7 @@ pub fn run_wasm_in(
             "-W",
             "exceptions=y",
         ])
+        .args(options)
         .arg(&tmp)
         .output()
         .expect("wasmtime not found — install it to run WASM tests");

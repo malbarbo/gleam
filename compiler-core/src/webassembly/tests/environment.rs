@@ -45,6 +45,17 @@ fn environment_imports(src: &str, int: WasmInt) -> Vec<(String, String, String, 
         .collect()
 }
 
+/// Runs the module `wasm` with the functions that the module `env`, a text, exports.
+fn run_with_environment(wasm: &[u8], env: &str) -> super::WasmOutput {
+    let path = std::env::temp_dir().join(format!("{}.wat", super::unique_name("gleam_wasm_env")));
+    std::fs::write(&path, env).expect("failed to write the environment");
+    let mut preload = std::ffi::OsString::from("env=");
+    preload.push(&path);
+    let output = super::run_wasmtime(wasm, &["--preload".as_ref(), &preload]);
+    let _ = std::fs::remove_file(&path);
+    output
+}
+
 fn import(
     module: &str,
     name: &str,
@@ -338,4 +349,59 @@ pub fn main() { #(f1(1), f2(2.0)) }
             import("env", "f", "[F64]", "[F64]"),
         ]
     );
+}
+
+/// An `Int` of any size is an `i64` in the environment, and fails at the
+/// declaration when it does not fit. The module `env` has the function `next`,
+/// which adds 1 to an `i64`.
+#[test]
+fn int_of_any_size() {
+    let run = |expression: &str| {
+        let src = format!(
+            r#"
+@external(webassembly, "env", "next")
+fn next(before: String, n: Int) -> Int
+
+pub fn main() {{
+  echo {expression}
+}}
+"#
+        );
+        let config = super::wasm_config(WasmInt::Big, WasmFloat::F64);
+        let wasm = super::compile_wasm_in("thepackage", &src, vec![], config);
+        assert_eq!(
+            imports(&wasm)
+                .into_iter()
+                .filter(|(module, ..)| module == "env")
+                .collect::<Vec<_>>(),
+            vec![import("env", "next", "[I32, I32, I64]", "[I64]")]
+        );
+        run_with_environment(
+            &wasm,
+            r#"(module (func (export "next") (param i32 i32 i64) (result i64)
+                (i64.add (local.get 2) (i64.const 1))))"#,
+        )
+    };
+    for (n, next) in [
+        ("0", "1"),
+        ("1_073_741_823", "1073741824"),
+        ("-9_223_372_036_854_775_808", "-9223372036854775807"),
+        // The environment wraps.
+        ("9_223_372_036_854_775_807", "-9223372036854775808"),
+    ] {
+        let output = run(&format!(r#"next("a", {n})"#));
+        assert!(output.status.success(), "{n}: {}", output.stderr);
+        assert_eq!(output.stderr_without_colour().lines().last(), Some(next));
+    }
+    for n in ["9_223_372_036_854_775_808", "-9_223_372_036_854_775_809"] {
+        let output = run(&format!(r#"next("a", {n})"#));
+        assert_eq!(output.status.code(), Some(1), "{n}");
+        assert!(
+            output
+                .stderr
+                .starts_with("int_overflow at src/my/mod.gleam:3"),
+            "{n}: {}",
+            output.stderr
+        );
+    }
 }

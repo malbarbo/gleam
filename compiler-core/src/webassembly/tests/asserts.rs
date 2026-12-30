@@ -4,7 +4,7 @@
 //! `assert = { module, function }`, see `asserts`.
 
 use super::{TEST_PACKAGE, WasmOutput, codegen_in, failure_modules, run_wasm_in};
-use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
+use crate::config::{WasmFailure, WasmFunction, WasmInt, WebAssemblyConfig};
 use crate::webassembly::Error;
 
 fn config() -> WebAssemblyConfig {
@@ -69,11 +69,27 @@ pub fn state() -> #(Int, String) {
 }
 "#;
 
+/// Runs `src` also with an `Int` of any size, which has to print the same.
 fn run(src: &str, deps: Vec<(&str, &str, &str)>) -> WasmOutput {
+    let big = WebAssemblyConfig {
+        int: WasmInt::Big,
+        ..config()
+    };
+    let output = run_with(src, deps.clone(), config());
+    let big = run_with(src, deps, big);
+    assert_eq!(
+        (&output.stderr, output.status),
+        (&big.stderr, big.status),
+        "with int = \"big\""
+    );
+    output
+}
+
+fn run_with(src: &str, deps: Vec<(&str, &str, &str)>, config: WebAssemblyConfig) -> WasmOutput {
     let mut deps = deps;
     deps.extend(failure_modules());
     deps.push((TEST_PACKAGE, "my/check", CHECK));
-    run_wasm_in(TEST_PACKAGE, src, deps, config())
+    run_wasm_in(TEST_PACKAGE, src, deps, config)
 }
 
 #[track_caller]

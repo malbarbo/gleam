@@ -42,11 +42,11 @@ const BITWISE: [Bitwise; 3] = [
     },
 ];
 
-/// Where a builtin fails: the function of a module that declares it.
+/// Where an external function fails: the function of a module that declares it.
 #[derive(Clone, Copy)]
-struct Declaration<'a> {
-    function: &'a TypedFunction,
-    module: &'a EcoString,
+pub(super) struct Declaration<'a> {
+    pub(super) function: &'a TypedFunction,
+    pub(super) module: &'a EcoString,
 }
 
 impl Declaration<'_> {
@@ -90,7 +90,7 @@ impl Generator<'_> {
             } else if is([CompilerBuiltin::FloatTruncate, CompilerBuiltin::FloatRound]) {
                 self.function_float_to_integer(builtin, declaration)
             } else if builtin == CompilerBuiltin::IntToFloat {
-                self.function_integer_to_float()
+                self.function_integer_to_float(self.base.float)
             } else {
                 // `int_popcount`: a negative number has no count.
                 self.unsupported_with_big(function, type_)
@@ -210,37 +210,17 @@ impl Generator<'_> {
     ) -> FunctionId {
         let name = declaration.name(builtin);
         self.function_once(&name, |s| {
-            let params = vec![s.machine_int()];
-            let runtime = s.function_runtime(
-                INTEGER_MODULE,
-                "integer_from_float",
-                params,
-                checked_integer_type(),
-            );
-            let from_machine = s.function_integer_from_machine();
+            let runtime = s.function_integer_of_bits("integer_from_float", checked_integer_type());
             let float_vt = s.base.float.val_type();
             let x = s.wasm_local(float_vt);
-            let result = s.wasm_local(float_vt);
+            let whole = s.wasm_local(float_vt);
             let mut function = Function::new(s, &name, &[x], &[EQ]);
             let mut instructions = function.extend_instructions(s);
             s.push_float_to_whole(&mut instructions, builtin, x);
+            let _ = instructions.local_set(whole);
+            s.return_float_of_64_bits(&mut instructions, whole);
             let _ = instructions
-                .local_tee(result)
-                .float_abs()
-                .float_const("9223372036854775808.0")
-                .float_lt()
-                // NaN is not in any order.
-                .local_get(result)
-                .local_get(result)
-                .float_ne()
-                .i32_or()
-                .if_(|then_| {
-                    let _ = then_
-                        .local_get(result)
-                        .float_to_int_sat()
-                        .return_call(from_machine);
-                })
-                .local_get(result)
+                .local_get(whole)
                 .float_to_f64()
                 .f64_reinterpret()
                 .call(runtime);
@@ -249,17 +229,70 @@ impl Generator<'_> {
         })
     }
 
-    /// `int.to_float`: the nearest one, or an infinity past the range.
-    fn function_integer_to_float(&mut self) -> FunctionId {
-        self.function_once(&"_integer_to_float".into(), |s| {
-            let runtime = s.function_integer("integer_to_float", 1, type_::float());
+    /// `(f64) -> Int`: the whole part of a number of the JavaScript host. NaN is
+    /// 0, and an infinity is a panic.
+    pub(super) fn function_integer_from_f64(&mut self) -> FunctionId {
+        self.function_once(&"_integer_from_f64".into(), |s| {
+            let runtime = s.function_integer_of_bits("integer_from_host", type_::int());
+            let x = s.wasm_local(ValType::F64);
+            let whole = s.wasm_local(ValType::F64);
+            let mut function = Function::new(s, "_integer_from_f64", &[x], &[EQ]);
+            let mut instructions = function.extend_instructions(s);
+            let mut instructions = instructions.with_float(WasmFloat::F64);
+            let _ = instructions.local_get(x).float_trunc().local_set(whole);
+            s.return_float_of_64_bits(&mut instructions, whole);
+            let _ = instructions
+                .local_get(whole)
+                .f64_reinterpret()
+                .return_call(runtime);
+            function.finish(s)
+        })
+    }
+
+    /// The function `name` of `runtime/integer.gleam`, which takes the bits of
+    /// an `f64`.
+    fn function_integer_of_bits(&mut self, name: &str, return_: Arc<Type>) -> FunctionId {
+        self.function_runtime(INTEGER_MODULE, name, vec![self.machine_int()], return_)
+    }
+
+    /// Returns the `Int` of `whole`, a float without a fraction, if it fits in
+    /// 64 bits, or 0 if it is NaN.
+    fn return_float_of_64_bits(&mut self, instructions: &mut Instructions<'_, '_>, whole: LocalId) {
+        let from_machine = self.function_integer_from_machine();
+        let _ = instructions
+            .local_get(whole)
+            .float_abs()
+            .float_const("9223372036854775808.0")
+            .float_lt()
+            // NaN is not in any order.
+            .local_get(whole)
+            .local_get(whole)
+            .float_ne()
+            .i32_or()
+            .if_(|then_| {
+                let _ = then_
+                    .local_get(whole)
+                    .float_to_int_sat()
+                    .return_call(from_machine);
+            });
+    }
+
+    /// The nearest `float`, the even one of two, or an infinity past the range.
+    pub(super) fn function_integer_to_float(&mut self, float: WasmFloat) -> FunctionId {
+        let name = match float {
+            WasmFloat::F32 => "_integer_to_f32",
+            WasmFloat::F64 => "_integer_to_f64",
+        };
+        self.function_once(&name.into(), |s| {
+            let first_bits = s.function_integer("integer_first_bits", 1, s.machine_int());
+            let scale = s.function_integer("integer_scale", 1, s.machine_int());
             let medium = s.medium();
             let value = s.wasm_local(EQ);
             let x = s.wasm_local(ValType::I64);
-            let float_vt = s.base.float.val_type();
-            let mut function = Function::new(s, "_integer_to_float", &[value], &[float_vt]);
+            let mut function = Function::new(s, name, &[value], &[float.val_type()]);
             let mut instructions = function.extend_instructions(s);
             let _ = instructions
+                .with_float(float)
                 .block_(None, |block| {
                     let large = block.id();
                     let _ = block
@@ -268,10 +301,38 @@ impl Generator<'_> {
                         .int_to_float()
                         .return_();
                 })
+                // The conversion rounds, and the product is exact.
                 .local_get(value)
-                .return_call(runtime);
+                .call(first_bits)
+                .int_to_float()
+                .local_get(value)
+                .call(scale)
+                .f64_reinterpret_i64()
+                .f64_to_float()
+                .float_mul();
             function.finish(s)
         })
+    }
+
+    /// A new local with the value of the `Int` `value`, which fails at
+    /// `declaration` when it does not fit in 64 bits.
+    pub(super) fn checked_i64(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        value: LocalId,
+        declaration: Declaration<'_>,
+    ) -> LocalId {
+        let medium = self.medium();
+        let result = self.wasm_local(ValType::I64);
+        let _ = instructions.block_(None, |block| {
+            let end = block.id();
+            let _ = block.block_(None, |block| {
+                let large = block.id();
+                let _ = block.integer_to_i64(medium, value, result, large).br(end);
+            });
+            self.int_overflow_failure_at(block, declaration.function, declaration.module);
+        });
+        result
     }
 
     /// `[CheckedInteger] -> [Int]`: fails at `declaration` when it is too large.

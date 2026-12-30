@@ -3,7 +3,10 @@
 
 //! `int = "big"`: an `Int` of any size.
 
-use super::{DYNAMIC, TEST_PACKAGE, WasmOutput, run_wasm_with_config, runtime::DICT, wasm_config};
+use super::{
+    DYNAMIC, TEST_PACKAGE, WasmOutput, run_wasm_node, run_wasm_with_config, runtime::DICT,
+    wasm_config,
+};
 use crate::config::{WasmFloat, WasmInt, WasmIntOverflow, WebAssemblyConfig};
 
 fn config() -> WebAssemblyConfig {
@@ -159,6 +162,60 @@ fn too_large() {
             result.stderr.trim_end(),
             format!("int_overflow at src/my/mod.gleam:{line}\n  Int overflow."),
             "{expression}"
+        );
+    }
+}
+
+/// The JavaScript host receives the nearest number, and an integer that it gives
+/// is exact, also with a `Float` of 32 bits.
+#[test]
+fn host_numbers() {
+    let src = r#"
+@external(webassembly, "./ffi.mjs", "is_power")
+fn is_power(n: Int, exponent: Int) -> Bool
+
+@external(webassembly, "./ffi.mjs", "power")
+fn power(exponent: Int) -> Int
+
+@external(webassembly, "./ffi.mjs", "same")
+fn same(n: Int) -> Int
+
+@external(webassembly, "./ffi.mjs", "number")
+fn number(name: String) -> Int
+
+pub fn main() {
+  let assert 1_267_650_600_228_229_401_496_703_205_376 = power(100)
+  let assert True = is_power(1_267_650_600_228_229_401_496_703_205_376, 100)
+  let assert True = is_power(1_267_650_600_228_229_401_496_703_205_377, 100)
+  let assert True = is_power(-power(100) * power(1000), 0) == False
+  let assert True = is_power(power(1000) * power(1000), 5000)
+  let assert True = same(-power(1000)) == -power(1000)
+  let assert 16_777_217 = same(16_777_217)
+  let assert -9_007_199_254_740_991 = same(-9_007_199_254_740_991)
+  let assert -9_223_372_036_854_775_808 = same(-9_223_372_036_854_775_808)
+  let assert 9_223_372_036_854_775_808 = same(9_223_372_036_854_775_807)
+  let assert 0 = number("nan")
+  let assert -1 = number("fraction")
+  number("infinity")
+}
+"#;
+    let ffi = r#"
+export const is_power = (n, exponent) => n === 2 ** exponent;
+export const power = (exponent) => 2 ** exponent;
+export const same = (n) => n;
+export const number = (name) =>
+  ({ nan: NaN, fraction: -1.75, infinity: -Infinity })[name];
+"#;
+    for float in [WasmFloat::F64, WasmFloat::F32] {
+        let config = wasm_config(WasmInt::Big, float);
+        let result = run_wasm_node(src, vec![], config, &[("ffi.mjs", ffi)]);
+        assert_eq!(result.status.code(), Some(1), "{}", result.stderr);
+        assert!(
+            result
+                .stderr
+                .contains("the host gave an infinity as an Int"),
+            "{float:?}: {}",
+            result.stderr
         );
     }
 }

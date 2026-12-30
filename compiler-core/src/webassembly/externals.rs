@@ -438,19 +438,10 @@ impl<'a> Generator<'a> {
         match ExternalModule::of(external_module, self.program.module_package(module)) {
             ExternalModule::Builtins => {}
             ExternalModule::JavaScript => {
-                if self.base.program_int == ProgramInt::Big && !self.program.is_runtime(module) {
-                    return self.unsupported_with_big(function, required_type);
-                }
                 return self.function_host(external_module, fname, module, required_type);
             }
             ExternalModule::Environment => {
-                let (params, return_) = required_type.fn_types().expect("a function type");
-                if self.base.program_int == ProgramInt::Big
-                    && (return_.is_int() || params.iter().any(|param| param.is_int()))
-                {
-                    return self.unsupported_with_big(function, required_type);
-                }
-                return self.function_environment(external_module, fname, function);
+                return self.function_environment(external_module, fname, function, module);
             }
             ExternalModule::Invalid => {
                 panic!("the analyser to reject the module {external_module}")

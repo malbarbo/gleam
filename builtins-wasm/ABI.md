@@ -396,6 +396,7 @@ instructions each. Its `Int` has 64 bits.
 
 | Name | Gleam type | Semantics |
 |---|---|---|
+| `integer_to_f64` / `integer_from_f64` | `fn(Integer) -> F64` / `fn(F64) -> Integer` | the numbers of the JavaScript host, for any `int`: the nearest one, and the number without its fraction, 0 for NaN; an infinity is the nearest `Int`, or a panic when it has any size |
 | `integer_is_small` | `fn(Integer) -> Bool` | whether it is an `i31ref` |
 | `integer_small` | `fn(Integer) -> Int` | the value of an `i31ref`; traps for another |
 | `integer_big` / `integer_from_big` | `fn(Integer) -> Big` / `fn(Big) -> Integer` | the first one traps for an `i31ref` |

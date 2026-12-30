@@ -19,7 +19,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 import builtins/array.{array_to_list}
-import builtins/base.{type Integer, int_to_integer, integer_to_int}
+import builtins/base.{type Integer, int_to_integer}
 import builtins/bit_array.{type Bits, type Words, bit_array_never_extended}
 import builtins/dict.{type Dict, dict_fold, dict_insert, dict_new}
 import builtins/dynamic.{
@@ -42,12 +42,13 @@ type F64
 // -- Scalars ------------------------------------------------------------------
 
 pub fn js_int(value: Integer) -> JsValue {
-  number(float_to_f64(int_to_float(integer_to_int(value))))
+  number(integer_to_f64(value))
 }
 
-/// The integer part of the number `value`; `0` when it is not a number.
+/// The integer part of the number `value`; `0` when it is not a number. An
+/// infinity is the nearest `Int`, or a panic when there is none.
 pub fn js_int_from(value: JsValue) -> Integer {
-  int_to_integer(machine_int_from(value))
+  integer_from_f64(to_number(value))
 }
 
 fn machine_int_from(value: JsValue) -> Int {
@@ -581,8 +582,12 @@ fn f64_to_float(value: F64) -> Float
 @external(webassembly, "builtins", "float_to_f64")
 fn float_to_f64(value: Float) -> F64
 
-@external(webassembly, "builtins", "int_to_float")
-fn int_to_float(value: Int) -> Float
+@external(webassembly, "builtins", "integer_to_f64")
+fn integer_to_f64(value: Integer) -> F64
+
+/// The number without its fraction.
+@external(webassembly, "builtins", "integer_from_f64")
+fn integer_from_f64(value: F64) -> Integer
 
 @external(webassembly, "builtins", "float_truncate")
 fn truncate(value: Float) -> Int

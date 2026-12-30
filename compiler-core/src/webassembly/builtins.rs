@@ -263,6 +263,10 @@ pub(super) enum CompilerBuiltin {
     CellGet,
     #[strum(serialize = "cell_set")]
     CellSet,
+    #[strum(serialize = "integer_to_f64")]
+    IntegerToF64,
+    #[strum(serialize = "integer_from_f64")]
+    IntegerFromF64,
     #[strum(serialize = "integer_is_small")]
     IntegerIsSmall,
     #[strum(serialize = "integer_small")]
@@ -328,6 +332,8 @@ impl CompilerBuiltin {
             self,
             CompilerBuiltin::IntToInteger
                 | CompilerBuiltin::IntegerToInt
+                | CompilerBuiltin::IntegerToF64
+                | CompilerBuiltin::IntegerFromF64
                 | CompilerBuiltin::IntegerIsSmall
                 | CompilerBuiltin::IntegerSmall
                 | CompilerBuiltin::IntegerBig
@@ -377,6 +383,8 @@ impl CompilerBuiltin {
             B::IntToI64 => return (vec![int().into()], number(N::I64)),
             B::IntToInteger => return (vec![int().into()], BuiltinType::Integer),
             B::IntegerToInt => return (vec![BuiltinType::Integer], int().into()),
+            B::IntegerToF64 => return (vec![BuiltinType::Integer], number(N::F64)),
+            B::IntegerFromF64 => return (vec![number(N::F64)], BuiltinType::Integer),
             B::IntegerIsSmall => return (vec![BuiltinType::Integer], bool().into()),
             B::IntegerSmall => return (vec![BuiltinType::Integer], int().into()),
             B::IntegerBig => return (vec![BuiltinType::Integer], big_type().into()),
@@ -696,6 +704,12 @@ impl<'a> Generator<'a> {
             CompilerBuiltin::IntegerToInt if self.base.program_int == ProgramInt::Big => {
                 self.function_integer_saturated()
             }
+            CompilerBuiltin::IntegerToF64 if self.base.program_int == ProgramInt::Big => {
+                self.function_integer_to_float(WasmFloat::F64)
+            }
+            CompilerBuiltin::IntegerFromF64 if self.base.program_int == ProgramInt::Big => {
+                self.function_integer_from_f64()
+            }
             CompilerBuiltin::StringByteSize
             | CompilerBuiltin::StringCodeunitSize
             | CompilerBuiltin::I32ToInt
@@ -704,6 +718,8 @@ impl<'a> Generator<'a> {
             | CompilerBuiltin::IntToI64
             | CompilerBuiltin::IntToInteger
             | CompilerBuiltin::IntegerToInt
+            | CompilerBuiltin::IntegerToF64
+            | CompilerBuiltin::IntegerFromF64
             | CompilerBuiltin::IntegerIsSmall
             | CompilerBuiltin::IntegerSmall
             | CompilerBuiltin::IntegerFromBig

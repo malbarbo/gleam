@@ -4,7 +4,7 @@
 //! `echo = { module, function }`, see `expression_echo_hook`.
 
 use super::{DYNAMIC, TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
-use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
+use crate::config::{WasmFailure, WasmFunction, WasmInt, WebAssemblyConfig};
 use crate::webassembly::Error;
 
 fn config() -> WebAssemblyConfig {
@@ -56,9 +56,21 @@ pub fn printed() -> String {
 }
 "#;
 
-/// Runs `src` with the modules of `print` and `other`.
+/// Runs `src` with the modules of `print` and `other`, also with an `Int` of any
+/// size, which has to print the same.
 #[track_caller]
 fn run_ok(src: &str, debug: &str, other: &str) -> WasmOutput {
+    let big = WebAssemblyConfig {
+        int: WasmInt::Big,
+        ..config()
+    };
+    let output = run_with(src, debug, other, config());
+    assert_eq!(output.stderr, run_with(src, debug, other, big).stderr);
+    output
+}
+
+#[track_caller]
+fn run_with(src: &str, debug: &str, other: &str, config: WebAssemblyConfig) -> WasmOutput {
     let output = run_wasm_in(
         TEST_PACKAGE,
         src,
@@ -68,7 +80,7 @@ fn run_ok(src: &str, debug: &str, other: &str) -> WasmOutput {
             (TEST_PACKAGE, "my/debug", debug),
             (TEST_PACKAGE, "other", other),
         ],
-        config(),
+        config,
     );
     assert!(
         output.status.success(),

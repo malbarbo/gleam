@@ -109,13 +109,6 @@ fn shift_right_unsigned(value: Int, amount: Int) -> Int
 @external(webassembly, "builtins", "int_leading_zeros")
 fn leading_zeros(value: Int) -> Int
 
-@external(webassembly, "builtins", "int_to_float")
-fn int_to_float(value: Int) -> Float
-
-/// The `Float` whose form of 64 bits is the high and the low 32 bits.
-@external(webassembly, "builtins", "float64_from_bits")
-fn float_from_bits(high: Int, low: Int) -> Float
-
 // -- Functions of the compiler ------------------------------------------------
 
 /// The `Int` nearest to a value that is not small.
@@ -242,43 +235,48 @@ pub fn integer_shift_right(value: Integer, amount: Int) -> CheckedInteger {
   }
 }
 
-/// The `Float` nearest to a value that is not small, the even one of two, or an
-/// infinity past the range.
-pub fn integer_to_float(value: Integer) -> Float {
-  case big(value) {
-    Medium(value) -> int_to_float(value)
-    Large(negative:, digits:) -> {
-      // The first 62 bits, and one more that tells if there is a 1 after them,
-      // are rounded once, to a `Float` of 32 bits too.
-      let dropped = bit_size(digits) - 62
-      let first = low_digits(shifted_right_by(digits, dropped))
-      let rounded = case loses_bits(digits, dropped) {
-        True -> bitwise_or(first, 1)
-        False -> first
-      }
-      let float = int_to_float(rounded) *. power_of_two(dropped)
-      case negative {
-        True -> 0.0 -. float
-        False -> float
-      }
-    }
+/// The first 62 bits of a value that does not fit in 64, with its sign, and one
+/// more bit that tells if there is a 1 after them. Rounding it to a float gives
+/// the same as rounding the value, over 2 to the number of the other bits.
+pub fn integer_first_bits(value: Integer) -> Int {
+  let digits = digits_of(value)
+  let dropped = dropped_bits(digits)
+  let first = low_digits(shifted_right_by(digits, dropped))
+  let first = case loses_bits(digits, dropped) {
+    True -> bitwise_or(first, 1)
+    False -> first
+  }
+  case is_negative(value) {
+    True -> 0 - first
+    False -> first
   }
 }
 
-/// The value of a float without a fraction, given by the bits of its form of 64
-/// bits, which does not fit in an `Int`.
-pub fn integer_from_float(bits: Int) -> CheckedInteger {
-  let exponent = bitwise_and(bitwise_shift_right(bits, 52), 2047)
-  let implicit = bitwise_shift_left(1, 52)
-  let mantissa = bitwise_or(bitwise_and(bits, implicit - 1), implicit)
-  let value = case bits < 0 {
-    True -> 0 - mantissa
-    False -> mantissa
+/// The `f64`, by its bits, that `integer_first_bits` is multiplied by: 2 to the
+/// number of the other bits, or an infinity.
+pub fn integer_scale(value: Integer) -> Int {
+  let dropped = dropped_bits(digits_of(value))
+  let exponent = case dropped > 1024 {
+    True -> 1024
+    False -> dropped
   }
-  case exponent {
-    // An infinity.
-    2047 -> too_large()
-    _ -> shift_left(int_to_integer(value), exponent - 1075)
+  bitwise_shift_left(exponent + 1023, 52)
+}
+
+/// The value of an `f64` without a fraction, by its bits, which does not fit in
+/// 64 bits.
+pub fn integer_from_float(bits: Int) -> CheckedInteger {
+  case is_infinite(bits) {
+    True -> too_large()
+    False -> checked(from_finite(bits))
+  }
+}
+
+/// `integer_from_float` of a number of the JavaScript host.
+pub fn integer_from_host(bits: Int) -> Integer {
+  case is_infinite(bits) {
+    True -> panic as "the host gave an infinity as an Int"
+    False -> from_finite(bits)
   }
 }
 
@@ -826,13 +824,25 @@ fn bit_size(digits: Digits) -> Int {
   size * 32 + 32 - leading_zeros(digits_get(digits, size - 1))
 }
 
-/// 2 to the `exponent`, which is not negative, or an infinity.
-fn power_of_two(exponent: Int) -> Float {
-  let exponent = case exponent > 1024 {
-    True -> 1024
-    False -> exponent
-  }
-  float_from_bits(bitwise_shift_left(exponent + 1023, 20), 0)
+/// The bits after the first 62 ones.
+fn dropped_bits(digits: Digits) -> Int {
+  bit_size(digits) - 62
+}
+
+fn is_infinite(bits: Int) -> Bool {
+  exponent_of(bits) == 2047
+}
+
+fn exponent_of(bits: Int) -> Int {
+  bitwise_and(bitwise_shift_right(bits, 52), 2047)
+}
+
+/// See `integer_from_float`.
+fn from_finite(bits: Int) -> Integer {
+  let implicit = bitwise_shift_left(1, 52)
+  let mantissa = bitwise_or(bitwise_and(bits, implicit - 1), implicit)
+  let digits = digits_of_magnitude(mantissa)
+  normal(bits < 0, shifted_left_by(digits, exponent_of(bits) - 1075))
 }
 
 /// The absolute value of a negative `Int`, or the nearest `Int` to it.
@@ -848,19 +858,24 @@ fn shift_left(value: Integer, amount: Int) -> CheckedInteger {
   let digits = digits_of(value)
   case digits_size(digits) {
     0 -> checked(value)
-    size ->
+    _ ->
       case amount > max_bits - bit_size(digits) {
         True -> too_large()
-        False -> {
-          let words = amount / 32
-          let factor = bitwise_shift_left(1, amount % 32)
-          let result = digits_new(size + words + 1)
-          let carry = add_row(result, words, digits, 0, size, factor, 0)
-          digits_set(result, size + words, carry)
-          checked(normal(is_negative(value), result))
-        }
+        False ->
+          checked(normal(is_negative(value), shifted_left_by(digits, amount)))
       }
   }
+}
+
+/// The digits of the number times 2 to the `amount`, which may end with zeros.
+fn shifted_left_by(digits: Digits, amount: Int) -> Digits {
+  let size = digits_size(digits)
+  let words = amount / 32
+  let factor = bitwise_shift_left(1, amount % 32)
+  let result = digits_new(size + words + 1)
+  let carry = add_row(result, words, digits, 0, size, factor, 0)
+  digits_set(result, size + words, carry)
+  result
 }
 
 /// The floor of `value` over 2 to the `amount`, which is not negative.

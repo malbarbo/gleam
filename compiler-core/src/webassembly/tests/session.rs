@@ -8,7 +8,7 @@ use super::{
     MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session, compile,
     failure_modules, unique_name, wasm_exports, wasm_function_imports,
 };
-use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
+use crate::config::{WasmFailure, WasmFunction, WasmInt, WasmStackOverflow, WebAssemblyConfig};
 use crate::webassembly::{Error, Once, Place, Session};
 use pretty_assertions::assert_eq;
 
@@ -96,17 +96,43 @@ pub(super) fn program_with(
 
 /// The first program of a session, which computes `values`.
 fn first(values_module: &str, main: &str) -> Result<Vec<u8>, Error> {
+    first_with(&config(), values_module, main)
+}
+
+/// Like `first`, with the configuration `config`.
+fn first_with(
+    config: &WebAssemblyConfig,
+    values_module: &str,
+    main: &str,
+) -> Result<Vec<u8>, Error> {
     let session = Session {
         place: Place::First,
         shared: &[],
         computes: Some(&values()),
     };
-    program((VALUES, values_module), main, &session)
+    program_with(config, (VALUES, values_module), main, &session)
 }
 
 /// Runs a program with the main module `first_main`, which computes `values`,
-/// and then a program for each of `mains`, which read it.
+/// and then a program for each of `mains`, which read it. It also runs them with
+/// an `Int` of any size, which has to print the same.
 fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
+    let big = WebAssemblyConfig {
+        int: WasmInt::Big,
+        ..config()
+    };
+    let [output, big] =
+        [config(), big].map(|config| run_with(&config, values_module, first_main, mains));
+    assert_eq!(output.stderr, big.stderr, "with int = \"big\"");
+    output
+}
+
+fn run_with(
+    config: &WebAssemblyConfig,
+    values_module: &str,
+    first_main: &str,
+    mains: &[&str],
+) -> WasmOutput {
     let session = Session {
         place: Place::Later {
             computed: &[values()],
@@ -114,11 +140,11 @@ fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
         shared: &[],
         computes: None,
     };
-    let programs = std::iter::once(first(values_module, first_main))
+    let programs = std::iter::once(first_with(config, values_module, first_main))
         .chain(
             mains
                 .iter()
-                .map(|main| program((VALUES, values_module), main, &session)),
+                .map(|main| program_with(config, (VALUES, values_module), main, &session)),
         )
         .map(|wasm| wasm.expect("wasm codegen failed"));
     run_programs(programs)
