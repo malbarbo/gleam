@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The Gleam contributors
+
+name = "int_bench"
+version = "0.1.0"
+target = "webassembly"
+
+# The options of sgleam that change the arithmetic.
+[webassembly]
+int = "i64"
+int_overflow = "fail"
