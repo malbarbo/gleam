@@ -77,7 +77,7 @@ All sizes are multiples of 8 and every value is 8-aligned. Little endian.
 
 | Gleam type | Size | Layout |
 |---|---|---|
-| `Int` | 8 | `i64` (sign-extended from `i32` when `Int` is 32 bits) |
+| `Int` | 8 | `i64` (sign-extended from `i32` when `Int` is 32 bits; one of any size that does not fit fails with "Int overflow.") |
 | `Float` | 8 | `f64` (widened from `f32` when `Float` is 32 bits) |
 | `Nil` | 0 | — |
 | `String` | 8 | `ptr: u32` at +0, `len: u32` at +4 (bytes, valid UTF-8) |
@@ -197,17 +197,19 @@ The module imports `fd_write`, `proc_exit` and `random_get` from
 
 ## Compiler builtins
 
-Generated wasm. `Int` and `Float` follow the configured width.
+Generated wasm. `Int` and `Float` follow the configured width. With
+`int = "big"` an `Int` has no width: a function whose result is an `Int` gives
+the exact one, and one of more than 4194240 bits fails with "Int overflow.".
 
 **Int**
 
 | Name | Gleam type | Semantics |
 |---|---|---|
-| `int_bitwise_and` / `int_bitwise_or` / `int_bitwise_exclusive_or` | `fn(Int, Int) -> Int` | one instruction |
+| `int_bitwise_and` / `int_bitwise_or` / `int_bitwise_exclusive_or` | `fn(Int, Int) -> Int` | one instruction; with any size, on the infinite two's complement |
 | `int_bitwise_shift_left` | `fn(Int, Int) -> Int` | shift ≥ width gives 0; negative shift is a right shift |
 | `int_bitwise_shift_right` | `fn(Int, Int) -> Int` | arithmetic; shift ≥ width gives 0 or -1; negative shift is a left shift |
-| `int_to_float` | `fn(Int) -> Float` | `convert_s` |
-| `int_popcount` | `fn(Int) -> Int` | `popcnt`: the bits set in the width of `Int` |
+| `int_to_float` | `fn(Int) -> Float` | `convert_s`; with any size, the nearest one, a tie to the even, or an infinity |
+| `int_popcount` | `fn(Int) -> Int` | `popcnt`: the bits set in the width of `Int`; a compile error with any size |
 
 **I32 and I64**
 
@@ -227,7 +229,7 @@ The operations of the wasm numbers, which wrap at their width with any
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `i32_to_int` / `i64_to_int` | `fn(I32) -> Int` / `fn(I64) -> Int` | sign-extended or wrapped to the width of `Int` |
-| `int_to_i32` / `int_to_i64` | `fn(Int) -> I32` / `fn(Int) -> I64` | wrapped or sign-extended |
+| `int_to_i32` / `int_to_i64` | `fn(Int) -> I32` / `fn(Int) -> I64` | wrapped or sign-extended; with any size, the low bits |
 | `int_to_integer` / `integer_to_int` | `fn(Int) -> Integer` / `fn(Integer) -> Int` | only for the runtime, whose `Int` is a machine integer: between it and `Integer`, the `Int` of the program, section *Runtime in Gleam* |
 | `f32_to_float` / `f64_to_float` | `fn(F32) -> Float` / `fn(F64) -> Float` | to the nearest `Float` |
 | `float_to_f32` / `float_to_f64` | `fn(Float) -> F32` / `fn(Float) -> F64` | to the nearest number |
@@ -246,8 +248,8 @@ The operations of the wasm numbers, which wrap at their width with any
 | Name | Gleam type | Semantics |
 |---|---|---|
 | `float_floor` / `float_ceiling` | `fn(Float) -> Float` | native |
-| `float_truncate` | `fn(Float) -> Int` | `trunc_sat_s` |
-| `float_round` | `fn(Float) -> Int` | half away from zero: `t = trunc(|x|); r = t + (|x| - t >= 0.5)`, sign restored, then `trunc_sat_s` |
+| `float_truncate` | `fn(Float) -> Int` | `trunc_sat_s`; with any size, exact, 0 for NaN, and an infinity fails with "Int overflow." |
+| `float_round` | `fn(Float) -> Int` | half away from zero: `t = trunc(|x|); r = t + (|x| - t >= 0.5)`, sign restored, then as `float_truncate` |
 | `float_square_root` | `fn(Float) -> Float` | native |
 
 **String** (bytes; `String` is a view `{ bytes, off, len }`, so slices are `O(1)`)

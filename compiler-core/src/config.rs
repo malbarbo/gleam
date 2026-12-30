@@ -894,7 +894,7 @@ pub enum WasmStackOverflow {
 }
 
 /// What an `Int` operation of the program does when its result does not fit
-/// in the `Int`.
+/// in the `Int`, of 32 or 64 bits.
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum WasmIntOverflow {
     /// Gives the result modulo the size of the `Int`.
@@ -938,7 +938,9 @@ pub enum WasmInt {
     I32,
     #[serde(rename = "i64")]
     I64,
-    /// Any size, as on Erlang.
+    /// Any size up to 4194240 bits, the limit of Erlang. A larger result fails
+    /// like a `panic`, whatever `int_overflow` is. One of 31 bits takes no
+    /// memory.
     #[serde(rename = "big")]
     Big,
 }
