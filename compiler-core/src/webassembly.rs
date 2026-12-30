@@ -93,7 +93,7 @@ use glue::*;
 use hash::*;
 use hooks::*;
 use instructions::*;
-use integers::{IntegerOperation, IntegerOrder, big_type};
+use integers::{IntegerOperation, IntegerOrder, big_type, small_value};
 use ints::{RuntimeInts, declared_type, is_integer};
 use js_string::*;
 use kinds::ValueKind;

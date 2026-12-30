@@ -31,6 +31,17 @@ impl Operand<'_> {
         }
     }
 
+    /// The value of the operand, if it is a literal of `Int`.
+    fn int_literal(&self) -> Option<&BigInt> {
+        match self {
+            Operand::Expression(TypedExpr::Int { int_value, .. })
+            | Operand::Guard(ClauseGuard::Constant(Constant::Int { int_value, .. })) => {
+                Some(int_value)
+            }
+            Operand::Expression(_) | Operand::Guard(_) => None,
+        }
+    }
+
     /// Whether the operand is a literal for which the wasm instruction of the
     /// division `operator` by it gives the Gleam result: not 0, which gives 0
     /// instead of trapping (or an infinity), nor -1 for `/`, as `MIN / -1`
@@ -102,6 +113,11 @@ impl Generator<'_> {
             ProgramInt::Big => {
                 if let Some(operator) = IntegerOperator::of(operator) {
                     self.operand(instructions, scope, left);
+                    if let IntegerOperator::Order(order) = operator
+                        && let Some(value) = right.int_literal().and_then(small_value)
+                    {
+                        return self.integer_order_of_small(instructions, order, value);
+                    }
                     self.operand(instructions, scope, right);
                     return self.integer_operator(instructions, operator, location.start);
                 }

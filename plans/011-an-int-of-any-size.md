@@ -70,6 +70,23 @@ The prototype differs from the plan: its `%` takes the constant divisor as an
 `liveness.rs` writes for a `(ref eq)` and not for an `i64`. WAMR was not
 measured.
 
+Step 4 measured the code that the compiler generates, on a loaded machine, with
+the same programs and variants that take turns. The numbers are how many times
+the cycles of `i64` each one takes. The first version, whose arithmetic of 64
+bits was in Gleam, took 10 times on node and 17 on wasmtime for the loop from
+2^40. The code of 64 bits is now generated too, and the comparison with a small
+literal is in line, which took `fib` from 2.4 to 1.6 on node and from 1.3 to 1.1
+on wasmtime, for 32 bytes in this program.
+
+| Program | node: prototype, called | node: generated | wasmtime: prototype, called | wasmtime: generated |
+| --- | --- | --- | --- | --- |
+| `fib(37)` | 2.36 | 1.56 | 1.28 | 1.11 |
+| the loop | 1.45 | 1.42 | 1.32 | 1.36 |
+| the loop from 2^40 | 2.15 | 2.96 | 4.16 | 4.87 |
+| the lists | 1.36 | 1.44 | 1.04 | 1.20 |
+
+The module of these programs has 12.9 KB, and 3.5 KB with `i64`.
+
 The size of a module of Rust with `num-bigint` 0.4, without `std`, optimized for
 speed, with functions that take the digits in linear memory: 16.4 KB with no
 operation, 19.2 with the sum, 52.0 with the product, 65.0 with the division,

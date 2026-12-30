@@ -674,6 +674,8 @@ impl<'a, 'b> Instructions<'a, 'b> {
     binop!(i64_add, I64Add);
     binop!(i64_sub, I64Sub);
     binop!(i64_mul, I64Mul);
+    binop!(i64_eq, I64Eq);
+    binop!(i64_lt_s, I64LtS);
     binop!(i64_xor, I64Xor);
     binop!(i64_le_s, I64LeS);
     binop!(i64_shr_s, I64ShrS);
@@ -684,6 +686,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     unop!(i32_eqz, I32Eqz);
     unop!(i64_eqz, I64Eqz);
+    unop!(i64_extend_i32_s, I64ExtendSI32);
     unop!(i32_wrap_i64, I32WrapI64);
     unop!(i64_extend_i32_u, I64ExtendUI32);
     unop!(f64_reinterpret_i64, F64ReinterpretI64);

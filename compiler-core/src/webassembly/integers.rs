@@ -5,9 +5,9 @@
 //! is an `i31ref` for a value of 31 bits, and otherwise a `Big` of
 //! `runtime/integer.gleam`. A value has only one form.
 //!
-//! Each operation is a function that computes with two small operands, and
-//! calls the one of the runtime for the others and for a result that is not
-//! small.
+//! Each operation is a function that computes with two small operands, and calls
+//! another one for the others and for a result that is not small. That one
+//! computes in 64 bits, and calls the one of the runtime when they do not do.
 
 use super::*;
 use runtime::INTEGER_MODULE;
@@ -93,9 +93,17 @@ fn checked_integer_type() -> Arc<Type> {
 }
 
 /// `value`, when it fits in 31 bits.
-fn small_value(value: &BigInt) -> Option<i32> {
+pub(super) fn small_value(value: &BigInt) -> Option<i32> {
     let value = i32::try_from(value).ok()?;
     (-(1 << 30)..1 << 30).contains(&value).then_some(value)
+}
+
+/// The struct of a number that fits in 64 bits, and not in 31.
+#[derive(Clone, Copy)]
+struct Medium {
+    type_id: TypeId,
+    tag: Option<i32>,
+    field: u32,
 }
 
 const I31: HeapType = HeapType::Abstract(walrus::AbstractHeapType::I31);
@@ -129,6 +137,64 @@ impl Instructions<'_, '_> {
             .local_get(b)
             .integer_is_small()
             .i32_and()
+    }
+
+    /// Puts the value of the `Int` `from`, which is not small, in `to`, or goes
+    /// to `large` when it does not fit in 64 bits.
+    fn medium_to_i64(
+        &mut self,
+        medium: Medium,
+        from: LocalId,
+        to: LocalId,
+        large: InstrSeqId,
+    ) -> &mut Self {
+        let heap_type = HeapType::Concrete(medium.type_id);
+        self.local_get(from)
+            .ref_test(false, heap_type)
+            .i32_eqz()
+            .br_if(large)
+            .local_get(from)
+            .ref_cast(false, heap_type)
+            .struct_get(medium.type_id, medium.field)
+            .local_set(to)
+    }
+
+    /// `medium_to_i64` of any `Int`.
+    fn integer_to_i64(
+        &mut self,
+        medium: Medium,
+        from: LocalId,
+        to: LocalId,
+        large: InstrSeqId,
+    ) -> &mut Self {
+        self.local_get(from).integer_is_small().if_else(
+            None,
+            |then_| {
+                let _ = then_
+                    .local_get(from)
+                    .integer_small()
+                    .i64_extend_i32_s()
+                    .local_set(to);
+            },
+            |else_| {
+                let _ = else_.medium_to_i64(medium, from, to, large);
+            },
+        )
+    }
+
+    /// `[] -> [i64]`: the number of zeros before the first bit that is 1 of the
+    /// absolute value of `value`.
+    fn i64_magnitude_clz(&mut self, value: LocalId) -> &mut Self {
+        // `(value ^ sign) - sign`, where `sign` is 0 or -1.
+        let sign = |instructions: &mut Self| {
+            let _ = instructions.local_get(value).i64_const(63).i64_shr_s();
+        };
+        let _ = self.local_get(value);
+        sign(self);
+        let _ = self.i64_xor();
+        sign(self);
+        let _ = self.i64_sub().builder().unop(UnaryOp::I64Clz);
+        self
     }
 
     /// Returns the `i32` in `value`, if it fits in 31 bits.
@@ -272,22 +338,14 @@ impl Generator<'_> {
     }
 
     /// `name(a, b)`, with the values of `push_failure_location` too when the
-    /// operation can fail.
+    /// operation can fail. It has only the case of two small operands, so it is
+    /// short, and an engine can put it in place of its call.
     fn code_integer_operation(&mut self, operation: IntegerOperation) -> FunctionId {
-        let (name, runtime_name) = operation.names();
-        let result_type = if operation.can_fail() {
-            checked_integer_type()
-        } else {
-            type_::int()
-        };
-        let runtime = self.function_integer(runtime_name, 2, result_type);
+        let other = self.code_integer_operation_other(operation);
+        let (name, _) = operation.names();
         let a = self.wasm_local(EQ);
         let b = self.wasm_local(EQ);
-        let location = if operation.can_fail() {
-            self.failure_location_locals()
-        } else {
-            vec![]
-        };
+        let location = self.integer_operation_location(operation);
         let result = self.wasm_local(ValType::I32);
         let product = self.wasm_local(ValType::I64);
         let mut params = vec![a, b];
@@ -311,18 +369,17 @@ impl Generator<'_> {
                 }
                 IntegerOperation::Multiply => {
                     small(then_, a);
-                    let _ = then_.builder().unop(UnaryOp::I64ExtendSI32);
+                    let _ = then_.i64_extend_i32_s();
                     small(then_, b);
                     let _ = then_
-                        .builder()
-                        .unop(UnaryOp::I64ExtendSI32)
-                        .binop(BinaryOp::I64Mul)
+                        .i64_extend_i32_s()
+                        .i64_mul()
                         .local_tee(product)
-                        .unop(UnaryOp::I32WrapI64)
+                        .i32_wrap_i64()
                         .local_tee(result)
-                        .unop(UnaryOp::I64ExtendSI32)
+                        .i64_extend_i32_s()
                         .local_get(product)
-                        .binop(BinaryOp::I64Eq);
+                        .i64_eq();
                     let _ = then_.if_(|then_| {
                         let _ = then_.return_if_small(result);
                     });
@@ -347,6 +404,119 @@ impl Generator<'_> {
                 }
             };
         });
+        for param in params {
+            let _ = instructions.local_get(param);
+        }
+        let _ = instructions.return_call(other);
+        function.finish(self)
+    }
+
+    /// The locals of the values of `push_failure_location` that `operation` is
+    /// given.
+    fn integer_operation_location(&mut self, operation: IntegerOperation) -> Vec<LocalId> {
+        if operation.can_fail() {
+            self.failure_location_locals()
+        } else {
+            vec![]
+        }
+    }
+
+    /// The part of `code_integer_operation` for the operands and the results
+    /// that are not small: in 64 bits, and by the runtime when they do not fit.
+    fn code_integer_operation_other(&mut self, operation: IntegerOperation) -> FunctionId {
+        let (name, runtime_name) = operation.names();
+        let result_type = if operation.can_fail() {
+            checked_integer_type()
+        } else {
+            type_::int()
+        };
+        let runtime = self.function_integer(runtime_name, 2, result_type);
+        let from_machine = self.function_integer_from_machine();
+        let medium = self.medium();
+        let a = self.wasm_local(EQ);
+        let b = self.wasm_local(EQ);
+        let location = self.integer_operation_location(operation);
+        let x = self.wasm_local(ValType::I64);
+        let y = self.wasm_local(ValType::I64);
+        let result = self.wasm_local(ValType::I64);
+        let mut params = vec![a, b];
+        params.extend(&location);
+        let name = format!("{name}_other");
+        let mut function = Function::new(self, &name, &params, &[EQ]);
+        let mut instructions = function.extend_instructions(self);
+        let _ = instructions.block_(None, |block| {
+            let large = block.id();
+            let _ = block
+                .integer_to_i64(medium, a, x, large)
+                .integer_to_i64(medium, b, y, large);
+            let _ = match operation {
+                // A sum that overflows has a sign that neither of the two has,
+                // and a difference, of two of different signs, not the one of
+                // the first.
+                IntegerOperation::Add => block
+                    .local_get(x)
+                    .local_get(y)
+                    .i64_add()
+                    .local_tee(result)
+                    .local_get(x)
+                    .i64_xor()
+                    .local_get(result)
+                    .local_get(y)
+                    .i64_xor()
+                    .i64_and()
+                    .i64_const(0)
+                    .i64_lt_s()
+                    .br_if(large),
+                IntegerOperation::Subtract => block
+                    .local_get(x)
+                    .local_get(y)
+                    .i64_sub()
+                    .local_set(result)
+                    .local_get(x)
+                    .local_get(y)
+                    .i64_xor()
+                    .local_get(x)
+                    .local_get(result)
+                    .i64_xor()
+                    .i64_and()
+                    .i64_const(0)
+                    .i64_lt_s()
+                    .br_if(large),
+                // Without their signs, the two have 63 bits at most, and so has
+                // the product.
+                IntegerOperation::Multiply => block
+                    .i64_magnitude_clz(x)
+                    .i64_magnitude_clz(y)
+                    .i64_add()
+                    .i64_const(65)
+                    .i64_lt_s()
+                    .br_if(large)
+                    .local_get(x)
+                    .local_get(y)
+                    .i64_mul()
+                    .local_set(result),
+                IntegerOperation::Divide | IntegerOperation::Remainder => {
+                    // By 0, and by -1, whose quotient may not fit.
+                    let _ = block
+                        .local_get(y)
+                        .i64_const(1)
+                        .i64_add()
+                        .i64_const(2)
+                        .builder()
+                        .binop(BinaryOp::I64LtU);
+                    let _ = block.br_if(large).local_get(x).local_get(y);
+                    let _ = block
+                        .builder()
+                        .binop(if operation == IntegerOperation::Divide {
+                            BinaryOp::I64DivS
+                        } else {
+                            BinaryOp::I64RemS
+                        });
+                    block.local_set(result)
+                }
+            };
+            let _ = block.local_get(result).return_call(from_machine);
+        });
         if operation.can_fail() {
             let _ = instructions.block_(EQ, |block| {
                 let id = block.id();
@@ -358,30 +528,60 @@ impl Generator<'_> {
                 self.int_overflow_failure(block, &location);
             });
         } else {
-            let _ = instructions.local_get(a).local_get(b).call(runtime);
+            let _ = instructions.local_get(a).local_get(b).return_call(runtime);
         }
         function.finish(self)
+    }
+
+    /// The struct of the numbers of 64 bits, and its field.
+    fn medium(&mut self) -> Medium {
+        let type_ = big_type();
+        let index = self.constructor_index(&type_, "Medium");
+        let (value, record) = self.constructed_value(&type_, index);
+        let ConstructedValue::Struct { tag } = value else {
+            panic!("a variant of Big without fields")
+        };
+        Medium {
+            type_id: record.type_id,
+            tag,
+            field: record.field(0).index.expect("a field that is stored"),
+        }
     }
 
     /// The function that says if two `Int`s are in `order`.
     pub(super) fn function_integer_order(&mut self, order: IntegerOrder) -> FunctionId {
         self.function_once(&order.name().into(), |s| {
             let compare = s.function_integer("integer_compare", 2, s.machine_int());
+            let medium = s.medium();
             let a = s.wasm_local(EQ);
             let b = s.wasm_local(EQ);
+            let x = s.wasm_local(ValType::I64);
+            let y = s.wasm_local(ValType::I64);
             let mut function = Function::new(s, order.name(), &[a, b], &[BOOL_VALTYPE]);
             let mut instructions = function.extend_instructions(s);
-            let _ = instructions.integers_are_small(a, b).if_(|then_| {
-                let _ = then_
-                    .local_get(a)
-                    .integer_small()
-                    .local_get(b)
-                    .integer_small()
-                    .builder()
-                    .binop(order.i32_op())
-                    .return_();
-            });
             let _ = instructions
+                .integers_are_small(a, b)
+                .if_(|then_| {
+                    let _ = then_
+                        .local_get(a)
+                        .integer_small()
+                        .local_get(b)
+                        .integer_small()
+                        .builder()
+                        .binop(order.i32_op())
+                        .return_();
+                })
+                .block_(None, |block| {
+                    let large = block.id();
+                    let _ = block
+                        .integer_to_i64(medium, a, x, large)
+                        .integer_to_i64(medium, b, y, large)
+                        .local_get(x)
+                        .local_get(y)
+                        .builder()
+                        .binop(order.i64_op())
+                        .return_();
+                })
                 .local_get(a)
                 .local_get(b)
                 .call(compare)
@@ -392,12 +592,45 @@ impl Generator<'_> {
         })
     }
 
+    /// `[Int] -> [Bool]`: whether it is in `order` with the small `value`. The
+    /// case of two small ones is in place of the call.
+    pub(super) fn integer_order_of_small(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        order: IntegerOrder,
+        value: i32,
+    ) {
+        let function = self.function_integer_order(order);
+        let left = self.wasm_local(EQ);
+        let _ = instructions.local_tee(left).integer_is_small().if_else(
+            BOOL_VALTYPE,
+            |then_| {
+                let _ = then_
+                    .local_get(left)
+                    .integer_small()
+                    .i32_const(value)
+                    .builder()
+                    .binop(order.i32_op());
+            },
+            |else_| {
+                let _ = else_
+                    .local_get(left)
+                    .i32_const(value)
+                    .integer_from_small()
+                    .call(function);
+            },
+        );
+    }
+
     /// The function of `==` of two `Int`s.
     pub(super) fn function_integer_equal(&mut self) -> FunctionId {
         self.function_once(&"_integer_equal".into(), |s| {
             let equal = s.function_integer("integer_equal", 2, type_::bool());
+            let medium = s.medium();
             let a = s.wasm_local(EQ);
             let b = s.wasm_local(EQ);
+            let x = s.wasm_local(ValType::I64);
+            let y = s.wasm_local(ValType::I64);
             let mut function = Function::new(s, "_integer_equal", &[a, b], &[BOOL_VALTYPE]);
             let mut instructions = function.extend_instructions(s);
             let _ = instructions
@@ -415,6 +648,16 @@ impl Generator<'_> {
                 .i32_or()
                 .if_(|then_| {
                     let _ = then_.i32_const(0).return_();
+                })
+                .block_(None, |block| {
+                    let large = block.id();
+                    let _ = block
+                        .medium_to_i64(medium, a, x, large)
+                        .medium_to_i64(medium, b, y, large)
+                        .local_get(x)
+                        .local_get(y)
+                        .i64_eq()
+                        .return_();
                 })
                 .local_get(a)
                 .local_get(b)
@@ -471,13 +714,7 @@ impl Generator<'_> {
     /// `(i64) -> Int`
     pub(super) fn function_integer_from_machine(&mut self) -> FunctionId {
         self.function_once(&"_integer_from_machine".into(), |s| {
-            let machine = s.machine_int();
-            let medium = s.function_runtime(
-                INTEGER_MODULE,
-                "integer_medium",
-                vec![machine],
-                type_::int(),
-            );
+            let medium = s.medium();
             let value = s.wasm_local(ValType::I64);
             let mut function = Function::new(s, "_integer_from_machine", &[value], &[EQ]);
             let mut instructions = function.extend_instructions(s);
@@ -488,18 +725,18 @@ impl Generator<'_> {
                 .i64_shl()
                 .i64_const(33)
                 .i64_shr_s()
-                .builder()
-                .binop(BinaryOp::I64Eq);
-            let _ = instructions
+                .i64_eq()
                 .if_(|then_| {
                     let _ = then_
                         .local_get(value)
                         .i32_wrap_i64()
                         .integer_from_small()
                         .return_();
-                })
-                .local_get(value)
-                .return_call(medium);
+                });
+            if let Some(tag) = medium.tag {
+                let _ = instructions.i32_const(tag);
+            }
+            let _ = instructions.local_get(value).struct_new(medium.type_id);
             function.finish(s)
         })
     }
@@ -524,9 +761,11 @@ impl Generator<'_> {
                 .local_get(value)
                 .integer_is_small()
                 .if_(|then_| {
-                    let _ = then_.local_get(value).integer_small();
-                    let _ = then_.builder().unop(UnaryOp::I64ExtendSI32);
-                    let _ = then_.return_();
+                    let _ = then_
+                        .local_get(value)
+                        .integer_small()
+                        .i64_extend_i32_s()
+                        .return_();
                 })
                 .local_get(value)
                 .return_call(convert);

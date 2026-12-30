@@ -156,6 +156,47 @@ fn name(n: Int) -> String {
     );
 }
 
+/// The order of a number and a small literal is computed in place.
+#[test]
+fn order_with_a_literal() {
+    run_ok(
+        r#"
+pub fn main() {
+  let assert #(True, True, False, False) = order(1)
+  let assert #(False, True, False, True) = order(2)
+  let assert #(False, False, True, True) = order(3)
+  let assert #(True, True, False, False) = order(-1_099_511_627_776)
+  let assert #(False, False, True, True) = order(1_099_511_627_776)
+  let assert #(True, True, False, False) =
+    order(-1_000_000_000_000_000_000_000)
+  let assert #(False, False, True, True) =
+    order(1_000_000_000_000_000_000_000)
+  let assert "less" = guard(-1_000_000_000_000_000_000_000)
+  let assert "less" = guard(-3)
+  let assert "other" = guard(1_099_511_627_776)
+  // The other side, and a literal that is not small.
+  let assert True = 2 < id(1_099_511_627_776)
+  let assert True = id(3) < 1_099_511_627_776
+}
+
+fn id(n: Int) -> Int {
+  n
+}
+
+fn order(n: Int) -> #(Bool, Bool, Bool, Bool) {
+  #(n < 2, n <= 2, n > 2, n >= 2)
+}
+
+fn guard(n: Int) -> String {
+  case n {
+    _ if n < -2 -> "less"
+    _ -> "other"
+  }
+}
+"#,
+    );
+}
+
 /// A literal that is the only `Big` of the program is compared with its fields.
 #[test]
 fn literals_are_constructed() {

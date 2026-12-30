@@ -2,10 +2,10 @@
 //// `builtins/base`. A value has only one form. The one that fits in 31 bits is
 //// small, an `i31ref`, and the others are a `Big`.
 ////
-//// The compiler generates a function for each operation, which tries it with
-//// small operands and calls the one of this module for the others, or for a
-//// result that is not small, see `integers.rs`. Here `Int` has 64 bits, and
-//// its operations wrap.
+//// The compiler generates a function for each operation, which computes in 64
+//// bits, and calls the one of this module when an operand or the result does
+//// not fit, see `integers.rs`. Here `Int` has 64 bits, and its operations
+//// wrap.
 ////
 //// The digits have 32 bits, so the product of two of them plus two others fits
 //// in 64 bits without a sign. The least one comes first. The functions on
@@ -108,17 +108,16 @@ fn leading_zeros(value: Int) -> Int
 
 // -- Functions of the compiler ------------------------------------------------
 
-/// The `Integer` of a value that is not small.
-pub fn integer_medium(value: Int) -> Integer {
-  from_big(Medium(value))
-}
-
 /// The nearest `Int`.
 pub fn integer_saturated(value: Integer) -> Int {
-  case fits_in_int(value), is_negative(value) {
-    True, _ -> int_of(value)
-    False, True -> bitwise_shift_left(1, 63)
-    False, False -> bitwise_shift_left(1, 63) - 1
+  case is_small(value) {
+    True -> small(value)
+    False ->
+      case big(value) {
+        Medium(value) -> value
+        Large(negative: True, ..) -> bitwise_shift_left(1, 63)
+        Large(negative: False, ..) -> bitwise_shift_left(1, 63) - 1
+      }
   }
 }
 
@@ -147,18 +146,11 @@ pub fn integer_equal(a: Integer, b: Integer) -> Bool {
 
 /// A number below, equal to or above 0, as `a` is to `b`.
 pub fn integer_compare(a: Integer, b: Integer) -> Int {
-  case fits_in_int(a), fits_in_int(b) {
-    True, True -> compare(int_of(a), int_of(b))
-    // The one outside 64 bits is beyond the other.
-    True, False -> 0 - sign(b)
-    False, True -> sign(a)
-    False, False ->
-      case is_negative(a), is_negative(b) {
-        True, False -> -1
-        False, True -> 1
-        True, True -> compare_digits(digits_of(b), digits_of(a))
-        False, False -> compare_digits(digits_of(a), digits_of(b))
-      }
+  case is_negative(a), is_negative(b) {
+    True, False -> -1
+    False, True -> 1
+    True, True -> compare_digits(digits_of(b), digits_of(a))
+    False, False -> compare_digits(digits_of(a), digits_of(b))
   }
 }
 
@@ -174,84 +166,48 @@ pub fn integer_hash(value: Integer) -> Int {
 }
 
 pub fn integer_add(a: Integer, b: Integer) -> CheckedInteger {
-  case fits_in_int(a) && fits_in_int(b) {
-    True -> {
-      let x = int_of(a)
-      let y = int_of(b)
-      let sum = x + y
-      // A sum that overflows has a sign that neither of the two has.
-      case
-        bitwise_and(bitwise_exclusive_or(x, sum), bitwise_exclusive_or(y, sum))
-        < 0
-      {
-        True -> add_signed(a, b, is_negative(b))
-        False -> checked(int_to_integer(sum))
-      }
-    }
-    False -> add_signed(a, b, is_negative(b))
-  }
+  add_signed(a, b, is_negative(b))
 }
 
 pub fn integer_subtract(a: Integer, b: Integer) -> CheckedInteger {
-  case fits_in_int(a) && fits_in_int(b) {
-    True -> {
-      let x = int_of(a)
-      let y = int_of(b)
-      let difference = x - y
-      case
-        bitwise_and(
-          bitwise_exclusive_or(x, y),
-          bitwise_exclusive_or(x, difference),
-        )
-        < 0
-      {
-        True -> add_signed(a, b, !is_negative(b))
-        False -> checked(int_to_integer(difference))
-      }
-    }
-    False -> add_signed(a, b, !is_negative(b))
-  }
+  add_signed(a, b, !is_negative(b))
 }
 
 pub fn integer_multiply(a: Integer, b: Integer) -> CheckedInteger {
-  case fits_in_int(a) && fits_in_int(b) {
-    True -> {
-      let x = int_of(a)
-      let y = int_of(b)
-      // The absolute values have 63 bits at most, and so has the product.
-      case leading_zeros(magnitude(x)) + leading_zeros(magnitude(y)) > 64 {
-        True -> checked(int_to_integer(x * y))
-        False -> multiply_digits(a, b)
+  let xs = digits_of(a)
+  let ys = digits_of(b)
+  let x_size = digits_size(xs)
+  let y_size = digits_size(ys)
+  case x_size == 0 || y_size == 0, x_size + y_size - 1 > max_digits {
+    True, _ -> checked(int_to_integer(0))
+    // The product has as many digits as the two, or one less.
+    False, True -> too_large()
+    False, False -> {
+      let product = digits_new(x_size + y_size)
+      // The rows are the longest ones, for the shortest loop around them.
+      case x_size < y_size {
+        True -> multiply_rows(product, xs, x_size, ys, y_size, 0)
+        False -> multiply_rows(product, ys, y_size, xs, x_size, 0)
       }
+      normal_checked(is_negative(a) != is_negative(b), product)
     }
-    False -> multiply_digits(a, b)
   }
 }
 
 /// The quotient without its fraction, or 0 when `b` is 0.
 pub fn integer_divide(a: Integer, b: Integer) -> Integer {
-  case divides_in_int(a, b) {
-    True -> int_to_integer(int_of(a) / int_of(b))
-    False -> {
-      let xs = digits_of(a)
-      let ys = digits_of(b)
-      let quotient = new_quotient(xs, ys)
-      let _ = divide_into(quotient, xs, ys)
-      normal(is_negative(a) != is_negative(b), quotient)
-    }
-  }
+  let xs = digits_of(a)
+  let ys = digits_of(b)
+  let quotient = new_quotient(xs, ys)
+  let _ = divide_into(quotient, xs, ys)
+  normal(is_negative(a) != is_negative(b), quotient)
 }
 
 /// The rest of the division, with the sign of `a`, or 0 when `b` is 0.
 pub fn integer_remainder(a: Integer, b: Integer) -> Integer {
-  case divides_in_int(a, b) {
-    True -> int_to_integer(int_of(a) % int_of(b))
-    False -> {
-      let xs = digits_of(a)
-      let ys = digits_of(b)
-      normal(is_negative(a), divide_into(new_quotient(xs, ys), xs, ys))
-    }
-  }
+  let xs = digits_of(a)
+  let ys = digits_of(b)
+  normal(is_negative(a), divide_into(new_quotient(xs, ys), xs, ys))
 }
 
 /// The text in the base 10 of a value that is not small.
@@ -273,30 +229,6 @@ pub fn integer_to_string(value: Integer) -> String {
 
 // -- The forms ----------------------------------------------------------------
 
-/// Whether the value fits in 64 bits.
-fn fits_in_int(value: Integer) -> Bool {
-  case is_small(value) {
-    True -> True
-    False ->
-      case big(value) {
-        Medium(_) -> True
-        Large(..) -> False
-      }
-  }
-}
-
-/// The value of one that fits in 64 bits.
-fn int_of(value: Integer) -> Int {
-  case is_small(value) {
-    True -> small(value)
-    False ->
-      case big(value) {
-        Medium(value) -> value
-        Large(..) -> panic as "an Integer of 64 bits"
-      }
-  }
-}
-
 fn is_negative(value: Integer) -> Bool {
   case is_small(value) {
     True -> small(value) < 0
@@ -305,13 +237,6 @@ fn is_negative(value: Integer) -> Bool {
         Medium(value) -> value < 0
         Large(negative:, ..) -> negative
       }
-  }
-}
-
-fn sign(value: Integer) -> Int {
-  case is_negative(value) {
-    True -> -1
-    False -> 1
   }
 }
 
@@ -578,27 +503,6 @@ fn subtract_from(
   }
 }
 
-fn multiply_digits(a: Integer, b: Integer) -> CheckedInteger {
-  let xs = digits_of(a)
-  let ys = digits_of(b)
-  let x_size = digits_size(xs)
-  let y_size = digits_size(ys)
-  case x_size == 0 || y_size == 0, x_size + y_size - 1 > max_digits {
-    True, _ -> checked(int_to_integer(0))
-    // The product has as many digits as the two, or one less.
-    False, True -> too_large()
-    False, False -> {
-      let product = digits_new(x_size + y_size)
-      // The rows are the longest ones, for the shortest loop around them.
-      case x_size < y_size {
-        True -> multiply_rows(product, xs, x_size, ys, y_size, 0)
-        False -> multiply_rows(product, ys, y_size, xs, x_size, 0)
-      }
-      normal_checked(is_negative(a) != is_negative(b), product)
-    }
-  }
-}
-
 /// Adds to `product` the one of the digits of `xs` from `at` on and `ys`.
 fn multiply_rows(
   product: Digits,
@@ -638,18 +542,6 @@ fn add_row(
       add_row(digits, at + 1, ys, y + 1, end, factor, carry)
     }
     False -> carry
-  }
-}
-
-/// Whether the two values and their quotient fit in 64 bits.
-fn divides_in_int(a: Integer, b: Integer) -> Bool {
-  case fits_in_int(b) {
-    True ->
-      case int_of(b) {
-        -1 -> fits_in_int(a) && !is_min(int_of(a))
-        _ -> fits_in_int(a)
-      }
-    False -> False
   }
 }
 
