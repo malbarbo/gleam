@@ -210,6 +210,62 @@ pub fn main() {{
     );
 }
 
+/// The size of a segment, or the sum of them, that is too large for an array
+/// fails in an expression, and does not match in a pattern.
+#[test]
+fn segment_size_too_large_for_an_array() {
+    let prelude = "
+fn id(n: Int) { n }
+fn matches(bits: BitArray, n: Int) -> Bool {
+  case bits {
+    <<_:8, _:size(n), _:8>> -> True
+    <<_:8, _:size(n), _:size(n), _:bits>> -> True
+    <<_:8, _:size(n)>> -> True
+    _ -> False
+  }
+}
+pub fn main() {
+";
+    for size in [
+        "size(1_180_591_620_717_411_303_424)",
+        "size(id(1_180_591_620_717_411_303_424))",
+        "size(1_099_511_627_776)",
+        "size(id(1_099_511_627_776))",
+        "size(id(4_611_686_018_427_387_904))-unit(8)",
+        // Only the sum is too large.
+        "size(id(17_179_869_176)), 1:size(id(17_179_869_176))",
+        "size(17_179_869_176), 1:size(17_179_869_176)",
+    ] {
+        for segments in [
+            format!("<<0:{size}>>"),
+            format!("<<0, <<id(1)>>:bits, 0:{size}>>"),
+        ] {
+            let result = run(&format!("{prelude}  {segments}\n}}\n"));
+            assert_eq!(result.status.code(), Some(1), "{segments}");
+            assert_eq!(
+                result.stderr.trim_end(),
+                "int_overflow at src/my/mod.gleam:12\n  Int overflow.",
+                "{segments}"
+            );
+        }
+    }
+    // The size of a bit array is checked by the runtime.
+    let result = run(&format!(
+        "{prelude}  <<{{ <<id(1)>> }}:bits-size(-1_180_591_620_717_411_303_424)>>\n}}\n"
+    ));
+    assert_eq!(result.status.code(), Some(1), "{}", result.stderr);
+    run_ok(&format!(
+        "{prelude}
+  let assert False = matches(<<1, 2, 3>>, 1_180_591_620_717_411_303_424)
+  let assert False = matches(<<1, 2, 3>>, 9_223_372_036_854_775_807)
+  let assert False = matches(<<1, 2, 3>>, -1_180_591_620_717_411_303_424)
+  let assert True = matches(<<1, 2, 3>>, 8)
+  let assert <<>> = <<0:size(-1_180_591_620_717_411_303_424)>>
+}}
+"
+    ));
+}
+
 /// The JavaScript host receives the nearest number, and an integer that it gives
 /// is exact, also with a `Float` of 32 bits.
 #[test]

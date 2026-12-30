@@ -288,6 +288,9 @@ fn constant_literal(
     }
 }
 
+/// The number of bits of the largest array of bytes whose length is an `i32`.
+const MAX_ARRAY_BITS: i64 = i32::MAX as i64 * 8;
+
 /// A segment of a bit array expression that is not a literal: its value,
 /// its size in bits and how it is written.
 struct Segment {
@@ -517,6 +520,7 @@ impl Generator<'_> {
             evaluate(self, instructions, &segment.value);
             return;
         }
+        let segments_start = segments.first().map(|segment| segment.location.start);
         let extended = self.extended_segment(instructions, segments, evaluate);
         let segments = segments.iter().skip(usize::from(extended.is_some()));
         let parts = self.bit_array_parts(instructions, segments, evaluate);
@@ -542,6 +546,18 @@ impl Generator<'_> {
             if let SegmentSize::Local(size) = part.size {
                 let _ = instructions.local_get(size).int_add();
             }
+        }
+        let is_small = constant <= MAX_ARRAY_BITS.into()
+            && parts
+                .iter()
+                .all(|part| matches!(part.size, SegmentSize::Constant(_)));
+        if self.context_int() == ProgramInt::Big
+            && !is_small
+            && let Some(first) = segments_start
+        {
+            let size = self.wasm_local(self.base.int.val_type());
+            let _ = instructions.local_tee(size);
+            self.check_array_size(instructions, size, first);
         }
         match extended {
             None => self.new_bit_array(instructions, parts),
@@ -853,7 +869,12 @@ impl Generator<'_> {
             // A product that does not fit in the `Int`, or in the machine one
             // of the runtime, is computed when the program runs, so it fails or
             // wraps as a size from a variable does.
-            if self.context_int().fits(&product) && self.base.int.fits(&product) {
+            // With an `Int` of any size, one that is too large for an array fails
+            // there too.
+            let fits = self.context_int().fits(&product) && self.base.int.fits(&product);
+            let too_large =
+                self.context_int() == ProgramInt::Big && product > MAX_ARRAY_BITS.into();
+            if fits && !too_large {
                 return Some(SizeOption::Literal(product));
             }
         }
@@ -862,7 +883,26 @@ impl Generator<'_> {
         self.multiply_by_unit(instructions, segment.unit(), segment.location.start);
         self.int_to_machine(instructions, self.context_int());
         let _ = instructions.local_set(local);
+        // The runtime checks the size of a segment that is not an integer.
+        if self.context_int() == ProgramInt::Big && segment.type_.is_int() {
+            self.check_array_size(instructions, local, segment.location.start);
+        }
         Some(SizeOption::Local(local))
+    }
+
+    /// Fails with an `Int` overflow at `start` when no array has the bits of
+    /// `size`.
+    fn check_array_size(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        size: LocalId,
+        start: u32,
+    ) {
+        let _ = instructions
+            .local_get(size)
+            .int_const(&MAX_ARRAY_BITS.into())
+            .int_gt()
+            .if_(|then_| self.int_overflow_failure_at_start(then_, start));
     }
 
     /// Multiplies the size on the stack, of the segment at `start`, by `unit`.
