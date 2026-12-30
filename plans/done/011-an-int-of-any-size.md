@@ -5,7 +5,7 @@
 
 # An `Int` of any size
 
-Status: in progress, from fe68df83e
+Status: done, on 2026-12-30, from fe68df83e to 48ff7442f
 
 Two subagents reviewed it on 2026-12-30, at 3c8f80926. One read the
 representation and the steps against the compiler, and tried a machine `Int` of
@@ -129,12 +129,12 @@ How many times the time of Erlang 27 each operation of
 | `bitwise_shift_left` | 1.15 | 2.51 | 1.39 |
 | `bitwise_shift_right` | 1.35 | 2.84 | 1.85 |
 | `to_string` | 1.33 | 2.55 | 3.19 |
-| `parse` | 7.61 | 6.20 | 5.78 |
+| `parse` | 7.04 | 6.09 | 5.58 |
 | `to_float` | 1.48 | 0.73 | - |
 
 "Small" is a number of 20 bits, or 8 in `bitwise_and`, and "the product" is the
 one of two numbers of the size. Multiplying two numbers of 10000 bits takes
-57 us, and reading and writing one 78 and 231 us.
+57 us, and reading and writing one 73 and 231 us.
 
 In the standard library (`make big` in `benchmark/webassembly/`), 113 of the 158
 functions take less than 1.5 times the time of `i64`. The ones above 3 are
@@ -376,3 +376,35 @@ checks that each result has the one form of its value, since `==` relies on it.
   times on wasmtime.
 - **WAMR** may be slower on `i31ref` than the two engines measured. It decides
   if sgleam changes, not this plan.
+
+## What landed
+
+`[webassembly] int = "big"`, beside `"i32"`, the default, and `"i64"`, whose
+modules are the same as before in the programs of `test/language`. In
+`gleam-stdlib`, the commits 560d391 to b9c9574 of the branch `sgleam-wasm`.
+
+The programs of the first table, at the end, in how many times the cycles of
+`i64`. The load of the machine was about 5, and not 0:
+
+| Program | node | wasmtime |
+| --- | --- | --- |
+| `fib(37)` | 1.54 | 1.11 |
+| the loop | 1.49 | 1.41 |
+| the loop from 2^40 | 3.41 | 4.53 |
+| the lists | 1.33 | 1.20 |
+
+Checked at the end: the 841 tests of the backend, in the two modes; the 497 of
+`test/language` with `i64` and `big`; the 1592 of `gleam-stdlib` on WebAssembly
+with both, and the 1604 on Erlang; the 42 properties on the three targets and
+with `big`. The fuzzing ran 12000 cases of `arith.py`, with numbers of 400 bits,
+and 12000 of `bits.py`, with 200. Four programs of the first differed from
+Erlang: two by 1 ulp of `float.power`, one that Erlang ends at an infinity, and
+one where `float/1` of OTP 27 is not the nearest, which is in `bugs/`.
+
+The reviews of the waves found a segment size too large that trapped without a
+message, and an `int.parse` of more than 4194240 bits that ended the program in
+place of returning an error. Both are fixed.
+
+Left out, in `PENDING.md`: the text of a number in the runtime, the width of
+`Int` as a builtin, and a product below quadratic time. sgleam and WAMR are a
+plan of their own.

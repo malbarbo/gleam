@@ -19,4 +19,4 @@ Each program runs 5 times on `node` and `wasmtime`, on one core. The table has
 the least count of user cycles, without the ones of a process that does nothing,
 and how many times the count of `i64` it is. It needs `perf` and
 `wasm-tools`, and an idle machine. The result is in
-`plans/011-an-int-of-any-size.md`.
+`plans/done/011-an-int-of-any-size.md`.
