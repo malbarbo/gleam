@@ -20,6 +20,7 @@ r = random.Random(seed)
 # With more than 64, the integers and their segments may have up to this many
 # bits, for `int = "big"`.
 BITS = int(os.environ.get("BITS", "64"))
+ANY_SIZE = BITS > 64
 WIDE = [65, 71, 72, 95, 96, 97, 100, 128, 129, 160, 200]
 WIDE_SIZES = [size for size in WIDE if size <= BITS]
 
@@ -30,7 +31,7 @@ def lit(v: int) -> str:
 
 def int_value(bits: int) -> int:
     choice = r.random()
-    lim = min(bits, 62) if BITS == 64 else bits + r.choice([0, 0, 40])
+    lim = bits + r.choice([0, 0, 40]) if ANY_SIZE else min(bits, 62)
     if choice < 0.3:
         return r.choice([0, 1, -1, 2**lim - 1, -(2 ** (lim - 1)), 2**lim, -(2**lim)])
     if choice < 0.5:
@@ -193,7 +194,7 @@ def pattern_case(k: int) -> str:
                 size = max(1, size // unit)
             bits = size * unit
             signed = r.random() < 0.4
-            if not signed and bits == BITS == 64:
+            if not signed and bits == 64 and not ANY_SIZE:
                 signed = True
             opts = [f"size({size})"] + ([f"unit({unit})"] if unit > 1 else [])
             if signed:
@@ -206,7 +207,7 @@ def pattern_case(k: int) -> str:
                 opts.append(end)
             if r.random() < 0.15:
                 # a literal in the pattern: the data has the same value
-                v = r.randint(0, min(2**bits - 1, 300 if BITS == 64 else 2**BITS))
+                v = r.randint(0, min(2**bits - 1, 2**BITS if ANY_SIZE else 300))
                 if signed and v >= 2 ** (bits - 1):
                     v = 2 ** (bits - 1) - 1
                 if signed and r.random() < 0.5:

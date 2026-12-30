@@ -98,14 +98,14 @@ pub fn int_segment_test() {
   let assert <<_:size(offset), signed:size(size)-signed, _:3>> = data
   let modulus = int.bitwise_shift_left(1, size)
   let low = int.bitwise_and(n, modulus - 1)
-  let any_size = gen.any_size()
-  assert unsigned == low || size == 64 && !any_size
-  assert signed == low || signed == low - modulus || size == 64 && !any_size
-  assert signed >= -modulus / 2
-    && signed < modulus / 2
-    || size >= 63
-    && !any_size
-  case size == 64 && !any_size {
+  // With 64 bits, the modulus of 63 bits and more does not fit in an Int.
+  let limited = !gen.any_size()
+  let whole = limited && size == 64
+  assert unsigned == low || whole
+  assert signed == low || signed == low - modulus || whole
+  let in_range = signed >= -modulus / 2 && signed < modulus / 2
+  assert in_range || { limited && size >= 63 }
+  case whole {
     True -> {
       assert signed == n
     }
