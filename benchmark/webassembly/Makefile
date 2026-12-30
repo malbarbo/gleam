@@ -3,31 +3,30 @@
 
 GLEAM = cargo run --quiet --package gleam --
 
-# The options that sgleam uses, which apply to the standard library and not to
-# the runtime.
-CHECKED = build/checked
+# Runs a copy of the project in build/$@, with the options $(1) in the place of
+# `int`.
+define run_with
+	rm -rf build/$@
+	mkdir -p build/$@
+	cp -R src build/$@
+	sed -e 's|"\.\./\.\./\.\./|"../../../../../|' -e 's|^int = .*|$(1)|' gleam.toml > build/$@/gleam.toml
+	cd build/$@ && $(GLEAM) run --no-print-progress
+endef
 
 .PHONY: default
 default:
 	$(GLEAM) run --no-print-progress
 
+# The options that sgleam uses, which apply to the standard library and not to
+# the runtime.
 .PHONY: checked
 checked:
-	rm -rf $(CHECKED)
-	mkdir -p $(CHECKED)
-	cp -R src $(CHECKED)
-	sed -e 's|"\.\./\.\./\.\./|"../../../../../|' gleam.toml > $(CHECKED)/gleam.toml
-	printf 'int_overflow = "fail"\ncall_lines = true\nfailure = "exception"\n' >> $(CHECKED)/gleam.toml
-	cd $(CHECKED) && $(GLEAM) run --no-print-progress
+	$(call run_with,int = "i64"\nint_overflow = "fail"\ncall_lines = true\nfailure = "exception")
 
 # An Int of any size.
 .PHONY: big
 big:
-	rm -rf build/big
-	mkdir -p build/big
-	cp -R src build/big
-	sed -e 's|"\.\./\.\./\.\./|"../../../../../|' -e 's|^int = .*|int = "big"|' gleam.toml > build/big/gleam.toml
-	cd build/big && $(GLEAM) run --no-print-progress
+	$(call run_with,int = "big")
 
 # The lines of $(BEFORE) with the time of $(AFTER) and how many times slower it
 # is, from the most to the least.
