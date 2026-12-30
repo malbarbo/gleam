@@ -136,7 +136,7 @@ impl<'a> Generator<'a> {
         {
             let found = match shape {
                 Shape::Int => {
-                    if type_.is_int() {
+                    if type_.is_int() || type_.same_as(&self.machine_int()) {
                         continue;
                     }
                     return None;

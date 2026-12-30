@@ -73,7 +73,7 @@ impl<'a> Generator<'a> {
         let generated = GeneratedFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
         match kind {
             ValueKind::Int => self.function_generated(generated, |s| {
-                s.code_number_repr("_repr_int", s.base.int.number())
+                s.code_number_repr("_repr_int", s.base.program_int.number())
             }),
             ValueKind::Float => self.function_generated(generated, |s| {
                 s.code_number_repr("_repr_float", s.base.float.number())
@@ -264,20 +264,21 @@ impl<'a> Generator<'a> {
         let list_type = type_::list(type_::int());
         let cons = self.list_cons(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
-        let int_vt = self.base.int.val_type();
+        let int = self.base.program_int;
         let prefix = b"charlist.from_string(\"";
         // params
         let list = self.wasm_local(cons.list_vt); // List(Int)
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
         let current = self.wasm_local(cons.list_vt); // List(Int)
-        let item = self.wasm_local(int_vt); // Int
+        let item = self.wasm_local(int.val_type()); // Int
         let count = self.wasm_local(ValType::I32); // I32
         let dest = self.wasm_local(ValType::I32); // I32
         let needed = self.wasm_local(ValType::I32); // I32
         // return I32 - number of written bytes
         let mut function = Function::new(self, "_repr_charlist", &[list, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
+        let mut instructions = instructions.with_int(int);
         #[rustfmt::skip]
         let _ = instructions
             // an empty list is `[]`

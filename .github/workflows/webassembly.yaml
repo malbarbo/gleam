@@ -112,6 +112,12 @@ jobs:
         run: cargo test -p gleam-core --lib webassembly
         working-directory: ./gleam
 
+      - name: Tests of the backend with two Ints
+        run: cargo test -p gleam-core --lib webassembly
+        env:
+          GLEAM_WASM_TWO_INTS: 1
+        working-directory: ./gleam
+
       - name: Format and lints of builtins-wasm
         run: |
           cargo fmt -- --check

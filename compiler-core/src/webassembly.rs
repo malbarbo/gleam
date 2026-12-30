@@ -33,6 +33,7 @@ mod host_classes;
 mod inspect;
 mod instructions;
 mod interrupt;
+mod ints;
 mod js_string;
 mod kinds;
 mod lines;
@@ -91,6 +92,7 @@ use glue::*;
 use hash::*;
 use hooks::*;
 use instructions::*;
+use ints::{RuntimeInts, declared_type, is_integer};
 use js_string::*;
 use kinds::ValueKind;
 use link::Signature;
@@ -497,6 +499,15 @@ pub fn module(
     }
 }
 
+/// The machine `Int` of a program whose `Int` is `int`, see `ints`.
+fn machine_int(int: WasmInt) -> WasmInt {
+    #[cfg(test)]
+    if tests::has_two_ints() {
+        return WasmInt::I64;
+    }
+    int
+}
+
 struct Generator<'a> {
     program: &'a Program<'a>,
     config: &'a WebAssemblyConfig,
@@ -586,7 +597,8 @@ impl<'a> Generator<'a> {
             session,
             wasm_module,
             base: BaseTypes {
-                int: config.int,
+                int: machine_int(config.int),
+                program_int: config.int,
                 float: config.float,
                 bytes,
                 words,
@@ -660,6 +672,7 @@ impl<'a> Generator<'a> {
         // external of the runtime is checked with them, like the `Bits` of a
         // `BitArray`.
         self.register_external_types()?;
+        self.register_machine_int();
         self.register_prelude_types();
         self.register_runtime_types();
         self.validate_externals()?;

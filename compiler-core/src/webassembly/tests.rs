@@ -364,6 +364,14 @@ fn all_line_numbers(src: &str, deps: &[(&str, &str, &str)]) -> HashMap<EcoString
         .collect()
 }
 
+/// Whether the machine `Int` is not the one of the program, see `ints`. With the
+/// variable `GLEAM_WASM_TWO_INTS`, a program of `Int`s of 32 bits has machine
+/// ones of 64, so the module is not valid when the backend takes one for the
+/// other.
+pub fn has_two_ints() -> bool {
+    std::env::var_os("GLEAM_WASM_TWO_INTS").is_some()
+}
+
 fn codegen(
     module: &TypedModule,
     dep_modules: &HashMap<EcoString, TypedModule>,

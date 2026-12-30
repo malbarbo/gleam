@@ -16,6 +16,19 @@ pub fn low_32_bits(value: Int) -> Int {
   bitwise_and(value, bitwise_shift_left(1, 32) - 1)
 }
 
+/// The `Int` of the program. The `Int` of the runtime is a machine integer,
+/// which may be another type.
+pub type Integer
+
+@external(erlang, "gleam_stdlib", "identity")
+@external(webassembly, "builtins", "int_to_integer")
+pub fn int_to_integer(value: Int) -> Integer
+
+/// An `Integer` out of the range of `Int` is the nearest limit of it.
+@external(erlang, "gleam_stdlib", "identity")
+@external(webassembly, "builtins", "integer_to_int")
+pub fn integer_to_int(value: Integer) -> Int
+
 /// The `string.inspect` text of any value. Not imported from `gleam/string`,
 /// which depends on `gleam/dict` through `gleam/list`.
 @external(webassembly, "builtins", "inspect")

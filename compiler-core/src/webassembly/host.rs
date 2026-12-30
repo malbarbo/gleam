@@ -461,7 +461,7 @@ impl<'a> Generator<'a> {
                     get: self.function_runtime(
                         JS_MODULE,
                         "js_array_get",
-                        vec![js_value.clone(), type_::int()],
+                        vec![js_value.clone(), self.machine_int()],
                         js_value,
                     ),
                 },

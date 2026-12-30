@@ -60,6 +60,7 @@ impl Generator<'_> {
             let _ = instructions.call(function);
             return;
         }
+        let instructions = &mut instructions.with_int(self.context_int());
         let _ = match operation {
             IntOperation::Add => instructions.int_add(),
             IntOperation::Sub => instructions.int_sub(),
@@ -91,7 +92,8 @@ impl Generator<'_> {
         function: &TypedFunction,
         module: &EcoString,
     ) -> FunctionId {
-        let int_vt = self.base.int.val_type();
+        let int = self.base.program_int;
+        let int_vt = int.val_type();
         let float_vt = self.base.float.val_type();
         let x = self.wasm_local(float_vt);
         let result = self.wasm_local(float_vt);
@@ -103,7 +105,7 @@ impl Generator<'_> {
             let _ = instructions.local_get(x).float_trunc();
         }
         // The limits are powers of 2, which a float has exactly.
-        let limit = BigInt::from(1) << (instructions.int_bits() - 1);
+        let limit = BigInt::from(1) << (int.bits() - 1);
         let _ = instructions
             .local_tee(result)
             .float_const(&format!("{limit}.0"))
@@ -115,13 +117,17 @@ impl Generator<'_> {
             .if_(|then_| {
                 self.int_overflow_failure_at(then_, function, module);
             });
-        let _ = instructions.local_get(result).float_to_int_sat();
+        let _ = instructions
+            .local_get(result)
+            .with_int(int)
+            .float_to_int_sat();
         code.finish(self)
     }
 
     /// `checked_name(a, b, location..)`, with the values of `push_failure_location`.
     fn code_checked_int(&mut self, operation: IntOperation) -> FunctionId {
-        let int_vt = self.base.int.val_type();
+        let int = self.base.program_int;
+        let int_vt = int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
         let location = self.failure_location_locals();
@@ -131,7 +137,8 @@ impl Generator<'_> {
         let name = operation.checked_name();
         let mut function = Function::new(self, name, &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
-        let min = -(BigInt::from(1) << (instructions.int_bits() - 1));
+        let mut instructions = instructions.with_int(int);
+        let min = -(BigInt::from(1) << (int.bits() - 1));
         let fail = |generator: &mut Generator<'_>, instructions: &mut Instructions<'_, '_>| {
             let _ = instructions.if_(|then_| {
                 generator.int_overflow_failure(then_, &location);
@@ -163,7 +170,7 @@ impl Generator<'_> {
                     .int_lt();
                 fail(self, &mut instructions);
             }
-            IntOperation::Mul => match self.base.int {
+            IntOperation::Mul => match int {
                 WasmInt::I32 => {
                     let product = self.wasm_local(ValType::I64);
                     let _ = instructions

@@ -17,7 +17,7 @@ use crate::{
     },
     type_::{Type, TypeVar, collapse_links},
     webassembly::{
-        LocalFunction, any_variable,
+        LocalFunction, RuntimeInts, any_variable,
         captures::{Reference, Variables},
         never_type,
     },
@@ -27,6 +27,8 @@ use src_span::SrcSpan;
 #[derive(Clone)]
 pub(super) struct Monomorphizer {
     map: HashMap<u64, Arc<Type>>,
+    /// With the code of a module of the runtime, see `ints`.
+    ints: Option<RuntimeInts>,
 }
 
 /// Which variables `Monomorphizer::bind_pass` binds.
@@ -43,7 +45,13 @@ impl Monomorphizer {
     pub(super) fn new() -> Monomorphizer {
         Monomorphizer {
             map: HashMap::new(),
+            ints: None,
         }
+    }
+
+    /// The same monomorphizer, which also replaces the `Int`s of the runtime.
+    pub(super) fn with_ints(self, ints: Option<RuntimeInts>) -> Monomorphizer {
+        Monomorphizer { ints, ..self }
     }
 
     pub(super) fn with_bound(from: &Arc<Type>, to: &Arc<Type>) -> Monomorphizer {
@@ -58,6 +66,7 @@ impl Monomorphizer {
         Monomorphizer::new().free_variables(type_, &mut ids);
         Monomorphizer {
             map: ids.into_iter().map(|id| (id, to.clone())).collect(),
+            ints: None,
         }
     }
 
@@ -346,6 +355,11 @@ impl Monomorphizer {
         // The links are followed once: the chains can be long, like the one
         // of the type of a `case` with many arms.
         let old = collapse_links(old.clone());
+        if let Some(ints) = &self.ints
+            && let Some(type_) = ints.replaced(&old)
+        {
+            return type_;
+        }
         let types = |types: &[Arc<Type>]| types.iter().map(|type_| self.type_(type_)).collect();
         Arc::new(match old.as_ref() {
             Type::Var { type_ } => {
@@ -463,7 +477,10 @@ impl Monomorphizer {
                     self.expression(&mut argument.value);
                 }
             }
-            TypedExpr::BinOp { right, left, .. } => {
+            TypedExpr::BinOp {
+                type_, right, left, ..
+            } => {
+                *type_ = self.type_(type_);
                 self.expression(right);
                 self.expression(left);
             }
@@ -560,7 +577,8 @@ impl Monomorphizer {
             TypedExpr::NegateBool { value, .. } | TypedExpr::NegateInt { value, .. } => {
                 self.expression(value);
             }
-            TypedExpr::Int { .. } | TypedExpr::Float { .. } | TypedExpr::String { .. } => {}
+            TypedExpr::Int { type_, .. } => *type_ = self.type_(type_),
+            TypedExpr::Float { .. } | TypedExpr::String { .. } => {}
             TypedExpr::BitArray {
                 type_, segments, ..
             } => {

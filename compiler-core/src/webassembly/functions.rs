@@ -195,7 +195,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Runs `generate` with `context` in place of the current one.
-    fn in_function<T>(
+    pub(super) fn in_function<T>(
         &mut self,
         context: FunctionContext,
         generate: impl FnOnce(&mut Self) -> T,
@@ -340,7 +340,8 @@ impl<'a> Generator<'a> {
             Monomorphizer::with_bound(&generic_type, type_)
         } else {
             Monomorphizer::new()
-        };
+        }
+        .with_ints(self.module_ints(module));
         let variables = Variables::of(&function.arguments, &function.body);
         self.bind_pattern_variables(&mut mono, &variables, module);
         let context = FunctionContext {

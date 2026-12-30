@@ -15,13 +15,6 @@ pub(super) enum Operand<'a> {
 }
 
 impl Operand<'_> {
-    fn type_(self) -> Arc<Type> {
-        match self {
-            Operand::Expression(expression) => expression.type_(),
-            Operand::Guard(guard) => guard.type_(),
-        }
-    }
-
     fn location(self) -> SrcSpan {
         match self {
             Operand::Expression(expression) => expression.location(),
@@ -73,21 +66,28 @@ impl Generator<'_> {
         self.operand(instructions, scope, left);
         self.operand(instructions, scope, right);
         let start = location.start;
+        let operation = match (operator, division) {
+            (BinOp::AddInt, _) => Some(IntOperation::Add),
+            (BinOp::SubInt, _) => Some(IntOperation::Sub),
+            (BinOp::MultInt, _) => Some(IntOperation::Mul),
+            (BinOp::DivInt, Some((dividend, divisor))) => {
+                Some(IntOperation::Div { dividend, divisor })
+            }
+            _ => None,
+        };
+        if let Some(operation) = operation {
+            return self.int_operation(instructions, operation, start);
+        }
+        let instructions = &mut instructions.with_int(self.context_int());
         let _ = match operator {
             BinOp::And | BinOp::Or => {
                 unreachable!("an operator that does not always evaluate its right operand")
             }
+            BinOp::AddInt | BinOp::SubInt | BinOp::MultInt => {
+                unreachable!("an operation that can overflow")
+            }
             // Int
-            BinOp::AddInt => return self.int_operation(instructions, IntOperation::Add, start),
-            BinOp::SubInt => return self.int_operation(instructions, IntOperation::Sub, start),
-            BinOp::MultInt => return self.int_operation(instructions, IntOperation::Mul, start),
-            BinOp::DivInt => match division {
-                Some((dividend, divisor)) => {
-                    let operation = IntOperation::Div { dividend, divisor };
-                    return self.int_operation(instructions, operation, start);
-                }
-                None => instructions.int_div_s(),
-            },
+            BinOp::DivInt => instructions.int_div_s(),
             BinOp::RemainderInt => match division {
                 Some((dividend, divisor)) => instructions.int_rem(dividend, divisor),
                 None => instructions.int_rem_s(),
@@ -113,14 +113,21 @@ impl Generator<'_> {
                 instructions.call(concat)
             }
             BinOp::Eq => {
-                let eq = self.eq_method(&left.type_());
+                let eq = self.eq_method(&self.operand_type(left));
                 instructions.eq(eq)
             }
             BinOp::NotEq => {
-                let eq = self.eq_method(&left.type_());
+                let eq = self.eq_method(&self.operand_type(left));
                 instructions.eq(eq).bool_not()
             }
         };
+    }
+
+    fn operand_type(&self, operand: Operand<'_>) -> Arc<Type> {
+        match operand {
+            Operand::Expression(expression) => expression.type_(),
+            Operand::Guard(guard) => self.guard_type(guard),
+        }
     }
 
     fn operand(
@@ -154,7 +161,10 @@ impl Generator<'_> {
         }
         let mut local = |operand: Operand<'_>, prefix| match operand.local_variable() {
             Some(name) => scope.local(name),
-            None => self.named_local(&operand.type_(), prefix, operand.location()),
+            None => {
+                let type_ = self.operand_type(operand);
+                self.named_local(&type_, prefix, operand.location())
+            }
         };
         Some((local(left, "div_left"), local(right, "div_right")))
     }

@@ -18,7 +18,8 @@ pub(super) enum GeneratedFunction {
     InspectHook(ValType, TypeKey),
     Hash(ValType, TypeKey),
     HashInto(ValType, TypeKey),
-    HashExternal(ValType, TypeKey),
+    /// `hash(T)`, with the `Int` that it gives.
+    HashExternal(ValType, WasmInt, TypeKey),
     HashMix,
     FoldI64,
     /// `<>`, with the representation of `String`.
@@ -71,7 +72,7 @@ impl GeneratedFunction {
             GeneratedFunction::InspectHook(_, name) => format!("_inspect_hook({name})").into(),
             GeneratedFunction::Hash(_, name) => format!("_hash({name})").into(),
             GeneratedFunction::HashInto(_, name) => format!("_hash_into({name})").into(),
-            GeneratedFunction::HashExternal(_, name) => format!("_hash_int({name})").into(),
+            GeneratedFunction::HashExternal(_, _, name) => format!("_hash_int({name})").into(),
             GeneratedFunction::StringConcat(_) => "_string_concat".into(),
             GeneratedFunction::HashMix => "_hash_mix".into(),
             GeneratedFunction::FoldI64 => "_fold_i64".into(),
@@ -113,6 +114,11 @@ pub(super) enum CompilerBuiltin {
     I64ToInt,
     #[strum(serialize = "int_to_i64")]
     IntToI64,
+    /// The machine `Int` to the one of the program and back, see `ints`.
+    #[strum(serialize = "int_to_integer")]
+    IntToInteger,
+    #[strum(serialize = "integer_to_int")]
+    IntegerToInt,
     #[strum(serialize = "f32_to_float")]
     F32ToFloat,
     #[strum(serialize = "float_to_f32")]
@@ -268,6 +274,24 @@ impl CompilerBuiltin {
         self.into()
     }
 
+    /// Whether the builtin is an operation of `Int`, whose result depends on
+    /// its width. The one of a program is of its `Int`, and not an adapter to
+    /// the machine one.
+    pub(super) fn is_of_int(self) -> bool {
+        matches!(
+            self,
+            CompilerBuiltin::IntBitwiseAnd
+                | CompilerBuiltin::IntBitwiseOr
+                | CompilerBuiltin::IntBitwiseExclusiveOr
+                | CompilerBuiltin::IntBitwiseShiftLeft
+                | CompilerBuiltin::IntBitwiseShiftRight
+                | CompilerBuiltin::IntToFloat
+                | CompilerBuiltin::IntPopcount
+                | CompilerBuiltin::FloatTruncate
+                | CompilerBuiltin::FloatRound
+        )
+    }
+
     /// The type of the params and of the result.
     pub(super) fn type_(self) -> (Vec<BuiltinType>, BuiltinType) {
         use CompilerBuiltin as B;
@@ -281,6 +305,8 @@ impl CompilerBuiltin {
             B::IntToI32 => return (vec![int().into()], number(N::I32)),
             B::I64ToInt => return (vec![number(N::I64)], int().into()),
             B::IntToI64 => return (vec![int().into()], number(N::I64)),
+            B::IntToInteger => return (vec![int().into()], BuiltinType::Integer),
+            B::IntegerToInt => return (vec![BuiltinType::Integer], int().into()),
             B::F32ToFloat => return (vec![number(N::F32)], float().into()),
             B::FloatToF32 => return (vec![float().into()], number(N::F32)),
             B::F64ToFloat => return (vec![number(N::F64)], float().into()),
@@ -388,8 +414,20 @@ impl CompilerBuiltin {
 /// an external type whose values are wasm values.
 #[derive(Debug)]
 pub(super) enum BuiltinType {
+    /// An `Int` is the one of the builtin, see `function_builtin_of`.
     Gleam(Arc<Type>),
+    /// The `Integer` of the runtime, the `Int` of the program.
+    Integer,
     External(WasmExternal),
+}
+
+impl BuiltinType {
+    pub(super) fn is_int(&self) -> bool {
+        match self {
+            BuiltinType::Gleam(type_) => type_.is_int(),
+            BuiltinType::Integer | BuiltinType::External(_) => false,
+        }
+    }
 }
 
 impl From<Arc<Type>> for BuiltinType {
@@ -402,9 +440,9 @@ impl From<Arc<Type>> for BuiltinType {
 #[derive(Default)]
 pub(super) struct Builtins {
     generated: HashMap<GeneratedFunction, FunctionId>,
-    compiler: HashMap<CompilerBuiltin, FunctionId>,
-    /// The builtin of each function of `compiler`.
-    compiler_of: HashMap<FunctionId, CompilerBuiltin>,
+    compiler: HashMap<(CompilerBuiltin, WasmInt), FunctionId>,
+    /// The builtin of each function of `compiler`, and its `Int`.
+    compiler_of: HashMap<FunctionId, (CompilerBuiltin, WasmInt)>,
 }
 
 impl Builtins {
@@ -412,9 +450,9 @@ impl Builtins {
         self.generated.get(generated).copied()
     }
 
-    /// The builtin whose function is `id`, when an external function of the
+    /// The builtin whose function is `id`, and its `Int`, when an external function of the
     /// program is bound to it.
-    pub(super) fn compiler_of(&self, id: FunctionId) -> Option<CompilerBuiltin> {
+    pub(super) fn compiler_of(&self, id: FunctionId) -> Option<(CompilerBuiltin, WasmInt)> {
         self.compiler_of.get(&id).copied()
     }
 }
@@ -455,9 +493,12 @@ impl<'a> Generator<'a> {
         function
     }
 
-    /// The wasm type of a param or of the result of a builtin.
-    pub(super) fn builtin_val_type(&mut self, type_: &BuiltinType) -> ValType {
+    /// The wasm type of a param or of the result of a builtin of the `Int`
+    /// `int`.
+    pub(super) fn builtin_val_type(&mut self, type_: &BuiltinType, int: WasmInt) -> ValType {
         match type_ {
+            BuiltinType::Gleam(type_) if type_.is_int() => int.val_type(),
+            BuiltinType::Integer => self.base.program_int.val_type(),
             BuiltinType::Gleam(type_) => self.val_type(type_),
             BuiltinType::External(external) => self.wasm_external_val_type(*external),
         }
@@ -482,8 +523,8 @@ impl<'a> Generator<'a> {
             GeneratedFunction::HashInto(val_type, _) => {
                 (vec![*val_type, ValType::I32], vec![ValType::I32])
             }
-            GeneratedFunction::HashExternal(val_type, _) => {
-                (vec![*val_type], vec![self.base.int.val_type()])
+            GeneratedFunction::HashExternal(val_type, int, _) => {
+                (vec![*val_type], vec![int.val_type()])
             }
             GeneratedFunction::StringConcat(string) => (vec![*string, *string], vec![*string]),
             GeneratedFunction::HashMix => (vec![ValType::I32], vec![ValType::I32]),
@@ -509,17 +550,28 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// The function of `builtin` for the machine `Int`.
     pub(super) fn function_compiler_builtin(&mut self, builtin: CompilerBuiltin) -> FunctionId {
-        if let Some(id) = self.builtins.compiler.get(&builtin) {
+        self.function_builtin_of(builtin, self.base.int)
+    }
+
+    /// The function of `builtin` for the `Int` `int`, which is the machine one
+    /// unless `builtin` is an operation of `Int`, see `is_of_int`.
+    pub(super) fn function_builtin_of(
+        &mut self,
+        builtin: CompilerBuiltin,
+        int: WasmInt,
+    ) -> FunctionId {
+        if let Some(id) = self.builtins.compiler.get(&(builtin, int)) {
             return *id;
         }
 
         let id = match builtin {
             CompilerBuiltin::StringToMemory => self.code_string_to_memory(),
             CompilerBuiltin::MemoryToString => self.code_memory_to_string(),
-            CompilerBuiltin::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left),
-            CompilerBuiltin::IntBitwiseShiftRight => self.code_int_shift(Shift::Right),
-            CompilerBuiltin::FloatRound => self.code_float_round(),
+            CompilerBuiltin::IntBitwiseShiftLeft => self.code_int_shift(Shift::Left, int),
+            CompilerBuiltin::IntBitwiseShiftRight => self.code_int_shift(Shift::Right, int),
+            CompilerBuiltin::FloatRound => self.code_float_round(int),
             CompilerBuiltin::StringCodeunitSlice => self.code_string_codeunit_slice(),
             CompilerBuiltin::StringCodeunitAt => self.code_string_codeunit_at(),
             CompilerBuiltin::StringCodepointAt => self.code_string_codepoint_at(),
@@ -547,6 +599,8 @@ impl<'a> Generator<'a> {
             | CompilerBuiltin::IntToI32
             | CompilerBuiltin::I64ToInt
             | CompilerBuiltin::IntToI64
+            | CompilerBuiltin::IntToInteger
+            | CompilerBuiltin::IntegerToInt
             | CompilerBuiltin::F32ToFloat
             | CompilerBuiltin::FloatToF32
             | CompilerBuiltin::F64ToFloat
@@ -592,11 +646,11 @@ impl<'a> Generator<'a> {
             | CompilerBuiltin::MemoryLoadU32
             | CompilerBuiltin::MemoryLoadI64
             | CompilerBuiltin::MemoryStoreU32
-            | CompilerBuiltin::MemoryStoreI64 => self.code_builtin_inline(builtin),
+            | CompilerBuiltin::MemoryStoreI64 => self.code_builtin_inline(builtin, int),
         };
         self.wasm_module.funcs.get_mut(id).name = Some(builtin.name().to_string());
-        let _ = self.builtins.compiler.insert(builtin, id);
-        let _ = self.builtins.compiler_of.insert(id, builtin);
+        let _ = self.builtins.compiler.insert((builtin, int), id);
+        let _ = self.builtins.compiler_of.insert(id, (builtin, int));
         id
     }
 }

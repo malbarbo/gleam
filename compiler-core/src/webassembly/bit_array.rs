@@ -393,10 +393,11 @@ impl SegmentKind {
         }
     }
 
-    /// The type of the value of the segment.
-    pub(super) fn value_type(self) -> Arc<Type> {
+    /// The type of the value of the segment in the functions of the runtime,
+    /// whose `Int` is `int`.
+    pub(super) fn value_type(self, int: Arc<Type>) -> Arc<Type> {
         match self {
-            SegmentKind::Int(_) => type_::int(),
+            SegmentKind::Int(_) => int,
             SegmentKind::Float(_) => type_::float(),
             SegmentKind::Bits => type_::bit_array(),
             SegmentKind::String(_) => type_::string(),
@@ -620,7 +621,7 @@ impl Generator<'_> {
         let extend = self.function_runtime(
             BIT_ARRAY_MODULE,
             "bit_array_extend",
-            vec![type_::bit_array(), type_::int()],
+            vec![type_::bit_array(), self.machine_int()],
             type_::bit_array(),
         );
         let _ = instructions
@@ -656,20 +657,24 @@ impl Generator<'_> {
         position(self, instructions);
         for part in parts {
             let (name, takes_size) = part.kind.write_function();
-            let mut arguments = vec![words_type(), type_::int(), part.kind.value_type()];
+            let int = self.machine_int();
+            let mut arguments = vec![words_type(), int.clone(), part.kind.value_type(int.clone())];
             let _ = match part.value {
                 SegmentValue::Local(local) => instructions.local_get(local),
                 SegmentValue::Global(global) => instructions.global_as_non_null(global),
             };
+            if let SegmentKind::Int(_) = part.kind {
+                self.int_to_machine(instructions, self.context_int());
+            }
             if takes_size {
-                arguments.push(type_::int());
+                arguments.push(int.clone());
                 push_size(instructions, part.size);
             }
             if let Some(endianness) = part.kind.endianness() {
                 arguments.push(type_::bool());
                 push_is_little(instructions, endianness);
             }
-            let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, type_::int());
+            let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, int);
             let _ = instructions.call(id);
         }
     }
@@ -683,7 +688,7 @@ impl Generator<'_> {
         let id = self.function_runtime(
             BIT_ARRAY_MODULE,
             "bit_array_from_bytes",
-            vec![bytes_type, type_::int()],
+            vec![bytes_type, self.machine_int()],
             type_::bit_array(),
         );
         self.bit_arrays.from_bytes = Some(id);
@@ -823,13 +828,14 @@ impl Generator<'_> {
             // A product that does not fit in the `Int` is computed when the
             // program runs, so it fails or wraps as a size from a variable
             // does.
-            if self.base.int.fits(&product) {
+            if self.context_int().fits(&product) {
                 return Some(SizeOption::Literal(product));
             }
         }
         let local = self.wasm_local(self.base.int.val_type());
         evaluate(self, instructions, size);
         self.multiply_by_unit(instructions, segment.unit(), segment.location.start);
+        self.int_to_machine(instructions, self.context_int());
         let _ = instructions.local_set(local);
         Some(SizeOption::Local(local))
     }
@@ -842,7 +848,9 @@ impl Generator<'_> {
         start: u32,
     ) {
         if unit != 1 {
-            let _ = instructions.int_const(&unit.into());
+            let _ = instructions
+                .with_int(self.context_int())
+                .int_const(&unit.into());
             self.int_operation(instructions, IntOperation::Mul, start);
         }
     }
@@ -858,17 +866,17 @@ impl Generator<'_> {
     ) {
         let mut arguments = vec![];
         if let Some((value, kind)) = value {
-            arguments.push(kind.value_type());
+            arguments.push(kind.value_type(self.machine_int()));
             let _ = instructions.local_get(value);
         }
         if let Some(size) = size {
-            arguments.push(type_::int());
+            arguments.push(self.machine_int());
             let _ = match size {
                 SizeOption::Literal(size) => instructions.int_const(size),
                 SizeOption::Local(local) => instructions.local_get(*local),
             };
         }
-        let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, type_::int());
+        let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, self.machine_int());
         let _ = instructions.call(id);
     }
 

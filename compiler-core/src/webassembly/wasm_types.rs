@@ -271,7 +271,7 @@ impl<'a> Generator<'a> {
         } else if type_.is_utf_codepoint() {
             ValType::I32
         } else if type_.is_int() {
-            self.base.int.val_type()
+            self.base.program_int.val_type()
         } else if type_.is_float() {
             self.base.float.val_type()
         } else if type_.is_string() {

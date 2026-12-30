@@ -266,7 +266,7 @@ impl<'a> Generator<'a> {
     fn failure_location_types(&self) -> Vec<Arc<Type>> {
         let strings = if self.keeps_failures() { 3 } else { 1 };
         let mut types = vec![type_::string(); strings];
-        types.push(type_::int());
+        types.push(self.machine_int());
         types
     }
 

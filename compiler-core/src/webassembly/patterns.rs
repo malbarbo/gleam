@@ -33,7 +33,7 @@ pub(super) struct Fields<'a> {
 impl<'a> Generator<'a> {
     /// A new local for the value that `pattern` matches.
     pub(super) fn pattern_local(&mut self, pattern: &TypedPattern) -> LocalId {
-        self.named_local(&pattern.type_(), "pattern", pattern.location())
+        self.named_local(&self.pattern_type(pattern), "pattern", pattern.location())
     }
 
     /// Whether matching `pattern` can fail. A `let` without `assert` can
@@ -164,6 +164,7 @@ impl<'a> Generator<'a> {
             }
             Pattern::Int { int_value, .. } => {
                 let _ = instructions
+                    .with_int(self.context_int())
                     .int_const(int_value)
                     .int_ne()
                     .br_if(match_.fail_target);
@@ -188,7 +189,7 @@ impl<'a> Generator<'a> {
                 self.match_list(instructions, match_, pattern, elements, tail);
             }
             Pattern::Tuple { elements, .. } => {
-                let types = elements.iter().map(|e| e.type_()).collect_vec();
+                let types = elements.iter().map(|e| self.pattern_type(e)).collect_vec();
                 let record = self.tuple_record(types);
                 let value = self.pattern_local(pattern);
                 let _ = instructions.local_set(value).patterns(

@@ -4,7 +4,7 @@
 //! Types and functions of the runtime written in Gleam, reached through
 //! externals of the `"builtins"` module.
 
-use super::{run_wasm, run_wasm_in};
+use super::run_wasm;
 use crate::webassembly::runtime::RUNTIME_PACKAGE;
 
 pub(super) const DICT: &str = r#"
@@ -320,22 +320,24 @@ pub fn main() {
     );
 }
 
+const ARRAY: &str = r#"
+@external(webassembly, "builtins", "Array")
+pub type Array(a)
+
+@external(webassembly, "builtins", "array_from_list")
+pub fn from_list(list: List(a)) -> Array(a)
+"#;
+
 /// An `Array` is an array, as a tuple, with its elements cast too. Only the
-/// runtime has arrays, so the modules are in its package.
+/// runtime has arrays, so the module that creates them is in its package.
 #[test]
 fn dynamic_of_arrays() {
-    let result = run_wasm_in(
-        RUNTIME_PACKAGE,
+    let result = run_wasm(
         r##"
+import array.{from_list}
 import dict
 import dynamic
 import dynamic_dict
-
-@external(webassembly, "builtins", "Array")
-type Array(a)
-
-@external(webassembly, "builtins", "array_from_list")
-fn from_list(list: List(a)) -> Array(a)
 
 pub fn main() {
   let assert "Tuple" = dynamic.kind(dynamic.cast(from_list([1, 2])))
@@ -398,11 +400,11 @@ fn range(i: Int, acc: List(Int)) -> List(Int) {
 }
 "##,
         vec![
-            (RUNTIME_PACKAGE, "dict", DICT),
-            (RUNTIME_PACKAGE, "dynamic", super::DYNAMIC),
-            (RUNTIME_PACKAGE, "dynamic_dict", DYNAMIC_DICT),
+            (RUNTIME_PACKAGE, "array", ARRAY),
+            (super::TEST_PACKAGE, "dict", DICT),
+            (super::TEST_PACKAGE, "dynamic", super::DYNAMIC),
+            (super::TEST_PACKAGE, "dynamic_dict", DYNAMIC_DICT),
         ],
-        super::wasm_config(crate::config::WasmInt::I32, crate::config::WasmFloat::F64),
     );
     assert!(
         result.status.success(),

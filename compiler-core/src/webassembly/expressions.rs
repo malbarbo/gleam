@@ -104,7 +104,9 @@ impl<'a> Generator<'a> {
                 self.panic(instructions, scope, Failure::Panic, location.start, message);
             }
             TypedExpr::Int { int_value, .. } => {
-                let _ = instructions.int_const(int_value);
+                let _ = instructions
+                    .with_int(self.context_int())
+                    .int_const(int_value);
             }
             TypedExpr::Float { value, .. } => {
                 let _ = instructions.float_const(value);
@@ -194,8 +196,9 @@ impl<'a> Generator<'a> {
                 location, value, ..
             } => {
                 let _ = instructions
-                    .int_const(&0.into())
-                    .expression(self, scope, value);
+                    .with_int(self.context_int())
+                    .int_const(&0.into());
+                let _ = instructions.expression(self, scope, value);
                 self.int_operation(instructions, IntOperation::Sub, location.start);
             }
             TypedExpr::NegateBool { value, .. } => {
@@ -437,21 +440,22 @@ impl<'a> Generator<'a> {
         arguments: &[TypedCallArg],
         tail: bool,
     ) {
-        let Some(builtin) = self.builtins.compiler_of(id) else {
+        let Some((builtin, int)) = self.builtins.compiler_of(id) else {
             let _ = instructions
                 .expressions(self, scope, arguments.iter().map(|arg| &arg.value))
                 .call_maybe_tail(id, tail);
             return;
         };
-        if self.builtin_with_locals(instructions, scope, builtin, arguments) {
+        if self.builtin_with_locals(instructions, scope, builtin, int, arguments) {
             return;
         }
         for (index, arg) in arguments.iter().enumerate() {
             let _ = instructions
                 .expression(self, scope, &arg.value)
+                .with_int(int)
                 .builtin_argument(builtin, index);
         }
-        if !instructions.builtin_inline(builtin) {
+        if !instructions.with_int(int).builtin_inline(builtin) {
             let _ = instructions.call_maybe_tail(id, tail);
         }
     }

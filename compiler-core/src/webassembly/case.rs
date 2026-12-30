@@ -237,7 +237,7 @@ impl<'a> Generator<'a> {
                 self.push_local_variable(instructions, scope, name, *definition_location);
             }
             ClauseGuard::TupleIndex { tuple, index, .. } => {
-                let types = tuple.type_().tuple_types().expect("tuple type");
+                let types = self.guard_type(tuple).tuple_types().expect("tuple type");
                 let record = self.tuple_record(types);
                 let _ = instructions
                     .clause_guard(self, scope, tuple)
@@ -248,7 +248,7 @@ impl<'a> Generator<'a> {
             } => {
                 let index = index.expect("FieldAccess index");
                 let _ = instructions.clause_guard(self, scope, container);
-                self.record_field_get(instructions, &container.type_(), index);
+                self.record_field_get(instructions, &self.guard_type(container), index);
             }
             ClauseGuard::ModuleSelect {
                 label,

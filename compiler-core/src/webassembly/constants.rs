@@ -12,6 +12,8 @@ pub(super) enum WasmConst {
     Global { dest: GlobalId, src: GlobalId },
     Constant {
         global_id: GlobalId,
+        /// The module of the constant.
+        module: EcoString,
         value: Box<TypedConstant>,
     },
 }
@@ -74,7 +76,9 @@ impl<'a> Generator<'a> {
         for (module, name) in constants_used(&module_constant.value) {
             let _ = self.constant_global(&module, &name);
         }
-        let global = self.create_constant(module_constant);
+        let global = self.in_function(FunctionContext::outside(module), |s| {
+            s.create_constant(module_constant)
+        });
         let name = &module_constant.name;
         if *module == self.program.module.name && module_constant.publicity.is_public() {
             self.export_public(name, global);
@@ -116,8 +120,8 @@ impl<'a> Generator<'a> {
         match &*module_constant.value {
             Constant::Int { int_value, .. } => self.add_global(
                 const_name,
-                self.base.int.val_type(),
-                self.base.int.int_const(int_value),
+                self.context_int().val_type(),
+                self.context_int().int_const(int_value),
                 false,
             ),
             Constant::Float { value, .. } => self.add_global(
@@ -241,7 +245,9 @@ impl<'a> Generator<'a> {
     ) {
         match const_ {
             Constant::Int { int_value, .. } => {
-                let _ = instructions.int_const(int_value);
+                let _ = instructions
+                    .with_int(self.context_int())
+                    .int_const(int_value);
             }
             Constant::Float { value, .. } => {
                 let _ = instructions.float_const(value);
@@ -268,7 +274,7 @@ impl<'a> Generator<'a> {
                 );
             }
             Constant::Tuple { elements, .. } => {
-                let types = elements.iter().map(|e| e.type_()).collect_vec();
+                let types = elements.iter().map(|e| self.constant_type(e)).collect_vec();
                 let record = self.tuple_record(types);
                 let _ = instructions
                     .constants(self, scope, record.stored(elements))
@@ -431,6 +437,7 @@ impl<'a> Generator<'a> {
         let global_id = self.add_const_at_start(&module_constant.name, val_type);
         self.consts.push(WasmConst::Constant {
             global_id,
+            module: self.context.module.clone(),
             value: module_constant.value.clone(),
         });
         global_id
@@ -464,10 +471,15 @@ impl<'a> Generator<'a> {
                 WasmConst::Global { dest, src } => {
                     let _ = instructions.global_get(src).global_set(dest);
                 }
-                WasmConst::Constant { global_id, value } => {
-                    let _ = instructions
-                        .constant(self, &Scope::default(), &value)
-                        .global_set(global_id);
+                WasmConst::Constant {
+                    global_id,
+                    module,
+                    value,
+                } => {
+                    self.in_function(FunctionContext::outside(&module), |s| {
+                        let _ = instructions.constant(s, &Scope::default(), &value);
+                    });
+                    let _ = instructions.global_set(global_id);
                 }
             }
         }

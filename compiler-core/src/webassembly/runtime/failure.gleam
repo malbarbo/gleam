@@ -7,6 +7,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 import builtins/array.{type Array, array_to_list}
+import builtins/base.{type Integer, int_to_integer}
 import builtins/dynamic.{
   type Dynamic, dynamic_array, dynamic_int, dynamic_nil, dynamic_string, map,
 }
@@ -104,7 +105,7 @@ pub fn failure_view(
   expression: fn(Asserted) -> c,
   int_overflow: c,
   stack_overflow: c,
-  with: fn(c, String, String, String, Int, Result(String, Nil)) -> v,
+  with: fn(c, String, String, String, Integer, Result(String, Nil)) -> v,
 ) -> v {
   let Failure(cause:, file:, module:, function:, line:, message:) = failure
   let cause = case cause {
@@ -120,7 +121,7 @@ pub fn failure_view(
     IntOverflow -> int_overflow
     StackOverflow -> stack_overflow
   }
-  with(cause, file, module, function, line, message)
+  with(cause, file, module, function, int_to_integer(line), message)
 }
 
 /// Opens `asserted`: `evaluated` takes the value and whether the expression
@@ -182,10 +183,14 @@ pub fn failure_to_dynamic(failure: Failure) -> Dynamic {
     dynamic_string(file),
     dynamic_string(module),
     dynamic_string(function),
-    dynamic_int(line),
+    dynamic_machine_int(line),
     dynamic_string(message_or_default(message, kind)),
     cause_details(cause),
   ])
+}
+
+fn dynamic_machine_int(value: Int) -> Dynamic {
+  dynamic_int(int_to_integer(value))
 }
 
 fn cause_details(cause: Cause) -> Dynamic {
@@ -193,16 +198,16 @@ fn cause_details(cause: Cause) -> Dynamic {
     LetAssert(value:, start:, end:, pattern_start:, pattern_end:) ->
       dynamic_array([
         value,
-        dynamic_int(start),
-        dynamic_int(end),
-        dynamic_int(pattern_start),
-        dynamic_int(pattern_end),
+        dynamic_machine_int(start),
+        dynamic_machine_int(end),
+        dynamic_machine_int(pattern_start),
+        dynamic_machine_int(pattern_end),
       ])
     Assert(assertion:, start:, end:, expression_start:) ->
       dynamic_array([
-        dynamic_int(start),
-        dynamic_int(end),
-        dynamic_int(expression_start),
+        dynamic_machine_int(start),
+        dynamic_machine_int(end),
+        dynamic_machine_int(expression_start),
         ..assertion_details(assertion)
       ])
     Panic | Todo | IntOverflow | StackOverflow -> dynamic_nil()
@@ -237,8 +242,8 @@ fn asserted_details(asserted: Asserted) -> Dynamic {
   dynamic_array([
     dynamic_string(kind),
     value,
-    dynamic_int(asserted.start),
-    dynamic_int(asserted.end),
+    dynamic_machine_int(asserted.start),
+    dynamic_machine_int(asserted.end),
   ])
 }
 

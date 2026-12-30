@@ -19,6 +19,7 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 import builtins/array.{array_to_list}
+import builtins/base.{type Integer, int_to_integer, integer_to_int}
 import builtins/bit_array.{type Bits, type Words, bit_array_never_extended}
 import builtins/dict.{type Dict, dict_fold, dict_insert, dict_new}
 import builtins/dynamic.{
@@ -40,12 +41,16 @@ type F64
 
 // -- Scalars ------------------------------------------------------------------
 
-pub fn js_int(value: Int) -> JsValue {
-  number(float_to_f64(int_to_float(value)))
+pub fn js_int(value: Integer) -> JsValue {
+  number(float_to_f64(int_to_float(integer_to_int(value))))
 }
 
 /// The integer part of the number `value`; `0` when it is not a number.
-pub fn js_int_from(value: JsValue) -> Int {
+pub fn js_int_from(value: JsValue) -> Integer {
+  int_to_integer(machine_int_from(value))
+}
+
+fn machine_int_from(value: JsValue) -> Int {
   truncate(f64_to_float(to_number(value)))
 }
 
@@ -78,11 +83,11 @@ pub fn js_nil_from(_value: JsValue) -> Nil {
 }
 
 pub fn js_utf_codepoint(value: UtfCodepoint) -> JsValue {
-  codepoint(js_int(utf_codepoint_to_int(value)))
+  codepoint(js_int(int_to_integer(utf_codepoint_to_int(value))))
 }
 
 pub fn js_utf_codepoint_from(value: JsValue) -> UtfCodepoint {
-  unsafe_int_to_utf_codepoint(js_int_from(codepoint_value(value)))
+  unsafe_int_to_utf_codepoint(machine_int_from(codepoint_value(value)))
 }
 
 // -- Strings and bit arrays ---------------------------------------------------

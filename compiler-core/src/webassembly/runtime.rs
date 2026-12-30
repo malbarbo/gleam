@@ -38,6 +38,7 @@ use crate::{
 /// The package of the runtime modules.
 pub(super) const RUNTIME_PACKAGE: &str = "gleam_wasm_runtime";
 
+pub(super) const BASE_MODULE: &str = "builtins/base";
 pub(super) const ARRAY_MODULE: &str = "builtins/array";
 pub(super) const BIT_ARRAY_MODULE: &str = "builtins/bit_array";
 pub(super) const DICT_MODULE: &str = "builtins/dict";
@@ -50,7 +51,7 @@ pub(super) const STRING_TREE_MODULE: &str = "builtins/string_tree";
 /// The modules of the runtime, in an order where a module comes after the
 /// modules it imports.
 const SOURCES: &[(&str, &str)] = &[
-    ("builtins/base", include_str!("runtime/base.gleam")),
+    (BASE_MODULE, include_str!("runtime/base.gleam")),
     (ARRAY_MODULE, include_str!("runtime/array.gleam")),
     (DICT_MODULE, include_str!("runtime/dict.gleam")),
     (
@@ -296,7 +297,7 @@ impl<'a> Generator<'a> {
         let hooks = runtime_type.hooks();
         let (name, params, return_) = match hook {
             Hook::Equal => (hooks.equal, vec![type_.clone(); 2], type_::bool()),
-            Hook::Hash => (hooks.hash, vec![type_.clone()], type_::int()),
+            Hook::Hash => (hooks.hash, vec![type_.clone()], self.machine_int()),
             Hook::Inspect => (hooks.inspect, vec![type_.clone()], type_::string()),
         };
         self.function_named(&module.into(), &name.into(), &type_::fn_(params, return_))

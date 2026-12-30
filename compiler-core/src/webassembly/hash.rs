@@ -39,25 +39,29 @@ impl Instructions<'_, '_> {
 }
 
 impl<'a> Generator<'a> {
-    /// The `hash` external with the type `fn(T) -> Int`.
-    pub(super) fn function_hash_external(&mut self, fn_type: &Arc<Type>) -> FunctionId {
+    /// The `hash` external with the type `fn(T) -> Int`, for the `Int` `int`.
+    pub(super) fn function_hash_external(
+        &mut self,
+        fn_type: &Arc<Type>,
+        int: WasmInt,
+    ) -> FunctionId {
         let arg_type = only_param(fn_type);
         let generated =
-            GeneratedFunction::HashExternal(self.val_type(&arg_type), TypeKey::new(&arg_type));
-        self.function_generated(generated, |s| s.code_hash_external(&arg_type))
+            GeneratedFunction::HashExternal(self.val_type(&arg_type), int, TypeKey::new(&arg_type));
+        self.function_generated(generated, |s| s.code_hash_external(&arg_type, int))
     }
 
-    fn code_hash_external(&mut self, arg_type: &Arc<Type>) -> FunctionId {
+    fn code_hash_external(&mut self, arg_type: &Arc<Type>, int: WasmInt) -> FunctionId {
         let hash = self.hash_method(arg_type);
         let arg_vt = self.val_type(arg_type);
-        let int_vt = self.base.int.val_type();
+        let int_vt = int.val_type();
         // params
         let value = self.wasm_local(arg_vt);
         let mut function = Function::new(self, "_hash", &[value], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.push_hash(&mut instructions, hash);
-        let _ = instructions.i32_to_int();
+        let _ = instructions.with_int(int).i32_to_int();
         function.finish(self)
     }
 
@@ -114,7 +118,7 @@ impl<'a> Generator<'a> {
     pub(super) fn hash_method(&mut self, type_: &Arc<Type>) -> HashMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return HashMethod::Number(self.base.int.number()),
+            ValueKind::Int => return HashMethod::Number(self.base.program_int.number()),
             ValueKind::Float => return HashMethod::Number(self.base.float.number()),
             ValueKind::Number(number) => return HashMethod::Number(number),
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => {

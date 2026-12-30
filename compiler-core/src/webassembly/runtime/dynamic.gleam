@@ -21,13 +21,14 @@ import builtins/array.{
   type Array, array_from_list, array_get, array_size, array_to_list,
 }
 import builtins/base.{
-  bitwise_exclusive_or, hash, inspect, low_32_bits, reverse_and_prepend,
+  type Integer, bitwise_exclusive_or, hash, inspect, int_to_integer,
+  integer_to_int, low_32_bits, reverse_and_prepend,
 }
 import builtins/bit_array.{type Bits}
 import builtins/dict.{type Dict}
 
 pub type Dynamic {
-  DInt(Int)
+  DInt(Integer)
   DFloat(Float)
   DString(String)
   DBool(Bool)
@@ -98,7 +99,7 @@ pub fn dynamic_float(value: Float) -> Dynamic {
   DFloat(value)
 }
 
-pub fn dynamic_int(value: Int) -> Dynamic {
+pub fn dynamic_int(value: Integer) -> Dynamic {
   DInt(value)
 }
 
@@ -212,10 +213,10 @@ pub fn dynamic_no_index(
 // standard library calls it only after it has checked the variant, so another
 // variant is a bug of the library.
 
-pub fn dynamic_to_int(value: Dynamic) -> Int {
+pub fn dynamic_to_int(value: Dynamic) -> Integer {
   case value {
     DInt(value) -> value
-    DUtfCodepoint(value) -> utf_codepoint_to_int(value)
+    DUtfCodepoint(value) -> int_to_integer(utf_codepoint_to_int(value))
     _ -> panic as "dynamic_unsafe_cast to Int of another value"
   }
 }
@@ -279,16 +280,20 @@ pub fn dynamic_index(
         Error(Nil), DInt(_) -> Error("Indexable")
         Error(Nil), _ -> Error("Dict")
       }
-    DList(items), DInt(index) if index >= 0 && index < indexable_items ->
-      case at(items, index) {
-        Ok(item) -> Ok(Ok(item))
-        Error(Nil) -> Error("Indexable")
+    DList(items), DInt(index) -> {
+      let index = integer_to_int(index)
+      case index < indexable_items, at(items, index) {
+        True, Ok(item) -> Ok(Ok(item))
+        _, _ -> Error("Indexable")
       }
-    DArray(items), DInt(index) ->
+    }
+    DArray(items), DInt(index) -> {
+      let index = integer_to_int(index)
       case index >= 0 && index < array_size(items) {
         True -> Ok(Ok(array_get(items, index)))
         False -> Ok(Error(Nil))
       }
+    }
     _, DInt(_) -> Error("Indexable")
     _, _ -> Error("Dict")
   }
@@ -310,7 +315,7 @@ fn at(items: List(a), index: Int) -> Result(a, Nil) {
 /// they come as functions that make them.
 pub fn dynamic_view(
   data: Dynamic,
-  int: fn(Int) -> v,
+  int: fn(Integer) -> v,
   float: fn(Float) -> v,
   string: fn(String) -> v,
   bool: fn(Bool) -> v,
@@ -321,7 +326,7 @@ pub fn dynamic_view(
   list: fn(List(Dynamic)) -> v,
   dict: fn(fn() -> Result(#(Dynamic, Dynamic, Dynamic), Nil)) -> v,
   record: fn(String, String, String, List(String), List(Dynamic), Bool) -> v,
-  function: fn(Int) -> v,
+  function: fn(Integer) -> v,
   external: fn(String, String) -> v,
 ) -> v {
   case data {
@@ -352,7 +357,7 @@ pub fn dynamic_view(
             array_to_list(fields),
             is_opaque,
           )
-        RFunction(arity) -> function(arity)
+        RFunction(arity) -> function(int_to_integer(arity))
         RExternal(module, name) -> external(module, name)
       }
   }
@@ -373,7 +378,7 @@ pub fn dynamic_equal(a: Dynamic, b: Dynamic) -> Bool {
     DBitArray(x), DBitArray(y) -> x == y
     DUtfCodepoint(x), DUtfCodepoint(y) -> x == y
     DUtfCodepoint(x), DInt(y) | DInt(y), DUtfCodepoint(x) ->
-      utf_codepoint_to_int(x) == y
+      int_to_integer(utf_codepoint_to_int(x)) == y
     DList(xs), DList(ys) -> xs == ys
     DArray(xs), DArray(ys) -> xs == ys
     DDict(x), DDict(y) -> x == y
@@ -392,7 +397,7 @@ pub fn dynamic_hash(value: Dynamic) -> Int {
     DBool(x) -> mix(4, hash(x))
     DNil -> 5
     DBitArray(x) -> mix(10, hash(x))
-    DUtfCodepoint(x) -> mix(1, hash(utf_codepoint_to_int(x)))
+    DUtfCodepoint(x) -> mix(1, hash(int_to_integer(utf_codepoint_to_int(x))))
     DList(xs) -> mix(6, hash(xs))
     DArray(xs) -> mix(7, hash(xs))
     DDict(x) -> mix(8, hash(x))

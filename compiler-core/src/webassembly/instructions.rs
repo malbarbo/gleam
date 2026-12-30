@@ -93,7 +93,10 @@ struct Calls {
 /// of the module are generated.
 #[derive(Clone, Copy)]
 pub(super) struct BaseTypes {
+    /// The machine `Int`, see `ints`.
     pub(super) int: WasmInt,
+    /// The `Int` of the program.
+    pub(super) program_int: WasmInt,
     pub(super) float: WasmFloat,
     pub(super) bytes: BytesType,
     /// The bytes of bit arrays.
@@ -155,6 +158,16 @@ impl<'a, 'b> Instructions<'a, 'b> {
         match &self.seq {
             SeqRef::Owned(s) => s.id(),
             SeqRef::Borrowed(s) => s.id(),
+        }
+    }
+
+    /// The same instructions, where an `Int` has the width `int`.
+    pub(super) fn with_int(&mut self, int: WasmInt) -> Instructions<'_, 'b> {
+        Instructions {
+            base: BaseTypes { int, ..self.base },
+            memory: self.memory,
+            calls: self.calls.clone(),
+            seq: SeqRef::Borrowed(self.seq.as_mut()),
         }
     }
 

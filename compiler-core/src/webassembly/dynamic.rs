@@ -432,7 +432,7 @@ impl<'a> Generator<'a> {
                     GeneratedFunction::DynamicHash(self.base.int.val_type(), key.clone()),
                     |s| s.code_dynamic_hash(type_),
                 ),
-                type_::fn_(vec![any_ref.clone()], type_::int()),
+                type_::fn_(vec![any_ref.clone()], self.machine_int()),
             ),
             (
                 self.function_generated(
@@ -601,7 +601,7 @@ impl<'a> Generator<'a> {
             let function = self.function_runtime(
                 DYNAMIC_MODULE,
                 "dynamic_function",
-                vec![type_::int()],
+                vec![self.machine_int()],
                 reflection_type(),
             );
             let _ = instructions

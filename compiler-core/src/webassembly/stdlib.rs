@@ -43,6 +43,14 @@ impl Instructions<'_, '_> {
             B::IntToI32 | B::UnsafeIntToUtfCodepoint => self.int_to_i32(),
             B::I64ToInt => self.i64_to_int(),
             B::IntToI64 => self.int_to_i64(),
+            B::IntToInteger => match self.base.program_int {
+                WasmInt::I32 => self.int_to_i32(),
+                WasmInt::I64 => self.int_to_i64(),
+            },
+            B::IntegerToInt => match self.base.program_int {
+                WasmInt::I32 => self.i32_to_int(),
+                WasmInt::I64 => self.i64_to_int(),
+            },
             B::F32ToFloat => self.f32_to_float(),
             B::FloatToF32 => self.float_to_f32(),
             B::F64ToFloat => self.f64_to_float(),
@@ -216,7 +224,7 @@ impl Instructions<'_, '_> {
 }
 
 impl<'a> Generator<'a> {
-    /// The call of `builtin` with `arguments` in place, if it needs locals for
+    /// The call of `builtin`, of the `Int` `int`, with `arguments` in place, if it needs locals for
     /// them, which `builtin_inline` has not. Returns `false`, with nothing
     /// emitted, for the other ones.
     pub(super) fn builtin_with_locals(
@@ -224,6 +232,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         builtin: CompilerBuiltin,
+        int: WasmInt,
         arguments: &[TypedCallArg],
     ) -> bool {
         use CompilerBuiltin as B;
@@ -252,14 +261,15 @@ impl<'a> Generator<'a> {
         };
         let _ = instructions.expression(self, scope, &x.value);
         if let TypedExpr::Int { int_value, .. } = &n.value {
-            let _ = instructions.int_shift_by(shift, int_value);
+            let _ = instructions.with_int(int).int_shift_by(shift, int_value);
         } else {
-            let value = self.wasm_local(self.base.int.val_type());
-            let amount = self.wasm_local(self.base.int.val_type());
+            let value = self.wasm_local(int.val_type());
+            let amount = self.wasm_local(int.val_type());
             let _ = instructions
                 .local_set(value)
                 .expression(self, scope, &n.value)
                 .local_set(amount)
+                .with_int(int)
                 .int_shift(shift, value, amount);
         }
         true
@@ -267,16 +277,21 @@ impl<'a> Generator<'a> {
 
     /// A builtin that `builtin_inline` emits, as a function to call it as a
     /// value.
-    pub(super) fn code_builtin_inline(&mut self, builtin: CompilerBuiltin) -> FunctionId {
+    pub(super) fn code_builtin_inline(
+        &mut self,
+        builtin: CompilerBuiltin,
+        int: WasmInt,
+    ) -> FunctionId {
         let (params, result) = builtin.type_();
         let params: Vec<_> = params
             .iter()
-            .map(|type_| self.builtin_val_type(type_))
+            .map(|type_| self.builtin_val_type(type_, int))
             .collect();
         let params = self.wasm_locals(&params);
-        let result = self.builtin_val_type(&result);
+        let result = self.builtin_val_type(&result, int);
         let mut function = Function::new(self, builtin.name(), &params, &[result]);
         let mut instructions = function.extend_instructions(self);
+        let mut instructions = instructions.with_int(int);
         for (index, param) in params.into_iter().enumerate() {
             let _ = instructions
                 .local_get(param)
@@ -287,8 +302,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Shifts by any amount, see `Instructions::int_shift`.
-    pub(super) fn code_int_shift(&mut self, shift: Shift) -> FunctionId {
-        let int_vt = self.base.int.val_type();
+    pub(super) fn code_int_shift(&mut self, shift: Shift, int: WasmInt) -> FunctionId {
+        let int_vt = int.val_type();
         // params
         let x = self.wasm_local(int_vt); // Int
         let n = self.wasm_local(int_vt); // Int
@@ -297,17 +312,20 @@ impl<'a> Generator<'a> {
             Shift::Right => "_int_bitwise_shift_right",
         };
         let mut function = Function::new(self, name, &[x, n], &[int_vt]);
-        let _ = function.extend_instructions(self).int_shift(shift, x, n);
+        let _ = function
+            .extend_instructions(self)
+            .with_int(int)
+            .int_shift(shift, x, n);
         function.finish(self)
     }
 
-    pub(super) fn code_float_round(&mut self) -> FunctionId {
-        let int_vt = self.base.int.val_type();
+    pub(super) fn code_float_round(&mut self, int: WasmInt) -> FunctionId {
+        let int_vt = int.val_type();
         let x = self.wasm_local(self.base.float.val_type());
         let mut function = Function::new(self, "_float_round", &[x], &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         self.push_float_rounded(&mut instructions, x);
-        let _ = instructions.float_to_int_sat();
+        let _ = instructions.with_int(int).float_to_int_sat();
         function.finish(self)
     }
 

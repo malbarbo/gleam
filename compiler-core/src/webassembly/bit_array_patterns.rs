@@ -103,12 +103,12 @@ impl Generator<'_> {
                 "bit_array_read_int",
                 vec![
                     type_::bit_array(),
-                    type_::int(),
-                    type_::int(),
+                    self.machine_int(),
+                    self.machine_int(),
                     type_::bool(),
                     type_::bool(),
                 ],
-                type_::int(),
+                self.machine_int(),
             );
             push_read_arguments(instructions, matching, size);
             let _ = instructions
@@ -122,7 +122,7 @@ impl Generator<'_> {
             let match_ = self.function_runtime(
                 BIT_ARRAY_MODULE,
                 "bit_array_match",
-                vec![type_::bit_array(), type_::int(), type_::bit_array()],
+                vec![type_::bit_array(), self.machine_int(), type_::bit_array()],
                 type_::bool(),
             );
             let global = self.bit_array_global(bits);
@@ -160,7 +160,7 @@ impl Generator<'_> {
             return;
         }
         if let Pattern::Int { int_value, .. } = value
-            && !self.base.int.fits(int_value)
+            && !self.context_int().fits(int_value)
         {
             // No bits that are read are the value.
             let _ = instructions.br(matching.match_.fail_target);
@@ -292,7 +292,7 @@ impl Generator<'_> {
             }
         }
         push_read_arguments(instructions, matching, size);
-        let mut arguments = vec![type_::bit_array(), type_::int(), type_::int()];
+        let mut arguments = vec![type_::bit_array(), self.machine_int(), self.machine_int()];
         if let Some(endianness) = kind.endianness() {
             arguments.push(type_::bool());
             push_is_little(instructions, endianness);
@@ -301,8 +301,16 @@ impl Generator<'_> {
             arguments.push(type_::bool());
             let _ = instructions.bool_const(segment.signed());
         }
-        let read = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, kind.value_type());
+        let read = self.function_runtime(
+            BIT_ARRAY_MODULE,
+            name,
+            arguments,
+            kind.value_type(self.machine_int()),
+        );
         let _ = instructions.call(read);
+        if let SegmentKind::Int(_) = kind {
+            self.machine_to_int(instructions, self.context_int());
+        }
         if let SegmentKind::Float(_) = kind {
             // It is finite when subtracting it from itself gives 0.
             let float = self.wasm_local(self.base.float.val_type());
@@ -355,13 +363,13 @@ impl Generator<'_> {
             Encoding::Utf16(_) => "bit_array_read_codepoint_utf16",
             Encoding::Utf32(_) => "bit_array_read_codepoint_utf32",
         };
-        let mut arguments = vec![type_::bit_array(), type_::int()];
+        let mut arguments = vec![type_::bit_array(), self.machine_int()];
         push_bits_at(instructions, matching);
         if let Some(endianness) = encoding.endianness() {
             arguments.push(type_::bool());
             push_is_little(instructions, endianness);
         }
-        let read = self.function_runtime(BIT_ARRAY_MODULE, read, arguments, type_::int());
+        let read = self.function_runtime(BIT_ARRAY_MODULE, read, arguments, self.machine_int());
         let codepoint = self.wasm_local(self.base.int.val_type());
         let _ = instructions
             .call(read)
@@ -415,6 +423,7 @@ impl Generator<'_> {
         let local = self.wasm_local(self.base.int.val_type());
         self.push_bit_array_size(instructions, &matching.match_.scope, size);
         self.multiply_by_unit(instructions, unit, size.location().start);
+        self.int_to_machine(instructions, self.context_int());
         let _ = instructions
             .local_tee(local)
             .int_const(&0.into())
@@ -432,7 +441,9 @@ impl Generator<'_> {
     ) {
         match size {
             BitArraySize::Int { int_value, .. } => {
-                let _ = instructions.int_const(int_value);
+                let _ = instructions
+                    .with_int(self.context_int())
+                    .int_const(int_value);
             }
             BitArraySize::Variable {
                 name, constructor, ..
@@ -475,25 +486,32 @@ impl Generator<'_> {
                         return self.int_operation(instructions, IntOperation::Mul, location.start);
                     }
                     IntOperator::Divide => {
-                        let dividend = self.wasm_local(self.base.int.val_type());
-                        let divisor = self.wasm_local(self.base.int.val_type());
+                        let [dividend, divisor] = self.size_division_locals();
                         let operation = IntOperation::Div { dividend, divisor };
                         return self.int_operation(instructions, operation, location.start);
                     }
                     IntOperator::Remainder => {
-                        let dividend = self.wasm_local(self.base.int.val_type());
-                        let divisor = self.wasm_local(self.base.int.val_type());
-                        instructions.int_rem(dividend, divisor)
+                        let [dividend, divisor] = self.size_division_locals();
+                        let _ = instructions
+                            .with_int(self.context_int())
+                            .int_rem(dividend, divisor);
+                        instructions
                     }
                 };
             }
         }
     }
 
+    /// The locals for the operands of a division of sizes.
+    fn size_division_locals(&mut self) -> [LocalId; 2] {
+        let val_type = self.context_int().val_type();
+        [self.wasm_local(val_type), self.wasm_local(val_type)]
+    }
+
     /// Returns `true` if an integer of `size` bits may not fit in an `Int`,
     /// `false` otherwise.
     fn size_may_not_fit(&self, size: SegmentSize, signed: bool) -> bool {
-        let int_bits = self.base.int.bits() as u64;
+        let int_bits = self.context_int().bits() as u64;
         match size {
             SegmentSize::Constant(size) if signed => size > int_bits,
             SegmentSize::Constant(size) => size >= int_bits,
@@ -517,16 +535,16 @@ impl Generator<'_> {
             "bit_array_int_fits",
             vec![
                 type_::bit_array(),
-                type_::int(),
-                type_::int(),
+                self.machine_int(),
+                self.machine_int(),
                 type_::bool(),
                 type_::bool(),
-                type_::int(),
+                self.machine_int(),
             ],
             type_::bool(),
         );
         push_read_arguments(instructions, matching, size);
-        let width = instructions.int_bits() - 1;
+        let width = self.context_int().bits() - 1;
         push_is_little(instructions, endianness);
         let _ = instructions
             .bool_const(segment.signed())

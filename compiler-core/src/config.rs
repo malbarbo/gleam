@@ -931,7 +931,7 @@ pub enum WasmFailure {
     Exception,
 }
 
-#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Hash, Clone, Copy, Default)]
 pub enum WasmInt {
     #[serde(rename = "i32")]
     #[default]

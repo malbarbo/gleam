@@ -228,6 +228,7 @@ The operations of the wasm numbers, which wrap at their width with any
 |---|---|---|
 | `i32_to_int` / `i64_to_int` | `fn(I32) -> Int` / `fn(I64) -> Int` | sign-extended or wrapped to the width of `Int` |
 | `int_to_i32` / `int_to_i64` | `fn(Int) -> I32` / `fn(Int) -> I64` | wrapped or sign-extended |
+| `int_to_integer` / `integer_to_int` | `fn(Int) -> Integer` / `fn(Integer) -> Int` | only for the runtime, whose `Int` is a machine integer: between it and `Integer`, the `Int` of the program, section *Runtime in Gleam* |
 | `f32_to_float` / `f64_to_float` | `fn(F32) -> Float` / `fn(F64) -> Float` | to the nearest `Float` |
 | `float_to_f32` / `float_to_f64` | `fn(Float) -> F32` / `fn(Float) -> F64` | to the nearest number |
 

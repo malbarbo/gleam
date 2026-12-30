@@ -281,10 +281,14 @@ installed, and the build needs the target `wasm32-unknown-unknown`.
 
 ```sh
 cargo test -p gleam-core --lib webassembly  # the backend, after each change
+GLEAM_WASM_TWO_INTS=1 cargo test -p gleam-core --lib webassembly  # with two `Int`s
 cargo test -p gleam-core                    # the rest of the compiler
 make -C test/language webassembly           # the language, on node
 (cd builtins-wasm && cargo test)            # the runtime in Rust
 ```
+
+The second one gives the runtime an `Int` of another width than the one of the
+program, see `webassembly/ints.rs`, so taking one for the other fails. Run both.
 
 These show the warnings of the code of the upstream too. Look only for the
 ones of the backend, which has none:

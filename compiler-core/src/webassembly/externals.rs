@@ -268,6 +268,9 @@ impl<'a> Generator<'a> {
                 }
                 return self.validate_array_external(function, name, array_function);
             }
+            Implementation::Compiler(
+                CompilerBuiltin::IntToInteger | CompilerBuiltin::IntegerToInt,
+            ) if !self.program.is_runtime(&self.program.module.name) => return Err(unknown()),
             Implementation::Compiler(builtin) => {
                 return self.validate_builtin_external(function, name, builtin);
             }
@@ -347,6 +350,7 @@ impl<'a> Generator<'a> {
                     BuiltinType::Gleam(expected) => {
                         self.represent(expected).same_as(&self.represent(type_))
                     }
+                    BuiltinType::Integer => is_integer(type_),
                     BuiltinType::External(external) => {
                         self.external_val_type(type_)
                             == Some(self.wasm_external_val_type(*external))
@@ -354,6 +358,7 @@ impl<'a> Generator<'a> {
                 });
         let show = |type_: &BuiltinType| match type_ {
             BuiltinType::Gleam(type_) => self.type_pretty_name(type_),
+            BuiltinType::Integer => "Integer".into(),
             BuiltinType::External(external) => external.name().into(),
         };
         self.check_signature(function, name, is_valid, || {
@@ -372,7 +377,12 @@ impl<'a> Generator<'a> {
         runtime_function: &TypedFunction,
     ) -> Result<(), Error> {
         let external = self.represent(&function_type(function));
-        let runtime = function_type(runtime_function);
+        // Another module of the runtime declares it as the runtime does.
+        let runtime = if self.program.is_runtime(&self.program.module.name) {
+            function_type(runtime_function)
+        } else {
+            declared_type(&self.runtime_ints(), runtime_function)
+        };
         let is_valid = is_instance(&runtime, &external, &mut HashMap::new());
         self.check_signature(function, name, is_valid, || self.type_pretty_name(&runtime))
     }
@@ -435,23 +445,36 @@ impl<'a> Generator<'a> {
             }
         }
         let implementation = Implementation::of(fname).expect("a validated external function");
+        let in_runtime = self.program.is_runtime(module);
         match implementation {
             Implementation::Runtime => {
                 let (runtime_module, _) = self.program.runtime_function(fname);
-                self.function_runtime_external(&runtime_module, fname, required_type)
+                if in_runtime {
+                    self.function_runtime_external(&runtime_module, fname, required_type)
+                } else {
+                    self.function_runtime_declared(&runtime_module, fname, required_type)
+                }
             }
-            Implementation::Rust => self.function_rust_glue(fname, &function_type(function)),
+            Implementation::Rust => {
+                let type_ = function_type(function);
+                match self.module_ints(module) {
+                    Some(ints) => self.function_rust_glue(fname, &ints.type_(&type_)),
+                    None => self.function_rust_glue(fname, &type_),
+                }
+            }
             Implementation::Inspect => {
                 // The runtime shows a value with its own text, see `inspect` of
                 // `dynamic`.
                 if let Some(hook) = &self.program.hooks.inspect
-                    && !self.program.is_runtime(module)
+                    && !in_runtime
                 {
                     return self.function_inspect_hook(required_type, hook);
                 }
                 self.function_inspect(required_type)
             }
-            Implementation::Hash => self.function_hash_external(required_type),
+            Implementation::Hash => {
+                self.function_hash_external(required_type, self.module_int(module))
+            }
             Implementation::DynamicCast => self.function_dynamic_cast_external(required_type),
             Implementation::DynamicUnsafeCast => {
                 self.function_dynamic_unsafe_cast_external(function, module, required_type)
@@ -468,13 +491,17 @@ impl<'a> Generator<'a> {
                     builtin,
                     CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
                 ) && self.config.int_overflow == WasmIntOverflow::Fail
-                    && !self.program.is_runtime(module)
+                    && !in_runtime
                 {
                     return self.function_checked_float_to_int(builtin, function, module);
                 }
                 // Created on first use, also for externals declared in
                 // imported modules.
-                self.function_compiler_builtin(builtin)
+                if in_runtime {
+                    self.function_compiler_builtin(builtin)
+                } else {
+                    self.function_builtin_declared(builtin)
+                }
             }
         }
     }

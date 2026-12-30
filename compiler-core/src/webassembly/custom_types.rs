@@ -5,6 +5,7 @@
 //! represented, and their constructors.
 
 use super::*;
+use std::borrow::Cow;
 use strum::{EnumString, IntoStaticStr};
 
 const OK_GENERIC_ID: u64 = u64::MAX;
@@ -292,13 +293,18 @@ impl<'a> Generator<'a> {
             custom_type.external_webassembly.is_some() || custom_type.constructors.is_empty()
         }
 
+        let ints = self.module_ints(&module.name);
         self.add_custom_types(
             module
                 .definitions
                 .custom_types
                 .iter()
                 .filter(|t| !is_external(t))
-                .map(|c| (c, module.name.as_str())),
+                .map(|custom_type| match &ints {
+                    Some(ints) => Cow::Owned(ints.custom_type(custom_type)),
+                    None => Cow::Borrowed(custom_type),
+                })
+                .map(|custom_type| (custom_type, module.name.as_str())),
         )
     }
 
@@ -307,13 +313,13 @@ impl<'a> Generator<'a> {
         self.add_custom_types(
             Self::prelude_custom_types()
                 .iter()
-                .map(|c| (c, PRELUDE_MODULE_NAME)),
+                .map(|c| (Cow::Borrowed(c), PRELUDE_MODULE_NAME)),
         );
     }
 
     fn add_custom_types<'b>(
         &mut self,
-        types: impl IntoIterator<Item = (&'b TypedCustomType, &'b str)>,
+        types: impl IntoIterator<Item = (Cow<'b, TypedCustomType>, &'b str)>,
     ) {
         for (custom_type, module_name) in types {
             if custom_type.opaque {
@@ -325,7 +331,7 @@ impl<'a> Generator<'a> {
             self.types.insert(
                 module_name.into(),
                 custom_type.name.clone(),
-                CustomType::of(custom_type),
+                CustomType::of(&custom_type),
             );
         }
     }
