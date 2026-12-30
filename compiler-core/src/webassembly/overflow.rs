@@ -144,13 +144,12 @@ impl Generator<'_> {
     pub(super) fn function_checked_float_to_int(
         &mut self,
         builtin: CompilerBuiltin,
-        function: &TypedFunction,
-        module: &EcoString,
+        declaration: Declaration<'_>,
         int: MachineInt,
     ) -> FunctionId {
-        let name = ecow::eco_format!("{}_checked@{module}", builtin.name());
+        let name = ecow::eco_format!("{}_checked@{}", builtin.name(), declaration.module);
         self.function_once(&name, |s| {
-            s.code_checked_float_to_int(&name, builtin, function, module, int)
+            s.code_checked_float_to_int(&name, builtin, declaration, int)
         })
     }
 
@@ -158,8 +157,7 @@ impl Generator<'_> {
         &mut self,
         name: &str,
         builtin: CompilerBuiltin,
-        function: &TypedFunction,
-        module: &EcoString,
+        declaration: Declaration<'_>,
         int: MachineInt,
     ) -> FunctionId {
         let int_vt = int.val_type();
@@ -180,7 +178,7 @@ impl Generator<'_> {
             .float_lt()
             .i32_or()
             .if_(|then_| {
-                self.int_overflow_failure_at(then_, function, module);
+                self.int_overflow_failure_at(then_, declaration);
             });
         let _ = instructions
             .local_get(result)

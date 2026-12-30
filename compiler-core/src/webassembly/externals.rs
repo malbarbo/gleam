@@ -502,16 +502,17 @@ impl<'a> Generator<'a> {
                 self.function_array_external(array_function, required_type)
             }
             Implementation::Compiler(builtin) => {
-                if builtin.is_of_int()
-                    && !in_runtime
-                    && let ProgramInt::Machine(int) = self.base.program_int
-                {
+                if builtin.is_of_int() && !in_runtime {
+                    let ProgramInt::Machine(int) = self.base.program_int else {
+                        unreachable!("{} is of `function_integer_builtin`", builtin.name())
+                    };
                     if matches!(
                         builtin,
                         CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
                     ) && self.config.int_overflow == WasmIntOverflow::Fail
                     {
-                        return self.function_checked_float_to_int(builtin, function, module, int);
+                        let declaration = Declaration { function, module };
+                        return self.function_checked_float_to_int(builtin, declaration, int);
                     }
                     return self.function_builtin_of(builtin, int);
                 }
@@ -524,23 +525,6 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-    }
-
-    /// Records that `function` has no code yet for an `Int` of any size.
-    pub(super) fn unsupported_with_big(
-        &mut self,
-        function: &TypedFunction,
-        required_type: &Arc<Type>,
-    ) -> FunctionId {
-        self.record_error(|_| Error::UnsupportedFeature {
-            location: function.location,
-            feature: ecow::eco_format!("{} with int = \"big\"", function_name(function)),
-        });
-        // The error stops the compilation, so the function never runs.
-        let (params, return_) = required_type.fn_types().expect("a function type");
-        let params = self.val_types(params);
-        let return_ = self.val_type(&return_);
-        self.code_never(&params, &[return_])
     }
 
     /// The function `name` of the host module `host_module`, declared in

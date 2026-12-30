@@ -291,6 +291,21 @@ impl Generator<'_> {
         let _ = instructions.convert_int(conversion);
     }
 
+    /// `int_to_machine` of a value of which only the low bits are used.
+    pub(super) fn int_to_machine_low_bits(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        int: ProgramInt,
+    ) {
+        match int {
+            ProgramInt::Machine(_) => self.int_to_machine(instructions, int),
+            ProgramInt::Big => {
+                let low_bits = self.function_integer_low_bits();
+                let _ = instructions.call(low_bits);
+            }
+        }
+    }
+
     /// `[machine Int] -> [int]`, see `conversion_from`.
     pub(super) fn machine_to_int(
         &mut self,
@@ -418,15 +433,10 @@ impl Generator<'_> {
         let mut instructions = function.extend_instructions(self);
         for (param, crossing) in params.iter().zip_eq(param_crossings) {
             let _ = instructions.local_get(*param);
-            match (crossing, int) {
-                (Crossing::Same, _) => {}
-                (Crossing::LowBits, ProgramInt::Big) => {
-                    let low_bits = self.function_integer_low_bits();
-                    let _ = instructions.call(low_bits);
-                }
-                (Crossing::Int | Crossing::LowBits, _) => {
-                    self.int_to_machine(&mut instructions, int);
-                }
+            match crossing {
+                Crossing::Same => {}
+                Crossing::LowBits => self.int_to_machine_low_bits(&mut instructions, int),
+                Crossing::Int => self.int_to_machine(&mut instructions, int),
             }
         }
         let _ = instructions.call(callee);

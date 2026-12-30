@@ -27,16 +27,6 @@ struct BitArrayMatch<'m> {
     position: Position,
 }
 
-/// What a pattern does when the integer that a segment reads does not fit in
-/// the `Int`.
-#[derive(Clone, Copy)]
-enum IntDoesNotFit {
-    /// The segment does not match.
-    FailMatch,
-    /// The program fails with an `Int` overflow.
-    Overflow,
-}
-
 impl Generator<'_> {
     /// Matches the bit array on the stack with the `segments` of `pattern`,
     /// from its first bit, see the runtime module of bit arrays: consecutive
@@ -266,39 +256,22 @@ impl Generator<'_> {
                 panic!("invalid bit array segment {kind:?}")
             }
         };
+        let width = match self.context_int() {
+            ProgramInt::Machine(int) => int,
+            ProgramInt::Big => self.base.int,
+        };
         if let SegmentKind::Int(endianness) = kind
-            && self.size_may_not_fit(size, segment.signed())
+            && size_may_not_fit(size, segment.signed(), width)
         {
+            if self.context_int() == ProgramInt::Big {
+                self.read_integer(instructions, matching, segment, endianness, size);
+                return;
+            }
             // Read with wrapping, the bits of a larger integer could be the
             // literal, so they fail the match in any mode.
-            if is_int_literal(&segment.value) {
-                self.check_int_fits(
-                    instructions,
-                    matching,
-                    size,
-                    endianness,
-                    segment,
-                    IntDoesNotFit::FailMatch,
-                );
-            } else if self.checks_int_overflow() {
-                self.check_int_fits(
-                    instructions,
-                    matching,
-                    size,
-                    endianness,
-                    segment,
-                    IntDoesNotFit::Overflow,
-                );
+            if is_int_literal(&segment.value) || self.checks_int_overflow() {
+                self.check_int_fits(instructions, matching, size, endianness, segment, width);
             }
-        }
-        // An `Int` of 64 bits has the sign too.
-        let machine_size = if segment.signed() { 64 } else { 63 };
-        if let SegmentKind::Int(endianness) = kind
-            && self.context_int() == ProgramInt::Big
-            && !size.is_at_most(machine_size)
-        {
-            self.read_integer(instructions, matching, segment, endianness, size);
-            return;
         }
         push_read_arguments(instructions, matching, size);
         let mut arguments = vec![type_::bit_array(), self.machine_int(), self.machine_int()];
@@ -357,21 +330,20 @@ impl Generator<'_> {
             ],
             checked_integer_type(),
         );
-        let checked = self.wasm_local(EQREF);
-        push_read_arguments(instructions, matching, size);
-        push_is_little(instructions, endianness);
-        let _ = instructions
-            .bool_const(segment.signed())
-            .call(read)
-            .local_tee(checked)
-            .ref_is_null();
-        let if_not_fit = if is_int_literal(&segment.value) {
-            IntDoesNotFit::FailMatch
-        } else {
-            IntDoesNotFit::Overflow
-        };
-        self.int_does_not_fit(instructions, matching, segment, if_not_fit);
-        let _ = instructions.local_get(checked).ref_as_non_null();
+        let _ = instructions.checked_integer(
+            |block| {
+                push_read_arguments(block, matching, size);
+                push_is_little(block, endianness);
+                let _ = block.bool_const(segment.signed()).call(read);
+            },
+            |block| {
+                if is_int_literal(&segment.value) {
+                    let _ = block.br(matching.match_.fail_target);
+                } else {
+                    self.int_overflow_failure_at_start(block, segment.location.start);
+                }
+            },
+        );
     }
 
     /// Fails the match when the float on the stack is not the literal `value`.
@@ -556,22 +528,9 @@ impl Generator<'_> {
         })
     }
 
-    /// Returns `true` if an integer of `size` bits may not fit in an `Int`,
-    /// `false` otherwise.
-    fn size_may_not_fit(&self, size: SegmentSize, signed: bool) -> bool {
-        let int_bits = match self.context_int() {
-            ProgramInt::Machine(int) => int.bits() as u64,
-            ProgramInt::Big => return false,
-        };
-        match size {
-            SegmentSize::Constant(size) if signed => size > int_bits,
-            SegmentSize::Constant(size) => size >= int_bits,
-            SegmentSize::Local(_) => true,
-        }
-    }
-
-    /// Does `if_not_fit` when the integer of the `size` bits of `segment`
-    /// does not fit in the `Int`.
+    /// Checks that the integer of the `size` bits of `segment` fits in `int`. When
+    /// it does not, a literal does not match, and otherwise it is an `Int`
+    /// overflow.
     fn check_int_fits(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -579,7 +538,7 @@ impl Generator<'_> {
         size: SegmentSize,
         endianness: Endianness,
         segment: &TypedPatternBitArraySegment,
-        if_not_fit: IntDoesNotFit,
+        int: MachineInt,
     ) {
         let fits = self.function_runtime(
             BIT_ARRAY_MODULE,
@@ -595,9 +554,6 @@ impl Generator<'_> {
             type_::bool(),
         );
         push_read_arguments(instructions, matching, size);
-        let ProgramInt::Machine(int) = self.context_int() else {
-            unreachable!("an integer that does not fit in an Int of any size")
-        };
         let width = int.bits() - 1;
         push_is_little(instructions, endianness);
         let _ = instructions
@@ -605,24 +561,13 @@ impl Generator<'_> {
             .int_const(&width.into())
             .call(fits)
             .bool_not();
-        self.int_does_not_fit(instructions, matching, segment, if_not_fit);
-    }
-
-    /// Does `if_not_fit` when the `Bool` on the stack is `True`: the integer of
-    /// `segment` does not fit in the `Int`.
-    fn int_does_not_fit(
-        &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        matching: &BitArrayMatch<'_>,
-        segment: &TypedPatternBitArraySegment,
-        if_not_fit: IntDoesNotFit,
-    ) {
-        let _ = match if_not_fit {
-            IntDoesNotFit::FailMatch => instructions.br_if(matching.match_.fail_target),
-            IntDoesNotFit::Overflow => instructions.if_(|then_| {
+        if is_int_literal(&segment.value) {
+            let _ = instructions.br_if(matching.match_.fail_target);
+        } else {
+            let _ = instructions.if_(|then_| {
                 self.int_overflow_failure_at_start(then_, segment.location.start);
-            }),
-        };
+            });
+        }
     }
 
     /// The largest `Int`, which is larger than the number of bits of any bit
@@ -757,6 +702,17 @@ fn is_int_literal(value: &TypedPattern) -> bool {
         value
     };
     matches!(value, Pattern::Int { .. })
+}
+
+/// Returns `true` if an integer of `size` bits may not fit in `int`, `false`
+/// otherwise.
+fn size_may_not_fit(size: SegmentSize, signed: bool, int: MachineInt) -> bool {
+    let int_bits = int.bits() as u64;
+    match size {
+        SegmentSize::Constant(size) if signed => size > int_bits,
+        SegmentSize::Constant(size) => size >= int_bits,
+        SegmentSize::Local(_) => true,
+    }
 }
 
 /// Whether `value` is an integer of `size` bits.

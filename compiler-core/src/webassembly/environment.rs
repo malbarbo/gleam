@@ -33,8 +33,8 @@ impl<'a> Generator<'a> {
         // `Generator::base_name`. Two externals may give the function
         // different types.
         let type_ = qualified_function_type_name(&params, &return_);
-        let converts_int = self.base.program_int == ProgramInt::Big
-            && (return_.is_int() || params.iter().any(|param| param.is_int()));
+        let converts_int =
+            self.crosses_as_i64(&return_) || params.iter().any(|param| self.crosses_as_i64(param));
         // An `Int` that does not fit fails at the declaration.
         let declaration = if converts_int {
             ecow::eco_format!("@{declared_in}")
@@ -87,9 +87,14 @@ impl<'a> Generator<'a> {
         Signature { params, results }
     }
 
+    /// Whether a value of `type_` is an `Int` that does not cross as it is.
+    fn crosses_as_i64(&self, type_: &Type) -> bool {
+        type_.is_int() && self.base.program_int == ProgramInt::Big
+    }
+
     /// The wasm type of a value of `type_` in the environment.
     fn environment_val_type(&mut self, type_: &Arc<Type>) -> ValType {
-        if type_.is_int() && self.base.program_int == ProgramInt::Big {
+        if self.crosses_as_i64(type_) {
             ValType::I64
         } else {
             self.val_type(type_)
@@ -108,7 +113,6 @@ impl<'a> Generator<'a> {
         return_: &Arc<Type>,
         declaration: Declaration<'_>,
     ) -> FunctionId {
-        let converts_int = self.base.program_int == ProgramInt::Big;
         let return_type = self.val_type(return_);
         let params = self.val_types(param_types.iter().cloned());
         let params = self.wasm_locals(&params);
@@ -119,7 +123,7 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let mut arguments = params;
         for (argument, type_) in arguments.iter_mut().zip(param_types) {
-            if converts_int && type_.is_int() {
+            if self.crosses_as_i64(type_) {
                 *argument = self.checked_i64(&mut instructions, *argument, declaration);
             }
         }
@@ -136,7 +140,7 @@ impl<'a> Generator<'a> {
             let _ = instructions.nil_const();
         } else if return_.is_bool() {
             let _ = instructions.i32_const(0).i32_ne();
-        } else if converts_int && return_.is_int() {
+        } else if self.crosses_as_i64(return_) {
             let from_machine = self.function_integer_from_machine();
             let _ = instructions.call(from_machine);
         }

@@ -12,49 +12,6 @@
 
 use super::*;
 
-/// The names in `gleam/int` of an operation on bits, here and in the runtime,
-/// and its instructions.
-struct Bitwise {
-    builtin: CompilerBuiltin,
-    runtime: &'static str,
-    i32_op: BinaryOp,
-    i64_op: BinaryOp,
-}
-
-const BITWISE: [Bitwise; 3] = [
-    Bitwise {
-        builtin: CompilerBuiltin::IntBitwiseAnd,
-        runtime: "integer_and",
-        i32_op: BinaryOp::I32And,
-        i64_op: BinaryOp::I64And,
-    },
-    Bitwise {
-        builtin: CompilerBuiltin::IntBitwiseOr,
-        runtime: "integer_or",
-        i32_op: BinaryOp::I32Or,
-        i64_op: BinaryOp::I64Or,
-    },
-    Bitwise {
-        builtin: CompilerBuiltin::IntBitwiseExclusiveOr,
-        runtime: "integer_exclusive_or",
-        i32_op: BinaryOp::I32Xor,
-        i64_op: BinaryOp::I64Xor,
-    },
-];
-
-/// Where an external function fails: the function of a module that declares it.
-#[derive(Clone, Copy)]
-pub(super) struct Declaration<'a> {
-    pub(super) function: &'a TypedFunction,
-    pub(super) module: &'a EcoString,
-}
-
-impl Declaration<'_> {
-    fn name(self, builtin: CompilerBuiltin) -> EcoString {
-        ecow::eco_format!("{}_integer@{}", builtin.name(), self.module)
-    }
-}
-
 impl Generator<'_> {
     /// The function for an `Int` of any size of the builtin `name`, that
     /// `function` of `module` declares with the type `type_`. None when the
@@ -70,42 +27,53 @@ impl Generator<'_> {
         if name == "int_to_string" {
             return Some(self.function_inspect(type_));
         }
+        use CompilerBuiltin as B;
         let Implementation::Compiler(builtin) = *implementation else {
             return None;
         };
-        if !builtin.is_of_int() {
-            return None;
-        }
         let declaration = Declaration { function, module };
-        if let Some(bitwise) = BITWISE.iter().find(|bitwise| bitwise.builtin == builtin) {
-            return Some(self.function_integer_bitwise(bitwise, declaration));
-        }
-        let is = |builtins: [CompilerBuiltin; 2]| builtins.contains(&builtin);
-        Some(
-            if is([
-                CompilerBuiltin::IntBitwiseShiftLeft,
-                CompilerBuiltin::IntBitwiseShiftRight,
-            ]) {
-                self.function_integer_shift(builtin, declaration)
-            } else if is([CompilerBuiltin::FloatTruncate, CompilerBuiltin::FloatRound]) {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "only these depend on the width of the Int"
+        )]
+        let id = match builtin {
+            B::IntBitwiseAnd => {
+                let ops = [BinaryOp::I32And, BinaryOp::I64And];
+                self.function_integer_bitwise(builtin, "integer_and", ops, declaration)
+            }
+            B::IntBitwiseOr => {
+                let ops = [BinaryOp::I32Or, BinaryOp::I64Or];
+                self.function_integer_bitwise(builtin, "integer_or", ops, declaration)
+            }
+            B::IntBitwiseExclusiveOr => {
+                let ops = [BinaryOp::I32Xor, BinaryOp::I64Xor];
+                self.function_integer_bitwise(builtin, "integer_exclusive_or", ops, declaration)
+            }
+            B::IntBitwiseShiftLeft => self.function_integer_shift(Shift::Left, declaration),
+            B::IntBitwiseShiftRight => self.function_integer_shift(Shift::Right, declaration),
+            B::FloatTruncate | B::FloatRound => {
                 self.function_float_to_integer(builtin, declaration)
-            } else if builtin == CompilerBuiltin::IntToFloat {
-                self.function_integer_to_float(self.base.float)
-            } else {
-                // `int_popcount`: a negative number has no count.
-                self.unsupported_with_big(function, type_)
-            },
-        )
+            }
+            B::IntToFloat => self.function_integer_to_float(self.base.float),
+            // A negative number has no count.
+            B::IntPopcount => self.unsupported_with_big(function, type_),
+            _ => return None,
+        };
+        Some(id)
     }
 
+    /// `builtin`, an operation on bits, by the function `runtime` or by the
+    /// instructions `ops` of 32 and 64 bits.
     fn function_integer_bitwise(
         &mut self,
-        bitwise: &Bitwise,
+        builtin: CompilerBuiltin,
+        runtime: &str,
+        [i32_op, i64_op]: [BinaryOp; 2],
         declaration: Declaration<'_>,
     ) -> FunctionId {
-        let name = declaration.name(bitwise.builtin);
+        let name = integer_builtin_name(builtin, declaration);
         self.function_once(&name, |s| {
-            let runtime = s.function_integer(bitwise.runtime, 2, checked_integer_type());
+            let runtime = s.function_integer(runtime, 2, checked_integer_type());
             let from_machine = s.function_integer_from_machine();
             let medium = s.medium();
             let a = s.wasm_local(EQ);
@@ -118,50 +86,38 @@ impl Generator<'_> {
                 .integers_are_small(a, b)
                 .if_(|then_| {
                     let _ = then_
-                        .local_get(a)
-                        .integer_small()
-                        .local_get(b)
-                        .integer_small()
-                        .builder()
-                        .binop(bitwise.i32_op);
-                    let _ = then_.integer_from_small().return_();
+                        .binop_of_small(i32_op, [a, b])
+                        .integer_from_small()
+                        .return_();
                 })
                 .block_(None, |block| {
                     let large = block.id();
                     let _ = block
-                        .integer_to_i64(medium, a, x, large)
-                        .integer_to_i64(medium, b, y, large)
-                        .local_get(x)
-                        .local_get(y)
-                        .builder()
-                        .binop(bitwise.i64_op);
-                    let _ = block.return_call(from_machine);
+                        .binop_of_i64(i64_op, medium, [a, b], [x, y], large)
+                        .return_call(from_machine);
                 })
-                .local_get(a)
-                .local_get(b)
-                .call(runtime);
-            s.checked_or_failure(&mut instructions, declaration);
+                .checked_integer(
+                    |block| {
+                        let _ = block.local_get(a).local_get(b).call(runtime);
+                    },
+                    |block| s.int_overflow_failure_at(block, declaration),
+                );
             function.finish(s)
         })
     }
 
-    /// The shift `builtin`. A negative amount shifts to the other side.
-    fn function_integer_shift(
-        &mut self,
-        builtin: CompilerBuiltin,
-        declaration: Declaration<'_>,
-    ) -> FunctionId {
-        let is_left = builtin == CompilerBuiltin::IntBitwiseShiftLeft;
-        let name = declaration.name(builtin);
+    /// The shift to the side `shift`, or to the other one when the amount is
+    /// negative.
+    fn function_integer_shift(&mut self, shift: Shift, declaration: Declaration<'_>) -> FunctionId {
+        let (builtin, runtime) = match shift {
+            Shift::Left => (CompilerBuiltin::IntBitwiseShiftLeft, "integer_shift_left"),
+            Shift::Right => (CompilerBuiltin::IntBitwiseShiftRight, "integer_shift_right"),
+        };
+        let name = integer_builtin_name(builtin, declaration);
         self.function_once(&name, |s| {
-            let runtime_name = if is_left {
-                "integer_shift_left"
-            } else {
-                "integer_shift_right"
-            };
             let params = vec![type_::int(), s.machine_int()];
             let runtime =
-                s.function_runtime(INTEGER_MODULE, runtime_name, params, checked_integer_type());
+                s.function_runtime(INTEGER_MODULE, runtime, params, checked_integer_type());
             let from_machine = s.function_integer_from_machine();
             // An amount that does not fit is as good as the nearest one.
             let saturated = s.function_integer_saturated();
@@ -179,24 +135,35 @@ impl Generator<'_> {
                 .block_(None, |block| {
                     let large = block.id();
                     let _ = block.integer_to_i64(medium, value, x, large).local_get(n);
-                    if is_left {
+                    let _ = match shift {
                         // The bits that leave are only copies of the sign.
-                        let _ = block.i64_magnitude_clz(x);
-                    } else {
-                        let _ = block.i64_const(64);
-                    }
-                    let _ = block.int_ge_u().br_if(large).local_get(x).local_get(n);
-                    let _ = if is_left {
-                        block.i64_shl()
-                    } else {
-                        block.i64_shr_s()
+                        Shift::Left => block
+                            .i64_magnitude_clz(x)
+                            .int_ge_u()
+                            .br_if(large)
+                            .local_get(x)
+                            .local_get(n),
+                        // More than 63 gives only copies of the sign too.
+                        Shift::Right => block
+                            .i64_const(0)
+                            .i64_lt_s()
+                            .br_if(large)
+                            .local_get(x)
+                            .local_get(n)
+                            .i64_const(63)
+                            .local_get(n)
+                            .i64_const(63)
+                            .i64_lt_s()
+                            .select(None),
                     };
-                    let _ = block.return_call(from_machine);
+                    let _ = block.int_shift_raw(shift).return_call(from_machine);
                 })
-                .local_get(value)
-                .local_get(n)
-                .call(runtime);
-            s.checked_or_failure(&mut instructions, declaration);
+                .checked_integer(
+                    |block| {
+                        let _ = block.local_get(value).local_get(n).call(runtime);
+                    },
+                    |block| s.int_overflow_failure_at(block, declaration),
+                );
             function.finish(s)
         })
     }
@@ -208,7 +175,7 @@ impl Generator<'_> {
         builtin: CompilerBuiltin,
         declaration: Declaration<'_>,
     ) -> FunctionId {
-        let name = declaration.name(builtin);
+        let name = integer_builtin_name(builtin, declaration);
         self.function_once(&name, |s| {
             let runtime = s.function_integer_of_bits("integer_from_float", checked_integer_type());
             let float_vt = s.base.float.val_type();
@@ -219,12 +186,16 @@ impl Generator<'_> {
             s.push_float_to_whole(&mut instructions, builtin, x);
             let _ = instructions.local_set(whole);
             s.return_float_of_64_bits(&mut instructions, whole);
-            let _ = instructions
-                .local_get(whole)
-                .float_to_f64()
-                .f64_reinterpret()
-                .call(runtime);
-            s.checked_or_failure(&mut instructions, declaration);
+            let _ = instructions.checked_integer(
+                |block| {
+                    let _ = block
+                        .local_get(whole)
+                        .float_to_f64()
+                        .f64_reinterpret()
+                        .call(runtime);
+                },
+                |block| s.int_overflow_failure_at(block, declaration),
+            );
             function.finish(s)
         })
     }
@@ -330,22 +301,31 @@ impl Generator<'_> {
                 let large = block.id();
                 let _ = block.integer_to_i64(medium, value, result, large).br(end);
             });
-            self.int_overflow_failure_at(block, declaration.function, declaration.module);
+            self.int_overflow_failure_at(block, declaration);
         });
         result
     }
 
-    /// `[CheckedInteger] -> [Int]`: fails at `declaration` when it is too large.
-    fn checked_or_failure(
+    /// Records that `function` has no code yet for an `Int` of any size.
+    fn unsupported_with_big(
         &mut self,
-        instructions: &mut Instructions<'_, '_>,
-        declaration: Declaration<'_>,
-    ) {
-        let checked = self.wasm_local(EQREF);
-        let _ = instructions.local_set(checked).block_(EQ, |block| {
-            let id = block.id();
-            let _ = block.local_get(checked).br_on_non_null(id);
-            self.int_overflow_failure_at(block, declaration.function, declaration.module);
+        function: &TypedFunction,
+        required_type: &Arc<Type>,
+    ) -> FunctionId {
+        self.record_error(|_| Error::UnsupportedFeature {
+            location: function.location,
+            feature: ecow::eco_format!("{} with int = \"big\"", function_name(function)),
         });
+        // The error stops the compilation, so the function never runs.
+        let (params, return_) = required_type.fn_types().expect("a function type");
+        let params = self.val_types(params);
+        let return_ = self.val_type(&return_);
+        self.code_never(&params, &[return_])
     }
+}
+
+/// The name of the function of `builtin` for an `Int` of any size, which fails at
+/// `declaration`.
+fn integer_builtin_name(builtin: CompilerBuiltin, declaration: Declaration<'_>) -> EcoString {
+    ecow::eco_format!("{}_integer@{}", builtin.name(), declaration.module)
 }

@@ -327,16 +327,6 @@ pub(super) enum SegmentSize {
     Local(LocalId),
 }
 
-impl SegmentSize {
-    /// Whether the size is known to be at most `size`.
-    pub(super) fn is_at_most(self, size: u64) -> bool {
-        match self {
-            SegmentSize::Constant(constant) => constant <= size,
-            SegmentSize::Local(_) => false,
-        }
-    }
-}
-
 /// How the bits of a segment represent its value, with the order of the bytes
 /// when there is a choice.
 #[derive(Clone, Copy, Debug)]
@@ -520,7 +510,7 @@ impl Generator<'_> {
             evaluate(self, instructions, &segment.value);
             return;
         }
-        let segments_start = segments.first().map(|segment| segment.location.start);
+        let start = segments.first().map(|segment| segment.location.start);
         let extended = self.extended_segment(instructions, segments, evaluate);
         let segments = segments.iter().skip(usize::from(extended.is_some()));
         let parts = self.bit_array_parts(instructions, segments, evaluate);
@@ -553,11 +543,11 @@ impl Generator<'_> {
                 .all(|part| matches!(part.size, SegmentSize::Constant(_)));
         if self.context_int() == ProgramInt::Big
             && !is_small
-            && let Some(first) = segments_start
+            && let Some(start) = start
         {
             let size = self.wasm_local(self.base.int.val_type());
             let _ = instructions.local_tee(size);
-            self.check_array_size(instructions, size, first);
+            self.check_array_size(instructions, size, start);
         }
         match extended {
             None => self.new_bit_array(instructions, parts),
@@ -682,29 +672,26 @@ impl Generator<'_> {
         }
         position(self, instructions);
         for part in parts {
-            let (mut name, takes_size) = part.kind.write_function();
-            let mut module = BIT_ARRAY_MODULE;
             let int = self.machine_int();
-            let mut value_type = part.kind.value_type(int.clone());
+            // An `Int` of any size is written whole, or by its low bits when the
+            // segment has no more than them.
+            let is_whole = matches!(part.kind, SegmentKind::Int(_))
+                && self.context_int() == ProgramInt::Big
+                && !matches!(part.size, SegmentSize::Constant(0..=64));
+            let (name, takes_size) = part.kind.write_function();
+            let (module, name, value_type) = if is_whole {
+                (INTEGER_MODULE, "integer_write", type_::int())
+            } else {
+                (BIT_ARRAY_MODULE, name, part.kind.value_type(int.clone()))
+            };
             let _ = match part.value {
                 SegmentValue::Local(local) => instructions.local_get(local),
                 SegmentValue::Global(global) => instructions.global_as_non_null(global),
             };
-            if let SegmentKind::Int(_) = part.kind {
-                match self.context_int() {
-                    ProgramInt::Machine(_) => {
-                        self.int_to_machine(instructions, self.context_int());
-                    }
-                    ProgramInt::Big if part.size.is_at_most(64) => {
-                        let low_bits = self.function_integer_low_bits();
-                        let _ = instructions.call(low_bits);
-                    }
-                    ProgramInt::Big => {
-                        module = INTEGER_MODULE;
-                        name = "integer_write";
-                        value_type = type_::int();
-                    }
-                }
+            if let SegmentKind::Int(_) = part.kind
+                && !is_whole
+            {
+                self.int_to_machine_low_bits(instructions, self.context_int());
             }
             let mut arguments = vec![words_type(), int.clone(), value_type];
             if takes_size {
@@ -809,6 +796,9 @@ impl Generator<'_> {
             }
             // A negative size is 0.
             (SegmentKind::Int(_), Some(SizeOption::Local(size))) => {
+                if self.context_int() == ProgramInt::Big {
+                    self.check_array_size(instructions, *size, segment.location.start);
+                }
                 let _ = instructions
                     .local_get(*size)
                     .int_const(&0.into())
@@ -883,10 +873,6 @@ impl Generator<'_> {
         self.multiply_by_unit(instructions, segment.unit(), segment.location.start);
         self.int_to_machine(instructions, self.context_int());
         let _ = instructions.local_set(local);
-        // The runtime checks the size of a segment that is not an integer.
-        if self.context_int() == ProgramInt::Big && segment.type_.is_int() {
-            self.check_array_size(instructions, local, segment.location.start);
-        }
         Some(SizeOption::Local(local))
     }
 

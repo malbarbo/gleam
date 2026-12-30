@@ -184,6 +184,53 @@ impl Instructions<'_, '_> {
             .i32_and()
     }
 
+    /// `[] -> [Int]`: the `CheckedInteger` that `push` pushes, or `fail`, which
+    /// does not return, when it is null, as it is too large.
+    pub(super) fn checked_integer(
+        &mut self,
+        push: impl FnOnce(&mut Instructions<'_, '_>),
+        fail: impl FnOnce(&mut Instructions<'_, '_>),
+    ) -> &mut Self {
+        self.block_(EQ, |block| {
+            let id = block.id();
+            push(block);
+            let _ = block.br_on_non_null(id);
+            fail(block);
+        })
+    }
+
+    /// `[] -> [i32]`: `op` of the two, which are small.
+    pub(super) fn binop_of_small(&mut self, op: BinaryOp, [a, b]: [LocalId; 2]) -> &mut Self {
+        let _ = self
+            .local_get(a)
+            .integer_small()
+            .local_get(b)
+            .integer_small()
+            .builder()
+            .binop(op);
+        self
+    }
+
+    /// `op` of the values of the two, which it puts in the locals `values`. It goes
+    /// to `large` when one does not fit in 64 bits.
+    pub(super) fn binop_of_i64(
+        &mut self,
+        op: BinaryOp,
+        medium: Medium,
+        [a, b]: [LocalId; 2],
+        [x, y]: [LocalId; 2],
+        large: InstrSeqId,
+    ) -> &mut Self {
+        let _ = self
+            .integer_to_i64(medium, a, x, large)
+            .integer_to_i64(medium, b, y, large)
+            .local_get(x)
+            .local_get(y)
+            .builder()
+            .binop(op);
+        self
+    }
+
     /// Puts the value of the `Int` `from`, which is not small, in `to`, or goes
     /// to `large` when it does not fit in 64 bits.
     fn medium_to_i64(
@@ -528,15 +575,12 @@ impl Generator<'_> {
             let _ = block.local_get(result).return_call(from_machine);
         });
         if operation.can_fail() {
-            let _ = instructions.block_(EQ, |block| {
-                let id = block.id();
-                let _ = block
-                    .local_get(a)
-                    .local_get(b)
-                    .call(runtime)
-                    .br_on_non_null(id);
-                self.int_overflow_failure(block, &location);
-            });
+            let _ = instructions.checked_integer(
+                |block| {
+                    let _ = block.local_get(a).local_get(b).call(runtime);
+                },
+                |block| self.int_overflow_failure(block, &location),
+            );
         } else {
             let _ = instructions.local_get(a).local_get(b).return_call(runtime);
         }
@@ -578,24 +622,12 @@ impl Generator<'_> {
             let _ = instructions
                 .integers_are_small(a, b)
                 .if_(|then_| {
-                    let _ = then_
-                        .local_get(a)
-                        .integer_small()
-                        .local_get(b)
-                        .integer_small()
-                        .builder()
-                        .binop(order.i32_op())
-                        .return_();
+                    let _ = then_.binop_of_small(order.i32_op(), [a, b]).return_();
                 })
                 .block_(None, |block| {
                     let large = block.id();
                     let _ = block
-                        .integer_to_i64(medium, a, x, large)
-                        .integer_to_i64(medium, b, y, large)
-                        .local_get(x)
-                        .local_get(y)
-                        .builder()
-                        .binop(order.i64_op())
+                        .binop_of_i64(order.i64_op(), medium, [a, b], [x, y], large)
                         .return_();
                 })
                 .local_get(a)

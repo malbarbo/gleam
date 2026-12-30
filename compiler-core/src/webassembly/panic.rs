@@ -170,6 +170,13 @@ impl Failures {
     }
 }
 
+/// Where an external function fails: the function of a module that declares it.
+#[derive(Clone, Copy)]
+pub(super) struct Declaration<'a> {
+    pub(super) function: &'a TypedFunction,
+    pub(super) module: &'a EcoString,
+}
+
 impl<'a> Generator<'a> {
     /// Calls `_panic` for `error` at `start`, with the message `message`, if
     /// the program gave one.
@@ -291,13 +298,11 @@ impl<'a> Generator<'a> {
         });
     }
 
-    /// Calls `_panic` for an `Int` overflow at the declaration of
-    /// `function` in `module`.
+    /// Calls `_panic` for an `Int` overflow at `declaration`.
     pub(super) fn int_overflow_failure_at(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        function: &TypedFunction,
-        module: &EcoString,
+        Declaration { function, module }: Declaration<'_>,
     ) {
         let line = self
             .program

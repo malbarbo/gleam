@@ -43,25 +43,34 @@ impl Instructions<'_, '_> {
             B::IntToI32 | B::UnsafeIntToUtfCodepoint => self.int_to_i32(),
             B::I64ToInt => self.i64_to_int(),
             B::IntToI64 => self.int_to_i64(),
-            // With an `Int` of any size these are functions.
-            B::IntToInteger | B::IntegerToInt | B::IntegerToF64 | B::IntegerFromF64 => {
+            // With an `Int` of any size these four are functions.
+            B::IntToInteger => {
+                let ProgramInt::Machine(to) = self.base.program_int else {
+                    return false;
+                };
+                let from = self.base.int;
+                self.convert_int(IntConversion::Machine { from, to })
+            }
+            B::IntegerToInt => {
+                let ProgramInt::Machine(from) = self.base.program_int else {
+                    return false;
+                };
+                let to = self.base.int;
+                self.convert_int(IntConversion::Machine { from, to })
+            }
+            B::IntegerToF64 => {
                 let ProgramInt::Machine(int) = self.base.program_int else {
                     return false;
                 };
-                let machine = self.base.int;
-                if builtin == B::IntToInteger {
-                    let (from, to) = (machine, int);
-                    self.convert_int(IntConversion::Machine { from, to })
-                } else if builtin == B::IntegerToInt {
-                    let (from, to) = (int, machine);
-                    self.convert_int(IntConversion::Machine { from, to })
-                } else if builtin == B::IntegerToF64 {
-                    let _ = self.with_int(int).int_to_float().float_to_f64();
-                    self
-                } else {
-                    let _ = self.with_int(int).f64_to_float().float_to_int_sat();
-                    self
-                }
+                let _ = self.with_int(int).int_to_float().float_to_f64();
+                self
+            }
+            B::IntegerFromF64 => {
+                let ProgramInt::Machine(int) = self.base.program_int else {
+                    return false;
+                };
+                let _ = self.with_int(int).f64_to_float().float_to_int_sat();
+                self
             }
             B::IntegerIsSmall => self.integer_is_small(),
             B::IntegerSmall => self.integer_small().i32_to_int(),
@@ -252,7 +261,7 @@ impl Instructions<'_, '_> {
     }
 
     /// The wasm instruction of `shift`, which takes the amount modulo the width.
-    fn int_shift_raw(&mut self, shift: Shift) -> &mut Self {
+    pub(super) fn int_shift_raw(&mut self, shift: Shift) -> &mut Self {
         match shift {
             Shift::Left => self.int_shl(),
             Shift::Right => self.int_shr_s(),

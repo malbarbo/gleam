@@ -94,7 +94,6 @@ use glue::*;
 use hash::*;
 use hooks::*;
 use instructions::*;
-use integer_builtins::Declaration;
 use integers::{IntegerOperation, IntegerOrder, big_type, checked_integer_type, small_value};
 use ints::{IntConversion, RuntimeInts, declared_type, is_integer};
 use js_string::*;
@@ -108,8 +107,8 @@ use numbers::{MachineInt, ProgramInt};
 use operators::Operand;
 use overflow::{DivisionLocals, IntOperation};
 use panic::{
-    AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, Failures, STACK_OVERFLOW_TRY,
-    run_error_type,
+    AssertKind, Asserted, AssertedValue, Declaration, FAILURE_CATCH, Failure, Failures,
+    STACK_OVERFLOW_TRY, run_error_type,
 };
 use patterns::*;
 use program::*;
