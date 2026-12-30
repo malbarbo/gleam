@@ -282,9 +282,13 @@ pub fn dynamic_index(
       }
     DList(items), DInt(index) -> {
       let index = integer_to_int(index)
-      case index < indexable_items, at(items, index) {
-        True, Ok(item) -> Ok(Ok(item))
-        _, _ -> Error("Indexable")
+      case index < indexable_items {
+        True ->
+          case at(items, index) {
+            Ok(item) -> Ok(Ok(item))
+            Error(Nil) -> Error("Indexable")
+          }
+        False -> Error("Indexable")
       }
     }
     DArray(items), DInt(index) -> {
