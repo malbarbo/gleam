@@ -12,6 +12,8 @@ WebAssembly, and compares the outputs with the one of Erlang.
     ./run.sh GENERATOR SEED N            # e.g. ./run.sh bits 1 300
     VARIANT=js ./run.sh strings 1 500    # proj/gleam-js.toml: string = "js_string"
     VARIANT=i32 BITS=32 ./run.sh arith 1 300  # int = "i32", and Ints of 32 bits
+    VARIANT=big BITS=400 ./run.sh arith 1 300  # int = "big", and Ints of 400 bits
+    VARIANT=big BITS=200 ./run.sh bits 1 300   # segments of up to 200 bits
 
 - The generators: `bits.py`, `arith.py`, `strings.py`, `cases.py` and
   `math.py`.
@@ -34,5 +36,9 @@ The targets differ by design, and these are not bugs: the format of
 `inspect`, the division by -0.0, the integers past 2^53 on JavaScript, the
 graphemes (`trim`, and `split_once` with "" is an error on Erlang), and
 `float.power` with a fractional exponent (1 ulp, from the libm of fdlibm).
+A `Float` that is an infinity is an error on Erlang, which ends the program, and
+`int.to_float` of a number of more than 64 bits may be 1 ulp away on Erlang, see
+`bugs/otp-float-of-a-large-integer-is-not-the-nearest`. With `VARIANT=big`, the
+differences of JavaScript mean nothing.
 
 `props/` has property tests, with `qcheck`, that run on the three targets.

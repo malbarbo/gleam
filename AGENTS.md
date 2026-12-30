@@ -284,6 +284,8 @@ cargo test -p gleam-core --lib webassembly  # the backend, after each change
 GLEAM_WASM_TWO_INTS=1 cargo test -p gleam-core --lib webassembly  # with two `Int`s
 cargo test -p gleam-core                    # the rest of the compiler
 make -C test/language webassembly           # the language, on node
+make -C test/language webassembly INT=big   # with an `Int` of any size
+make -C test/language webassembly-stdlib INT=big  # the standard library
 (cd builtins-wasm && cargo test)            # the runtime in Rust
 ```
 
@@ -301,9 +303,9 @@ deno fmt --check compiler-core/templates/wasm_host.mjs
 deno lint compiler-core/templates/wasm_host.mjs
 ```
 
-`make -C test/language webassembly` takes the standard library and gleeunit
+The targets of `test/language` take the standard library and gleeunit
 from the sibling checkouts `../gleam-stdlib` (branch `sgleam-wasm`) and
-`../gleeunit` (branch `wasm` of `malbarbo/gleeunit`). Run it, and the tests
+`../gleeunit` (branch `wasm` of `malbarbo/gleeunit`). Run them, and the tests
 of `builtins-wasm`, before closing a plan.
 
 `.github/workflows/webassembly.yaml` runs these checks of the backend on

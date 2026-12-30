@@ -9,12 +9,14 @@ the ones that leave 64 bits (Int) or give inf or nan (Float), on which the
 targets differ by design. Erlang is the oracle."""
 
 import math
+import os
 import random
 import sys
 
 seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
-I64 = 2 ** (int(__import__("os").environ.get("BITS", "64")) - 1)
+BITS = int(os.environ.get("BITS", "64"))
+I64 = 2 ** (BITS - 1)
 
 
 class Out(Exception):
@@ -41,6 +43,18 @@ def trem(a: int, b: int) -> int:
     if b == 0:
         return 0
     return a - b * tdiv(a, b)
+
+
+def wide_int() -> int:
+    """An integer of up to a quarter of the bits, so that a product fits: with
+    random digits, or around a limit of the ones of 32 bits."""
+    bits = r.randint(1, BITS // 4)
+    if r.random() < 0.5:
+        v = r.getrandbits(bits)
+    else:
+        v = 2 ** (bits // 32 * 32 + r.choice([-2, -1, 0, 30, 31])) if bits > 32 else 1
+        v += r.randint(-1, 1)
+    return -v if r.random() < 0.5 else v
 
 
 def int_leaf(vs: list[tuple[str, str]]) -> tuple[str, int]:
@@ -74,6 +88,8 @@ def int_leaf(vs: list[tuple[str, str]]) -> tuple[str, int]:
         v = r.randint(-100, 100)
     else:
         v = r.randint(-(2**40), 2**40)
+    if BITS > 64 and r.random() < 0.5:
+        v = wide_int()
     if not -I64 <= v < I64:
         v = r.randint(-100, 100)
     if r.random() < 0.6:
@@ -177,7 +193,7 @@ def int_expr(vs: list[tuple[str, str]], depth: int) -> tuple[str, int]:
         if f == "bitwise_not":
             return f"int.bitwise_not({a})", chk(~av)
         if f.startswith("shift"):
-            k = r.randint(0, 63) if r.random() < 0.8 else r.randint(-3, 100)
+            k = r.randint(0, BITS - 1) if r.random() < 0.8 else r.randint(-3, 100)
             left = (f == "shift_left") == (k >= 0)
             v = av << abs(k) if left else av >> abs(k)
             return f"int.bitwise_{f}({a}, {k})", chk(v)
@@ -224,7 +240,7 @@ def int_expr(vs: list[tuple[str, str]], depth: int) -> tuple[str, int]:
     if c < 0.93:
         f = r.choice(["truncate", "round", "floor", "ceiling"])
         a, av = float_expr(vs, depth - 1)
-        if abs(av) >= I64 / 2:
+        if abs(av) >= I64 // 2:
             raise Out
         if f == "truncate":
             return f"float.truncate({a})", int(av)

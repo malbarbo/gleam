@@ -129,5 +129,8 @@ jobs:
         working-directory: ./gleam/builtins-wasm
 
       - name: test/language on WebAssembly
-        run: make webassembly STDLIB="$GITHUB_WORKSPACE/gleam-stdlib" GLEEUNIT="$GITHUB_WORKSPACE/gleeunit"
+        run: |
+          make webassembly STDLIB="$GITHUB_WORKSPACE/gleam-stdlib" GLEEUNIT="$GITHUB_WORKSPACE/gleeunit"
+          make webassembly INT=big STDLIB="$GITHUB_WORKSPACE/gleam-stdlib" GLEEUNIT="$GITHUB_WORKSPACE/gleeunit"
+          make webassembly-stdlib INT=big STDLIB="$GITHUB_WORKSPACE/gleam-stdlib"
         working-directory: ./gleam/test/language

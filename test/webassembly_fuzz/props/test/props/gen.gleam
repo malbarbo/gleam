@@ -40,6 +40,10 @@ pub fn int(bitwise bitwise: Bool) -> qcheck.Generator(Int) {
     _ -> -max - 1
   }
   let full = qcheck.map(uniform(top + 1), int.clamp(_, min, max))
+  let wide = case any_size() {
+    True -> [wide_int(), wide_int(), wide_int()]
+    False -> []
+  }
   qcheck.from_generators(full, [
     qcheck.bounded_int(-300, 300),
     qcheck.map(qcheck.bounded_int(-3, 3), fn(k) {
@@ -52,7 +56,23 @@ pub fn int(bitwise bitwise: Bool) -> qcheck.Generator(Int) {
     qcheck.map(qcheck.bounded_int(0, top), fn(k) { -power_of_two(k) }),
     qcheck.constant(max),
     qcheck.constant(min),
+    ..wide
   ])
+}
+
+/// Integers of up to 264 bits, with random digits or around a power of 2.
+fn wide_int() -> qcheck.Generator(Int) {
+  use #(high, low, near, k) <- qcheck.map(qcheck.tuple4(
+    uniform(64),
+    uniform(64),
+    qcheck.bounded_int(-2, 2),
+    qcheck.bounded_int(0, 200),
+  ))
+  case low % 2 {
+    0 -> high * power_of_two(k) + low
+    _ if high < 0 -> near - power_of_two(k + 60)
+    _ -> near + power_of_two(k + 60)
+  }
 }
 
 /// Uniform signed integers of `bits` bits (32, 54 or 64). The prng of qcheck
@@ -169,7 +189,26 @@ fn concat(strings: List(String)) -> String {
   }
 }
 
-/// The Ints of Erlang have no limit.
 pub fn erlang() -> Bool {
+  target_is_erlang()
+}
+
+@target(erlang)
+fn target_is_erlang() -> Bool {
+  True
+}
+
+@target(javascript)
+fn target_is_erlang() -> Bool {
+  False
+}
+
+@target(webassembly)
+fn target_is_erlang() -> Bool {
+  False
+}
+
+/// The Ints have no limit: on Erlang, and on WebAssembly with `int = "big"`.
+pub fn any_size() -> Bool {
   id(9_223_372_036_854_775_807) + 1 > 0 && !javascript()
 }

@@ -30,6 +30,8 @@ bun:
 # that do.
 STDLIB ?= $(abspath ../../../gleam-stdlib)
 GLEEUNIT ?= $(abspath ../../../gleeunit)
+# The `Int` of the program: i64, or big.
+INT = i64
 WEBASSEMBLY_PROJECT = build/webassembly-project
 
 .PHONY: webassembly
@@ -40,5 +42,17 @@ webassembly:
 	cp -R src test $(WEBASSEMBLY_PROJECT)
 	sed -e 's|^gleam_stdlib = .*|gleam_stdlib = { path = "$(STDLIB)" }|' \
 		-e 's|^gleeunit = .*|gleeunit = { path = "$(GLEEUNIT)" }|' \
+		-e 's|^int = .*|int = "$(INT)"|' \
 		gleam.toml > $(WEBASSEMBLY_PROJECT)/gleam.toml
 	cd $(WEBASSEMBLY_PROJECT) && cargo run --quiet -- test --target webassembly
+
+STDLIB_PROJECT = build/stdlib-project
+
+.PHONY: webassembly-stdlib
+webassembly-stdlib:
+	@echo the tests of the standard library on WebAssembly with Node
+	rm -rf $(STDLIB_PROJECT)
+	mkdir -p $(STDLIB_PROJECT)
+	cp -R $(STDLIB)/src $(STDLIB)/test $(STDLIB_PROJECT)
+	sed -e 's|^int = .*|int = "$(INT)"|' $(STDLIB)/gleam.toml > $(STDLIB_PROJECT)/gleam.toml
+	cd $(STDLIB_PROJECT) && cargo run --quiet -- test --target webassembly

@@ -82,7 +82,10 @@ pub fn pad_to_bytes_test() {
 pub fn int_segment_test() {
   use #(n, size, offset) <- qcheck.given(qcheck.tuple3(
     gen.int(bitwise: True),
-    qcheck.bounded_int(1, 64),
+    qcheck.bounded_int(1, case gen.any_size() {
+      True -> 300
+      False -> 64
+    }),
     qcheck.bounded_int(0, 9),
   ))
   // On JavaScript, the bitwise operations use 32 bits.
@@ -95,10 +98,14 @@ pub fn int_segment_test() {
   let assert <<_:size(offset), signed:size(size)-signed, _:3>> = data
   let modulus = int.bitwise_shift_left(1, size)
   let low = int.bitwise_and(n, modulus - 1)
-  assert unsigned == low || size == 64
-  assert signed == low || signed == low - modulus || size == 64
-  assert signed >= -modulus / 2 && signed < modulus / 2 || size >= 63
-  case size == 64 {
+  let any_size = gen.any_size()
+  assert unsigned == low || size == 64 && !any_size
+  assert signed == low || signed == low - modulus || size == 64 && !any_size
+  assert signed >= -modulus / 2
+    && signed < modulus / 2
+    || size >= 63
+    && !any_size
+  case size == 64 && !any_size {
     True -> {
       assert signed == n
     }

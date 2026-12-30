@@ -10,12 +10,18 @@ through `id` so that they do not become literals. In the patterns, the data
 is built from the pattern itself (so that it matches most of the time) and
 sometimes spoiled."""
 
+import os
 import random
 import struct
 import sys
 
 seed, n = int(sys.argv[1]), int(sys.argv[2])
 r = random.Random(seed)
+# With more than 64, the integers and their segments may have up to this many
+# bits, for `int = "big"`.
+BITS = int(os.environ.get("BITS", "64"))
+WIDE = [65, 71, 72, 95, 96, 97, 100, 128, 129, 160, 200]
+WIDE_SIZES = [size for size in WIDE if size <= BITS]
 
 
 def lit(v: int) -> str:
@@ -24,7 +30,7 @@ def lit(v: int) -> str:
 
 def int_value(bits: int) -> int:
     choice = r.random()
-    lim = min(bits, 62)
+    lim = min(bits, 62) if BITS == 64 else bits + r.choice([0, 0, 40])
     if choice < 0.3:
         return r.choice([0, 1, -1, 2**lim - 1, -(2 ** (lim - 1)), 2**lim, -(2**lim)])
     if choice < 0.5:
@@ -56,12 +62,13 @@ def construct_segment(vs: Vars, depth: int = 0) -> tuple[str, int]:
     if kind < 0.55:
         size = r.choice(
             [1, 2, 3, 5, 7, 8, 8, 9, 12, 15, 16, 16, 24, 31, 32, 33, 48, 63, 64, 70]
+            + WIDE_SIZES
         )
         unit = None
         if r.random() < 0.15:
             unit = r.choice([1, 2, 3, 8])
             size = max(1, size // unit)
-        v = int_value(min(64, size * (unit or 1)))
+        v = int_value(min(BITS, size * (unit or 1)))
         opts = [f"size({vs.new('s', str(size)) if r.random() < 0.5 else size})"]
         if unit:
             opts.append(f"unit({unit})")
@@ -178,6 +185,7 @@ def pattern_case(k: int) -> str:
         if kind < 0.55:
             size = r.choice(
                 [1, 2, 3, 4, 5, 7, 8, 8, 9, 12, 16, 16, 24, 31, 32, 33, 40, 48, 63, 64]
+                + WIDE_SIZES
             )
             unit = 1
             if r.random() < 0.1:
@@ -185,7 +193,7 @@ def pattern_case(k: int) -> str:
                 size = max(1, size // unit)
             bits = size * unit
             signed = r.random() < 0.4
-            if not signed and bits == 64:
+            if not signed and bits == BITS == 64:
                 signed = True
             opts = [f"size({size})"] + ([f"unit({unit})"] if unit > 1 else [])
             if signed:
@@ -198,7 +206,7 @@ def pattern_case(k: int) -> str:
                 opts.append(end)
             if r.random() < 0.15:
                 # a literal in the pattern: the data has the same value
-                v = r.randint(0, min(2**bits - 1, 300))
+                v = r.randint(0, min(2**bits - 1, 300 if BITS == 64 else 2**BITS))
                 if signed and v >= 2 ** (bits - 1):
                     v = 2 ** (bits - 1) - 1
                 if signed and r.random() < 0.5:

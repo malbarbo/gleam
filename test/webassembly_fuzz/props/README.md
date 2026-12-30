@@ -11,6 +11,7 @@ BitArray, list, dict, set) that hold on Erlang, JavaScript and WebAssembly.
     ./deps.sh                # once: clones and patches the libraries
     ./run.sh                 # the three targets, with the local compiler
     ./run.sh webassembly     # one target
+    INT=big ./run.sh webassembly  # with an Int of any size
     TAIL=400 ./run.sh erlang # more output, to see the counterexample
 
 `deps.sh` clones `qcheck`, `prng`, `exception` and `gleam_regexp` into
