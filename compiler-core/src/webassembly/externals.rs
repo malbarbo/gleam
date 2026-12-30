@@ -61,6 +61,12 @@ impl ExternalModule {
 pub(super) enum Implementation {
     /// The public function of the runtime written in Gleam with the name.
     Runtime,
+    /// The same, or, for an `Int` of any size, the function `big` of
+    /// `runtime/integer.gleam`, whose type has an `Integer` for each `Int`
+    /// that is a number.
+    RuntimeOfInt {
+        big: &'static str,
+    },
     /// The function of `builtins-wasm` with the name, whose values are
     /// converted by glue, see `glue`.
     Rust,
@@ -102,7 +108,11 @@ fn implementations_list() -> impl Iterator<Item = (&'static str, Implementation)
         .map(|function| (function.name(), Implementation::Array(*function)));
     let compiler =
         CompilerBuiltin::iter().map(|builtin| (builtin.name(), Implementation::Compiler(builtin)));
+    let of_int = RUNTIME_OF_INT
+        .iter()
+        .map(|(name, big)| (*name, Implementation::RuntimeOfInt { big }));
     let implementations = all(RUNTIME, Implementation::Runtime)
+        .chain(of_int)
         .chain(all(RUST, Implementation::Rust))
         .chain([
             (INSPECT, Implementation::Inspect),
@@ -152,14 +162,19 @@ const RUNTIME: &[&str] = &[
     "dynamic_inspect",
     "dynamic_view",
     "failure_view",
-    "int_parse",
-    "int_to_base_string",
     "memory_read_bits",
     "memory_write_bits",
     "string_tree_byte_size",
     "string_tree_concat",
     "string_tree_from_string",
     "string_tree_to_string",
+];
+
+/// Functions of the runtime that depend on the `Int` of the program, and the ones
+/// of `runtime/integer.gleam` for one of any size.
+const RUNTIME_OF_INT: &[(&str, &str)] = &[
+    ("int_parse", "integer_parse"),
+    ("int_to_base_string", "integer_to_base_string"),
 ];
 
 /// Functions of the runtime that only its tests declare.
@@ -259,7 +274,7 @@ impl<'a> Generator<'a> {
             name: name.clone(),
         };
         let (is_valid, expected) = match Implementation::of(name).ok_or_else(unknown)? {
-            Implementation::Runtime => {
+            Implementation::Runtime | Implementation::RuntimeOfInt { .. } => {
                 let (_, runtime_function) = self.program.runtime_function(name);
                 return self.validate_runtime_external(function, name, runtime_function);
             }
@@ -464,7 +479,7 @@ impl<'a> Generator<'a> {
             return id;
         }
         match implementation {
-            Implementation::Runtime => {
+            Implementation::Runtime | Implementation::RuntimeOfInt { .. } => {
                 let (runtime_module, _) = self.program.runtime_function(fname);
                 if in_runtime {
                     self.function_runtime_external(&runtime_module, fname, required_type)
@@ -592,8 +607,16 @@ mod tests {
                     function_name(function) == name && function.publicity.is_importable()
                 })
         };
-        let is_kind = |kind| matches!(kind, Implementation::Runtime);
+        let is_kind = |kind| {
+            matches!(
+                kind,
+                Implementation::Runtime | Implementation::RuntimeOfInt { .. }
+            )
+        };
         assert_eq!(missing(is_kind, is_public), Vec::<&str>::new());
+        for (_, big) in RUNTIME_OF_INT {
+            assert!(is_public(big), "{big}");
+        }
     }
 
     #[test]

@@ -7,23 +7,17 @@
 import builtins/base.{
   type Integer, bitwise_shift_left, int_to_integer, integer_to_int,
 }
-import builtins/bit_array.{type Words}
+import builtins/bit_array.{type Words, bytes_new, bytes_set, bytes_to_string}
 
 @external(webassembly, "builtins", "string_codeunit_size")
 pub fn string_codeunit_size(string: String) -> Int
 
 /// -1 out of range.
 @external(webassembly, "builtins", "string_codeunit_at")
-fn string_codeunit_at(string: String, index: Int) -> Int
+pub fn string_codeunit_at(string: String, index: Int) -> Int
 
-@external(webassembly, "builtins", "bytes_new")
-pub fn number_bytes_new(size: Int) -> Words
-
-@external(webassembly, "builtins", "bytes_set")
-fn bytes_set(bytes: Words, at: Int, byte: Int) -> Nil
-
-@external(webassembly, "builtins", "bytes_to_string")
-fn bytes_to_string(bytes: Words, start: Int, size: Int) -> String
+/// The code unit of `-`.
+pub const number_minus = 0x2D
 
 /// The most characters of an `Int` of 64 bits, in base 2 and with a sign.
 const max_size = 65
@@ -36,8 +30,9 @@ pub const number_short_size = 12
 /// runtime.
 pub fn int_parse(string: String, base: Int) -> Result(Integer, Nil) {
   let end = string_codeunit_size(string)
-  let start = number_start(string, end)
-  let is_negative = number_is_negative(string)
+  let first = string_codeunit_at(string, 0)
+  let start = number_start(first, end)
+  let is_negative = first == number_minus
   let is_short = end - start <= number_short_size && program_int(1, 62) != 0
   case is_short {
     True -> number_parse_short(string, start, end, base, is_negative)
@@ -52,21 +47,17 @@ pub fn int_parse(string: String, base: Int) -> Result(Integer, Nil) {
   }
 }
 
-/// Where the digits of `string` start: after a `+` or a `-`, unless it is all
-/// the string, and then it is not a digit.
-pub fn number_start(string: String, size: Int) -> Int {
-  case string_codeunit_at(string, 0) {
+/// Where the digits of a string of `size` code units start: after a `+` or a `-`,
+/// when it is the `first` one, unless it is alone, and then it is not a digit.
+pub fn number_start(first: Int, size: Int) -> Int {
+  case first {
     0x2B | 0x2D if size > 1 -> 1
     _ -> 0
   }
 }
 
-pub fn number_is_negative(string: String) -> Bool {
-  string_codeunit_at(string, 0) == 0x2D
-}
-
-/// The number of `number_short_size` digits at most. An error when there are
-/// none.
+/// The number of the digits, which has to fit in an `Int` of 64 bits. An error
+/// when there are none.
 pub fn number_parse_short(
   string: String,
   start: Int,
@@ -161,7 +152,7 @@ fn program_int(value: Int, amount: Int) -> Int {
 }
 
 pub fn int_to_base_string(value: Int, base: Int) -> String {
-  let bytes = number_bytes_new(max_size)
+  let bytes = bytes_new(max_size)
   let is_negative = value < 0
   // The smallest `Int` has no opposite.
   let start = case is_negative {
@@ -181,7 +172,7 @@ pub fn number_text(
 ) -> String {
   case is_negative {
     True -> {
-      bytes_set(bytes, start - 1, 0x2D)
+      bytes_set(bytes, start - 1, number_minus)
       bytes_to_string(bytes, start - 1, end - start + 1)
     }
     False -> bytes_to_string(bytes, start, end - start)

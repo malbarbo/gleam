@@ -15,9 +15,13 @@ pub fn random(size: Int, seed: Int, number: Int) -> Int {
 }
 
 pub fn power(bits: Int) -> Int {
-  case bits {
+  power_of(2, bits)
+}
+
+pub fn power_of(base: Int, count: Int) -> Int {
+  case count {
     0 -> 1
-    _ -> 2 * power(bits - 1)
+    _ -> base * power_of(base, count - 1)
   }
 }
 

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-import numbers.{append, each, flat_map, map, power, random}
+import numbers.{append, each, flat_map, map, power, power_of, random}
 
 @external(erlang, "erlang", "integer_to_binary")
 @external(webassembly, "builtins", "int_to_base_string")
@@ -48,11 +48,4 @@ fn operands(base: Int) -> List(Int) {
     )
   let around = flat_map(powers, fn(power) { [power - 1, power, power + 1] })
   append(around, map([3, 8, 13, 20], fn(size) { random(size, size, 0) }))
-}
-
-fn power_of(base: Int, count: Int) -> Int {
-  case count {
-    0 -> 1
-    _ -> base * power_of(base, count - 1)
-  }
 }

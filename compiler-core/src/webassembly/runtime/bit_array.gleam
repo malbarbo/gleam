@@ -1420,7 +1420,7 @@ pub fn memory_read_bits(address: Int, size: Int) -> Bits {
 
 /// A new array of `size` zero bytes.
 @external(webassembly, "builtins", "bytes_new")
-fn bytes_new(size: Int) -> Words
+pub fn bytes_new(size: Int) -> Words
 
 /// Whether the `size` bytes of `bytes` from `start` are UTF-8, without
 /// overlong encodings, surrogates or code points after U+10FFFF.
@@ -1436,7 +1436,7 @@ fn bytes_get(bytes: Words, index: Int) -> Int
 /// Only on the bytes the caller has just created, or after the bits written
 /// to them.
 @external(webassembly, "builtins", "bytes_set")
-fn bytes_set(bytes: Words, index: Int, byte: Int) -> Nil
+pub fn bytes_set(bytes: Words, index: Int, byte: Int) -> Nil
 
 /// Writes `count` bits of `src` at `from` to `dst` at `at`. The bits of
 /// `dst` from `at` on are zero.
@@ -1463,7 +1463,7 @@ fn string_to_bits(string: String) -> Bits
 
 /// The string of the `size` bytes of `bytes` from `start`, which are UTF-8.
 @external(webassembly, "builtins", "bytes_to_string")
-fn bytes_to_string(bytes: Words, start: Int, size: Int) -> String
+pub fn bytes_to_string(bytes: Words, start: Int, size: Int) -> String
 
 @external(webassembly, "builtins", "utf_codepoint_to_int")
 fn codepoint_to_int(codepoint: UtfCodepoint) -> Int

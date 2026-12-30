@@ -20,12 +20,13 @@ import builtins/base.{
   int_to_integer,
 }
 import builtins/bit_array.{
-  type Bits, type Words, bit_array_read_int, bit_array_write_int,
+  type Bits, type Words, bit_array_read_int, bit_array_write_int, bytes_new,
 }
 import builtins/number.{
-  int_to_base_string, number_bytes_new, number_digit_at, number_is_negative,
-  number_parse_digits, number_parse_short, number_short_size, number_start,
-  number_text, number_write_digit, number_write_opposite, string_codeunit_size,
+  int_to_base_string, number_digit_at, number_minus, number_parse_digits,
+  number_parse_short, number_short_size, number_start, number_text,
+  number_write_digit, number_write_opposite, string_codeunit_at,
+  string_codeunit_size,
 }
 
 /// An `Integer` that does not fit in 31 bits.
@@ -392,9 +393,11 @@ pub fn integer_to_base_string(value: Integer, base: Int) -> String {
 /// 36. An error when it has more bits than an `Int` can have.
 pub fn integer_parse(string: String, base: Int) -> Result(Integer, Nil) {
   let end = string_codeunit_size(string)
-  let start = number_start(string, end)
-  let is_negative = number_is_negative(string)
-  case end - start <= number_short_size {
+  let first = string_codeunit_at(string, 0)
+  let start = number_start(first, end)
+  let is_negative = first == number_minus
+  let count = end - start
+  case count <= number_short_size || count * digit_bits(base) <= 63 {
     True -> number_parse_short(string, start, end, base, is_negative)
     False -> {
       let start = skip_zeros(string, start, end)
@@ -409,8 +412,7 @@ pub fn integer_to_string(value: Integer) -> String {
     Medium(value) -> inspect(value)
     Large(negative:, digits:) -> {
       let size = digits_size(digits)
-      let rest = digits_new(size)
-      digits_copy(rest, 0, digits, 0, size)
+      let rest = copied(digits)
       let text = chunks(rest, size, [])
       case negative {
         True -> concat_strings(["-", ..text])
@@ -552,6 +554,13 @@ fn resized(digits: Digits, size: Int) -> Digits {
       new
     }
   }
+}
+
+fn copied(digits: Digits) -> Digits {
+  let size = digits_size(digits)
+  let copy = digits_new(size)
+  digits_copy(copy, 0, digits, 0, size)
+  copy
 }
 
 // -- The operations -----------------------------------------------------------
@@ -1276,18 +1285,22 @@ fn logarithm(number: Int) -> Int {
   63 - leading_zeros(number)
 }
 
+/// The bits that hold any digit of a base.
+fn digit_bits(base: Int) -> Int {
+  logarithm(base - 1) + 1
+}
+
 /// The text of the number of `digits`, which is not 0, in a base from 2 to 36.
 fn large_text(negative: Bool, digits: Digits, base: Int) -> String {
   let size = digits_size(digits)
   let bits = logarithm(base)
   // One more for the rest of the division, and one for the sign.
   let end = size * 32 / bits + 2
-  let bytes = number_bytes_new(end)
+  let bytes = bytes_new(end)
   let start = case bitwise_shift_left(1, bits) == base {
     True -> write_bits(bytes, end, digits, bits, 0, 0, 0)
     False -> {
-      let rest = digits_new(size)
-      digits_copy(rest, 0, digits, 0, size)
+      let rest = copied(digits)
       write_groups(bytes, end, rest, size, new_group(base))
     }
   }
@@ -1412,29 +1425,25 @@ fn parse_large(
 ) -> Result(Integer, Nil) {
   let count = end - start
   let bits = logarithm(base)
-  let is_power_of_2 = bitwise_shift_left(1, bits) == base
   // Without the time that so many digits take. In a base that is a power of 2
   // the others all fit, as `max_bits` is a multiple of its bits.
   case { count - 1 } * bits >= max_bits {
     True -> Error(Nil)
     False -> {
-      let parsed = case is_power_of_2 {
-        True -> {
-          // One more, as the last one is written even when no bit is left.
-          let digits = digits_new(count * bits / 32 + 1)
-          #(parse_bits(digits, 0, string, start, end, bits, 0, 0), digits)
-        }
+      // One more, as `parse_bits` writes the last one even when no bit is left.
+      let digits = digits_new(count * digit_bits(base) / 32 + 1)
+      let is_valid = case bitwise_shift_left(1, bits) == base {
+        True -> parse_bits(digits, 0, string, start, end, base, bits, 0, 0)
         False -> {
-          let digits = digits_new(count * { bits + 1 } / 32 + 1)
           let group = new_group(base)
           // The first groups are the ones that may have fewer digits.
           let next = start + { count - 1 } % { 2 * group.length } + 1
-          #(parse_groups(digits, 0, string, start, next, end, group), digits)
+          parse_groups(digits, 0, string, start, next, end, group)
         }
       }
-      case parsed {
-        #(True, digits) -> Ok(normal(is_negative, digits))
-        #(False, _) -> Error(Nil)
+      case is_valid {
+        True -> Ok(normal(is_negative, digits))
+        False -> Error(Nil)
       }
     }
   }
@@ -1508,7 +1517,7 @@ fn multiply_twice(
 }
 
 /// Puts the number of the digits of `string` from `start` to `end`, of `bits`
-/// bits each, into `digits` from `at` on. Returns whether all of them are digits.
+/// bits each in `base`, into `digits` from `at` on. Returns whether all of them are digits.
 /// `value` has the `count` bits after `end` that are not in `digits`.
 fn parse_bits(
   digits: Digits,
@@ -1516,6 +1525,7 @@ fn parse_bits(
   string: String,
   start: Int,
   end: Int,
+  base: Int,
   bits: Int,
   value: Int,
   count: Int,
@@ -1524,15 +1534,35 @@ fn parse_bits(
     True -> {
       digits_set(digits, at, value)
       let rest = shift_right_unsigned(value, 32)
-      parse_bits(digits, at + 1, string, start, end, bits, rest, count - 32)
+      parse_bits(
+        digits,
+        at + 1,
+        string,
+        start,
+        end,
+        base,
+        bits,
+        rest,
+        count - 32,
+      )
     }
     False if start < end -> {
       let digit = number_digit_at(string, end - 1)
-      case digit < bitwise_shift_left(1, bits) {
+      case digit < base {
         True -> {
           let value = value + bitwise_shift_left(digit, count)
           let count = count + bits
-          parse_bits(digits, at, string, start, end - 1, bits, value, count)
+          parse_bits(
+            digits,
+            at,
+            string,
+            start,
+            end - 1,
+            base,
+            bits,
+            value,
+            count,
+          )
         }
         False -> False
       }

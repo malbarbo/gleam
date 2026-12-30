@@ -154,7 +154,7 @@ of the program. No new builtin gives the width. The test of a short text, whose
 number needs no check, goes through the two as well.
 
 The value of a digit and the character of one, which the two modules need, are
-in `runtime/base.gleam`.
+in `runtime/number.gleam`, which `runtime/integer.gleam` imports.
 
 **The choice.** The table of `externals.rs` has `int_parse` and
 `int_to_base_string` as functions of the runtime, which are the ones of
