@@ -5,7 +5,22 @@
 
 # An `Int` of any size
 
-Status: draft
+Status: reviewed
+
+Two subagents reviewed it on 2026-12-30, at 3c8f80926. One read the
+representation and the steps against the compiler, and tried a machine `Int` of
+another type in a copy. It found that the prelude `Int` cannot be registered as
+`BitArray` is, that a missed place may give a wrong result and not only an
+invalid module, that the bytes of the modules do not prove the boundary, the
+builtins that lacked an adapter, and that `Dynamic` has to come in the first
+wave.
+
+The other ran the semantics on Erlang and on the backend of today, and the
+prototype again. It found that the first measures came from a loaded machine and
+favoured the new `Int`, that nothing had measured a number of 32 to 64 bits,
+that a shift amount cannot saturate, that the size of a segment wraps, and that
+a limit of 2^31 bits is too large for the time it allows. The author repeated
+the measures, which agree with the ones of the reviewer.
 
 An `Int` of the WebAssembly target has 32 or 64 bits. A result outside them
 wraps, or fails with `int_overflow = "fail"`, and a larger literal is a compile
@@ -24,24 +39,33 @@ in an object, and a larger one in digits of 32 bits.
 ## What was measured
 
 On 2026-12-30, at 3c8f80926, with wasmtime 48.0.0 and node 24.24.0. "Today" is
-the module that the compiler writes with `int = "i64"` and
-`int_overflow = "fail"`, the options of sgleam. The other two are the same
-functions written by hand in WAT with an `Int` as `(ref eq)`, whose fast path
-is a function that is called, or also has the comparisons with a literal in
-line. The time is the least of 5 runs on node, and of 3 runs of the whole
-process, with the compile of the module, on wasmtime.
+the module that the compiler writes with `int = "i64"` and `int_overflow =
+"fail"`, the options of sgleam. The other two are the same functions written by
+hand in WAT with an `Int` as `(ref eq)`, whose fast path is a function that is
+called, or also has the comparison of `fib` with a literal in line. The numbers
+are millions of cycles in the user mode, on one core, the least of 5 runs that
+take turns, less the ones of the process with `fib(1)`.
 
-| Program | Engine | today | big, called | big, in line |
-| --- | --- | --- | --- | --- |
-| `fib(37)` | node | 144 ms | 190 ms | 293 ms |
-| `s = (s + i * 3) % 1000003`, 5 * 10^7 calls | node | 202 ms | 198 ms | 224 ms |
-| 30000 times, make and add a list of 1000 | node | 153 ms | 278 ms | 266 ms |
-| `fib(37)` | wasmtime | 367 ms | 324 ms | 360 ms |
-| the loop | wasmtime | 204 ms | 316 ms | 375 ms |
-| the lists | wasmtime | 284 ms | 256 ms | 329 ms |
+| Program | Engine | today | big, called | big, in line | called / today |
+| --- | --- | --- | --- | --- | --- |
+| `fib(37)` | node | 423 | 950 | 908 | 2.2 |
+| `s = (s + i * 3) % 1000003`, 5 * 10^7 calls | node | 689 | 987 | 983 | 1.4 |
+| the same from `i = 2^40`, 10^7 calls | node | 158 | 403 | 403 | 2.5 |
+| 30000 times, make and add a list of 1000 | node | 786 | 1110 | 1091 | 1.4 |
+| `fib(37)` | wasmtime | 860 | 1105 | 922 | 1.3 |
+| the loop | wasmtime | 947 | 1256 | 1266 | 1.3 |
+| the loop from 2^40 | wasmtime | 219 | 897 | 896 | 4.1 |
+| the lists | wasmtime | 1214 | 1246 | 1244 | 1.0 |
 
-So small numbers cost from 0.9 to 1.8 times what they cost in sgleam today, and
-the fast path is a function. WAMR was not measured.
+So a program with small numbers takes from 1.0 to 2.2 times the cycles, and one
+with numbers of 32 to 64 bits, which become objects, from 2.5 to 4.1. The fast
+path is a function because it is smaller and in line gains little; a comparison
+with a literal in line is tried again in step 4.
+
+The prototype differs from the plan: its `%` takes the constant divisor as an
+`i32`, and it has none of the code that clears dead references, which
+`liveness.rs` writes for a `(ref eq)` and not for an `i64`. WAMR was not
+measured.
 
 The size of a module of Rust with `num-bigint` 0.4, without `std`, optimized for
 speed, with functions that take the digits in linear memory: 16.4 KB with no
@@ -55,14 +79,16 @@ without its functions of text, has 3.4 KB.
 
 1. *The runtime in Gleam*, as spython does it in its prelude, in Python. A
    program carries only the functions that it reaches: in spython a program that
-   adds two `int`s grew by about 3.7 KB. We write and test the algorithms, which
-   plan 022 of spython describes and measured.
+   prints an `int` grew from 29230 to 32900 bytes, before Karatsuba. We write
+   and test the algorithms, which plan 022 of spython describes and measured.
 2. *`num-bigint` in `builtins-wasm`.* Much less code, and tested by others. But
    a `*` of two `Int`s, which almost every program has, would bring about 36 KB,
    and compiling the module is already where the time of a program of a student
    goes (`PENDING.md`). It is also a new dependency, and each operation copies
    the digits to the linear memory and back.
-3. *The `BigInt` of JavaScript.* wasmtime and WAMR have none.
+3. *Our own algorithms in `builtins-wasm`.* No dependency and faster loops, but
+   the same work as 1 and the copy of 2. Its size was not measured.
+4. *The `BigInt` of JavaScript.* wasmtime and WAMR have none.
 
 Chosen: 1.
 
@@ -104,69 +130,98 @@ array that it has just made.
 
 `Integer`, another external type of the runtime, is the `(ref eq)`. Builtins of
 one or two instructions go between it, a small `Int` and a `Big`; these are the
-only places that know of the `i31ref`. The prelude `Int` is represented by
-`Integer` as `BitArray` is by `Bits`, in `register_runtime_types`, and a new
-`RuntimeType` gives it the hooks of equality, hash and inspect. With `i32` and
-`i64` nothing is registered.
+only places that know of the `i31ref`.
 
 ### The two `Int`s
 
 With `int = "big"`, `base.int` is `WasmInt::I64`, the machine `Int`, so the
-helpers of the backend that work on it stay. What has to be told apart is the
-type:
+helpers of the backend that work on it stay.
 
-- The types in the code of the runtime go through `Monomorphizer`, also for a
-  function that is not generic. For a module of the runtime, it changes the
-  prelude `Int` into the machine `Int`, an external type of 64 bits. The types
-  that it puts in place of a variable stay, so in `Dict(Int, a)` the key is the
-  `Int` of the program and the stored hash a machine one.
-- The compiler names `type_::int()` in about 25 places. Each becomes the
-  machine type or the one of the program, such as the line that the function of
-  `assert` receives.
-- A public function of the runtime that the standard library declares gets an
-  adapter when it has an `Int` as a param or as the result. A param outside 64
-  bits becomes the nearest limit, which for an index or a size is out of range
-  as the number itself is. `int_to_i32` and `int_to_i64` take the low bits
-  instead, as their contract says.
-- An `Int` inside another type, as the `fn(Int) -> v` of `dynamic_view`, has no
-  adapter: the runtime says `Integer` there. An external that does not match is
-  refused by `validate_runtime_external`.
+- The prelude `Int` is always the `Int` of the program. `val_type` and
+  `value_kind`, which test `is_int()` before the table of the types, give it the
+  `(ref eq)` and the functions of `integer.gleam`. It is not a
+  `CustomType::Runtime`, as `BitArray` is, or a `List(Int)` in a `Dict` would
+  lose its text of a charlist.
+- In the runtime, one substitution makes `Int` the machine `Int`, an external
+  type of 64 bits, and `Integer` the prelude `Int`. The definitions are
+  rewritten once, in `register_runtime_types`, and the code in `code_instance`,
+  by the module of the function. A type put in place of a variable is not
+  rewritten, so in `Dict(Int, a)` the key is the `Int` of the program and the
+  stored hash a machine one. With `i32` and `i64` both are the prelude `Int`.
+- A literal, an operator, a pattern and a guard have no type to rewrite. The
+  backend asks for it by one method of `Generator`, which looks at the module of
+  the context. `create_constant` is told the module, since the constants run in
+  the context of the main one.
+- The compiler names `type_::int()` in about 25 places. Each becomes the machine
+  type or the one of the program, as the line that the function of `assert`
+  receives.
+- `is_ref_non_null` is true for the `Int` of the program, for `const b = a`.
 
-A place that is missed gives a module that does not validate, as an `i64` is not
-a `(ref eq)`, and not a wrong result.
+**The adapters.** A builtin that the program calls, of the runtime, of the
+compiler or of Rust, gets one when it has an `Int` as a param or as the result,
+apart from the function that the runtime uses. The caches by builtin and by
+`{name}@glue` have to tell them apart. A param outside 64 bits becomes the
+nearest limit, which for an index is out of range as the number itself is.
+`int_to_i32`, `int_to_i64` and the amount of the `i32_shift_*` and `i64_shift_*`
+take the low bits, as their contract says. An `Int` inside a function type, in
+`dynamic_view` and `failure_view`, has no adapter: the runtime says `Integer`.
+
+**What no validation finds.** Most missed places give an invalid module, as an
+`i64` is not a `(ref eq)`. These do not, and each one has a test:
+
+- the import of a function of the environment, which would take a `(ref eq)`;
+- the hash of a `DUtfCodepoint`, equal to a `DInt`: it becomes an `Integer`;
+- the charlist of `List(Int)`, and `casts_to_other` of `dynamic.rs`;
+- each use of `WasmInt::fits`, `bits`, `int_bits` and `int_max`, in
+  `bit_array_patterns.rs`, `literals.rs` and `overflow.rs`;
+- `int_const` of a large literal, which has to panic and not lose bits;
+- a literal `Big` that is not recorded as constructed, whose `==` would trap.
 
 ### The operations
 
 `+`, `-` and `*` call a function generated on its first use, which tests that
 both operands are `i31ref`, computes, and tests the range. Otherwise it calls
 `integer_add` and the others of `integer.gleam`, which try 64 bits and then the
-digits. `/` and `%` have a fast path too, and by 0 they give 0. The comparisons
-test the `i31ref`; `==` begins by `ref.eq`. A literal of 31 bits is `ref.i31`,
-and a larger one a global with a constant expression, one for each value.
+digits. `/` and `%` have a fast path too, which tests the range, for -2^30 by
+-1; by 0 they give 0. The comparisons test the `i31ref`; `==` begins by
+`ref.eq`. A literal of 31 bits is `ref.i31`, and a larger one a global with a
+constant expression, one for each value.
 
 The algorithms are the ones of plan 022 of spython: the product of school on
-digits of 32 bits, algorithm D of Knuth, and the text by 10^9. They need new
-builtins for the runtime: the division, the rest and `<` without a sign, and
-`clz`, of 64 bits.
+digits of 32 bits, algorithm D of Knuth, and the text by 10^9. The division
+truncates here, where Python takes the floor. A loop is a tail call, which took
+1.25 to 1.6 times a loop of WASM in a prototype. They need new builtins for the
+runtime: the division, the rest and `<` without a sign, and `clz`, of 64 bits.
 
 ### Semantics
 
 Erlang is the reference.
 
+- A result of more than 4194240 bits fails with "Int overflow.", the limit of
+  Erlang 27, where `1 bsl 4194240` is a `system_limit`. It holds with
+  `int_overflow = "wrap"` too, as there is nothing to wrap to, and the option
+  changes nothing else. The sizes of the operands are tested before the work.
+  The function of `integer.gleam` gives a null, and the generated caller, which
+  has the location, fails. A larger limit would let a program start a product of
+  days, which `check_interrupt` does not stop inside the runtime.
+- A public function or constant exports the `(ref eq)` as it is. A host can give
+  back a value that it received, and JavaScript also reads and makes the ones of
+  31 bits. sgleam runs `_start` and `run`, which have no `Int`.
 - `bitwise_*` see the infinite two's complement of a negative number. A negative
-  shift goes the other way, as today.
+  shift goes the other way, as today. `0 << n` is 0, and `n >> m` is 0 or -1,
+  for any large amount.
 - `float.round` and `float.truncate` are exact. NaN is 0, as today, and an
   infinity, which `1.0e308 *. 10.0` gives here, fails with "Int overflow.".
-- `int.to_float` rounds to the nearest, a tie to the even. Past the range it is
-  an infinity, as a product of floats is here, where Erlang fails.
-- A result of more than 2^31 bits, such as `1 << 2^40`, fails with "Int
-  overflow.", also with `int_overflow = "wrap"`, as there is nothing to wrap to.
-  `int_overflow` changes nothing else, since no other operation overflows.
+- `int.to_float` rounds to the nearest once, a tie to the even, also to an
+  `f32`. Past the range it is an infinity, as a product of floats is here, where
+  Erlang fails.
 - An `Int` crosses to a function of the environment as an `i64`, and fails with
   "Int overflow." when it does not fit.
 - An `Int` crosses to a JavaScript host as a number, the nearest one, as an
   `i64` does today. An integer number of the host becomes the exact `Int`.
 - A segment of a bit array takes and gives an `Int` of any size, as on Erlang.
+  Its size, with the unit, is computed with the `Int` of the program: one that
+  is too large fails in an expression, and does not match in a pattern.
 - `string.inspect`, `echo` and the failures show all the digits.
 
 ## Out of scope
@@ -174,44 +229,57 @@ Erlang is the reference.
 - sgleam, which would change its option from `i64` in a plan of its own, after
   measuring WAMR.
 - Karatsuba, a square of its own and other algorithms below quadratic time. The
-  benchmark of step 8 says if they are worth a plan.
+  benchmark of step 9 says if they are worth a plan. In spython, Karatsuba took
+  a product of 10 thousand bits from 72 to 41 us.
 - `BigInt` of a JavaScript host.
 - Keeping an `Int` in an `i64` local where an analysis shows that it fits.
 
 ## Steps
 
-Each step is a commit or a few, and passes the checks of `AGENTS.md`. The modules
-written with `i32` and `i64` are the same bytes before and after each one: a
-script compiles the programs of `benchmark/webassembly` and `test/language` with
-both and compares them.
+Each step is a commit or a few, and passes the checks of `AGENTS.md`. In step 2
+the modules written with `i32` and `i64` are the same as before, without the
+name section (`wasm-tools strip -a`), in the programs of `benchmark/webassembly`
+and `test/language`. A later step that changes a `.gleam` of the runtime says in
+its commit which functions changed.
 
 Wave 1, the numbers:
 
 1. The prototype of the first table and its runner go to
    `benchmark/webassembly/int/`, so the measure can be repeated.
-2. The machine `Int` as a type of its own in the runtime and in the compiler,
-   with no change in the output.
-3. `int = "big"`, `Integer`, `Digits`, the literals, the patterns, the order, the
-   hooks, the text, the adapters, and `+`, `-`, `*`, `/`, `%` and the negation.
-   What has no code yet is a compile error that names it (`UnsupportedFeature`).
+2. The machine `Int` in the runtime and in the compiler, with no change in the
+   output. The same bytes do not prove the boundary, so a mode of the tests
+   makes it a distinct type of another width, and the tests of the backend run
+   with it.
+3. `int = "big"`, `Integer`, `Digits`, the literals, the patterns, the order,
+   the hooks, the text, the adapters, `Dynamic`, which each `let assert` makes,
+   and `+`, `-`, `*`, `/`, `%` and the negation. What has no code yet is a
+   compile error that names it (`UnsupportedFeature`): the environment, the
+   JavaScript host, the sessions, the bit array segments, and the functions of
+   `assert` and `echo`.
+4. The first table again, with generated code. If it is much worse than the
+   prototype, the work stops and the user decides.
 
 Wave 2, the rest of the language:
 
-4. The bitwise operations, the shifts, and the conversions with `Float`.
-5. `Dynamic`, the environment, the JavaScript host, the hooks of `assert` and
-   `echo`, and the sessions.
-6. The segments of bit arrays, in expressions, patterns and constants.
+5. The bitwise operations, the shifts, and the conversions with `Float`.
+6. The environment, the JavaScript host, the functions of `assert` and `echo`,
+   and the sessions.
+7. The segments of bit arrays, in expressions, patterns and constants.
 
 Wave 3, the library and the proof:
 
-7. In `gleam-stdlib`: `parse` of `wasm/internal/number.gleam` takes the smallest
+8. In `gleam-stdlib`: `parse` of `wasm/internal/number.gleam` takes the smallest
    `Int` from `1 << 63`, which with "big" is a positive number, so every text
-   would be an `Error`. It needs a path without a limit. The other functions of
-   `gleam/int` are read for the same assumption.
-8. `make -C test/language webassembly` and the tests of `gleam-stdlib` with
-   "big", a variant of the fuzzing without a width, and the benchmark, against
-   `i64` and against Erlang for numbers of 100, 1000 and 10000 bits.
-9. `ABI.md`, the documentation of the option, and the close of the plan.
+   would be an `Error`. `parse` and `to_base_string` go by groups of digits that
+   fit in 64 bits. `memory.store_i64` gives an `Error` for a number that does
+   not fit, in place of its low bits. The docs of `gleam/wasm` and
+   `gleam/wasm/memory`, and `parse_limits_test` and `base_limits_test`, name a
+   width.
+9. A variant with "big" of `test/language`, of the tests of `gleam-stdlib`, and
+   of the fuzzing and its `props`, whose `gleam.toml` fix `i64`; and the
+   benchmark, against `i64`, and against Erlang for numbers of 100, 1000 and
+   10000 bits.
+10. `ABI.md`, the documentation of the option, and the close of the plan.
 
 `/code-review medium` and `/simplify` run at the end of each wave.
 
@@ -227,7 +295,9 @@ checks that each result has the one form of its value, since `==` relies on it.
 ## Risks
 
 - **The boundary of the two `Int`s** (step 2) touches about 20 files. It lands
-  first, and alone, because the bytes of today can prove it right.
+  first and alone.
+- **The time.** Recursion on small numbers is 2.2 times on node, and a number of
+  32 to 64 bits, as a hash, a random generator or a time in microseconds, is 4.1
+  times on wasmtime.
 - **WAMR** may be slower on `i31ref` than the two engines measured. It decides
   if sgleam changes, not this plan.
-- **Lists of small numbers** are the worst line of the table, 1.8 times on node.
