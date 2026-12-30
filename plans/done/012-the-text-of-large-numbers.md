@@ -5,7 +5,7 @@
 
 # The text of large numbers in the runtime
 
-Status: in progress, from 8eafb4e43
+Status: done, on 2026-12-30, from 8eafb4e43 to 58fe291b9
 
 The user approved it on 2026-12-30.
 
@@ -242,3 +242,47 @@ arithmetic, so a number in the wrong form is found. The tests of `int` of
   loaded machine, the prototype took 24 s for the text in base 7, 13 s for
   `to_string` and 4 s for the parse. With `i32` and `i64` the time is linear in
   the text.
+
+## What landed
+
+The steps as planned, with `int_to_base_string` before `int_parse`, since the
+tests of the parse use its texts. In `gleam-stdlib`, the commits 536efe1 and
+f4bfe9b of the branch `sgleam-wasm`. The parse makes no array for any number
+that surely fits in 63 bits, such as one of 15 decimal digits.
+
+The time in nanoseconds with `int = "big"` on node 24.24.0, the least of 3 runs,
+on a loaded machine. "Before" of `to_string` is of 1 run.
+
+| Operation | Bits | before | after | before / after |
+| --- | --- | --- | --- | --- |
+| `to_string` | 1000 | 3391 | 1875 | 1.8 |
+| `to_string` | 10000 | 224230 | 81104 | 2.8 |
+| `parse` | 20 | 71 | 24 | 3.0 |
+| `parse` | 100 | 510 | 88 | 5.8 |
+| `parse` | 1000 | 3912 | 945 | 4.1 |
+| `parse` | 10000 | 76452 | 25949 | 2.9 |
+| `base_parse`, 16 | 10000 | 80992 | 3974 | 20 |
+| `to_base_string`, 7 | 10000 | 417917 | 142777 | 2.9 |
+| `to_base_string`, 16 | 10000 | 369334 | 4877 | 76 |
+
+On wasmtime, before the simplification of the last review, 10000 bits took 110
+us in place of 269 in `to_string`, 75 in place of 198 in `parse`, 166 in place of
+1029 in base 7 and 18 in place of 866 in base 16.
+
+With `i64` on node, `int.parse("12")` takes 8.2 ns in place of 11.9, and
+`int.to_base16(255)` 12.2 in place of 32.4.
+
+The size of the modules, in bytes, before and after:
+
+| Program | `i32` | `i64` | `big` |
+| --- | --- | --- | --- |
+| prints `int.to_string(12)` | 2409, 2409 | 2413, 2413 | 4810, 5009 |
+| `int.parse("12")` | 6444, 4658 | 6499, 4698 | 19646, 7832 |
+| prints `int.to_base16(12)` | 11184, 3155 | 11264, 3161 | 23357, 6241 |
+
+Checked at the end: the 848 tests of the backend, in the two modes; the 497 of
+`test/language` and the 1593 of `gleam-stdlib` on WebAssembly, with `i64` and
+`big`; the 1604 on Erlang and the 1592 on JavaScript. The tests of
+`gleam-stdlib` do not compile with `i32`, as before, for a literal of 64 bits.
+The code review found nothing. What is left, the Stop that waits for the
+runtime, is in `PENDING.md`.

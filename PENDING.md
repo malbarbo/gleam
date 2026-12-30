@@ -75,17 +75,11 @@ What is open, one line each, with where its detail lives.
   `_js_index(T)` depend only on the representation of `T`, which is
   `externref` for each type hooked as `JsValue` (check), so one per
   representation could do.
-- **`int.parse` of a number of any size takes 5.6 to 7 times the time of
-  Erlang**: `wasm/internal/number.gleam` of gleam-stdlib makes a new number for
-  each group of digits, and repeats the limit of 4194240 bits. A function of
-  `runtime/integer.gleam` could multiply in place and return "too large", and
-  `chunks` there could write in any base. It goes against step 8 of
-  `plans/done/011-an-int-of-any-size.md`, so the user decides.
-- **The library finds the width of `Int` by shifts** that give 0, a negative
-  or a positive number (`number.gleam` of gleam-stdlib); a builtin could give
-  it as a constant.
 - **The product of large numbers is quadratic**: 7 times the time of Erlang
   with 10000 bits, by `benchmark/webassembly/large/`. Karatsuba would be a plan.
+- **A Stop waits for the runtime with `int = "big"`**: `check_interrupt` does not
+  count its functions, so the text or the parse of a number near the limit of
+  4194240 bits runs to the end, from 4 to 24 s (`plans/done/012`).
 - **sgleam with `int = "big"`**: a plan of its own, after measuring WAMR, which
   may be slow on `i31ref`.
 
