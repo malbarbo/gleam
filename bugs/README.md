@@ -23,3 +23,4 @@ Each entry's header carries a `**Reported:**` field --
 | 1 | [the `size` of a pattern alternative sees the variables of an earlier one](gleam-alternative-size-sees-an-earlier-alternative/) | type checker | wrong program accepted (Erlang does not compile it, JavaScript throws) |
 | 2 | [`echo` and `string.inspect` print an escaped label on JavaScript](javascript-inspect-prints-an-escaped-label/) | JavaScript target, gleam-stdlib | wrong output |
 | 3 | [`binary_to_integer` takes two signs before many digits](otp-binary-to-integer-takes-two-signs/) | Erlang/OTP | wrong output |
+| 4 | [the float of a large integer is not the nearest one](otp-float-of-a-large-integer-is-not-the-nearest/) | Erlang/OTP | wrong output |
