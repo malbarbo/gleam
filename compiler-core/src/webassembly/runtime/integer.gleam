@@ -23,8 +23,9 @@ import builtins/bit_array.{
   type Bits, type Words, bit_array_read_int, bit_array_write_int,
 }
 import builtins/number.{
-  int_to_base_string, number_bytes_new, number_text, number_write_digit,
-  number_write_opposite,
+  int_to_base_string, number_bytes_new, number_digit_at, number_is_negative,
+  number_parse_digits, number_parse_short, number_short_size, number_start,
+  number_text, number_write_digit, number_write_opposite, string_codeunit_size,
 }
 
 /// An `Integer` that does not fit in 31 bits.
@@ -384,6 +385,21 @@ pub fn integer_to_base_string(value: Integer, base: Int) -> String {
         Medium(value) -> int_to_base_string(value, base)
         Large(negative:, digits:) -> large_text(negative, digits, base)
       }
+  }
+}
+
+/// The number of the digits after an optional `+` or `-`, in a base from 2 to
+/// 36. An error when it has more bits than an `Int` can have.
+pub fn integer_parse(string: String, base: Int) -> Result(Integer, Nil) {
+  let end = string_codeunit_size(string)
+  let start = number_start(string, end)
+  let is_negative = number_is_negative(string)
+  case end - start <= number_short_size {
+    True -> number_parse_short(string, start, end, base, is_negative)
+    False -> {
+      let start = skip_zeros(string, start, end)
+      parse_large(string, start, end, base, is_negative)
+    }
   }
 }
 
@@ -1373,6 +1389,157 @@ fn write_bits(
         False ->
           write_bits(bytes, end - 1, digits, bits, at, rest, count - bits)
       }
+    }
+  }
+}
+
+// -- The parse ----------------------------------------------------------------
+
+fn skip_zeros(string: String, at: Int, end: Int) -> Int {
+  case at < end && number_digit_at(string, at) == 0 {
+    True -> skip_zeros(string, at + 1, end)
+    False -> at
+  }
+}
+
+/// The number of the digits from `start`, where there is no 0, to `end`.
+fn parse_large(
+  string: String,
+  start: Int,
+  end: Int,
+  base: Int,
+  is_negative: Bool,
+) -> Result(Integer, Nil) {
+  let count = end - start
+  let bits = logarithm(base)
+  let is_power_of_2 = bitwise_shift_left(1, bits) == base
+  // Without the time that so many digits take. In a base that is a power of 2
+  // the others all fit, as `max_bits` is a multiple of its bits.
+  case { count - 1 } * bits >= max_bits {
+    True -> Error(Nil)
+    False -> {
+      let parsed = case is_power_of_2 {
+        True -> {
+          // One more, as the last one is written even when no bit is left.
+          let digits = digits_new(count * bits / 32 + 1)
+          #(parse_bits(digits, 0, string, start, end, bits, 0, 0), digits)
+        }
+        False -> {
+          let digits = digits_new(count * { bits + 1 } / 32 + 1)
+          let group = new_group(base)
+          // The first groups are the ones that may have fewer digits.
+          let next = start + { count - 1 } % { 2 * group.length } + 1
+          #(parse_groups(digits, 0, string, start, next, end, group), digits)
+        }
+      }
+      case parsed {
+        #(True, digits) -> Ok(normal(is_negative, digits))
+        #(False, _) -> Error(Nil)
+      }
+    }
+  }
+}
+
+/// Puts the digits of `string` from `at` on after the number of the first `size`
+/// of `digits`, and returns whether all of them are digits and the number is not
+/// too large. The ones up to `next` are two groups, or fewer digits.
+fn parse_groups(
+  digits: Digits,
+  size: Int,
+  string: String,
+  at: Int,
+  next: Int,
+  end: Int,
+  group: Group,
+) -> Bool {
+  case at < end {
+    False -> True
+    True -> {
+      let middle = case next - at > group.length {
+        True -> next - group.length
+        False -> at
+      }
+      let high = number_parse_digits(string, at, middle, group.base, 0)
+      let low = number_parse_digits(string, middle, next, group.base, 0)
+      case high >= 0 && low >= 0 {
+        True -> {
+          let size = multiply_twice(digits, 0, size, group.power, high, low)
+          case size > max_digits {
+            True -> False
+            False -> {
+              let end_of_next = next + 2 * group.length
+              parse_groups(digits, size, string, next, end_of_next, end, group)
+            }
+          }
+        }
+        False -> False
+      }
+    }
+  }
+}
+
+/// Multiplies the number of the digits from `at` to `size` by `factor`, up to
+/// 2^32, and adds `first`, a digit, and then multiplies the result by `factor`
+/// again and adds `second`. Returns the new size.
+fn multiply_twice(
+  digits: Digits,
+  at: Int,
+  size: Int,
+  factor: Int,
+  first: Int,
+  second: Int,
+) -> Int {
+  let is_inside = at < size
+  case is_inside || first != 0 || second != 0 {
+    True -> {
+      let digit = case is_inside {
+        True -> digits_get(digits, at)
+        False -> 0
+      }
+      let once = digit * factor + first
+      let twice = bitwise_and(once, digit_mask) * factor + second
+      digits_set(digits, at, twice)
+      let first = shift_right_unsigned(once, 32)
+      let second = shift_right_unsigned(twice, 32)
+      multiply_twice(digits, at + 1, size, factor, first, second)
+    }
+    False -> at
+  }
+}
+
+/// Puts the number of the digits of `string` from `start` to `end`, of `bits`
+/// bits each, into `digits` from `at` on. Returns whether all of them are digits.
+/// `value` has the `count` bits after `end` that are not in `digits`.
+fn parse_bits(
+  digits: Digits,
+  at: Int,
+  string: String,
+  start: Int,
+  end: Int,
+  bits: Int,
+  value: Int,
+  count: Int,
+) -> Bool {
+  case count >= 32 {
+    True -> {
+      digits_set(digits, at, value)
+      let rest = shift_right_unsigned(value, 32)
+      parse_bits(digits, at + 1, string, start, end, bits, rest, count - 32)
+    }
+    False if start < end -> {
+      let digit = number_digit_at(string, end - 1)
+      case digit < bitwise_shift_left(1, bits) {
+        True -> {
+          let value = value + bitwise_shift_left(digit, count)
+          let count = count + bits
+          parse_bits(digits, at, string, start, end - 1, bits, value, count)
+        }
+        False -> False
+      }
+    }
+    False -> {
+      digits_set(digits, at, value)
+      True
     }
   }
 }

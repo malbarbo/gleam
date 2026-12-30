@@ -86,6 +86,63 @@ fn bases() {
     );
 }
 
+/// A wrong character in each place of the groups, and the limit, in the bases
+/// that go by groups and by bits. `gleam-stdlib` tests the limit in base 10.
+#[test]
+fn parse_errors() {
+    run_ok(&format!(
+        r#"{BITS}
+@external(webassembly, "builtins", "int_parse")
+fn parse(string: String, base: Int) -> Result(Int, Nil)
+
+fn repeat(string: String, count: Int) -> String {{
+  case count {{
+    0 -> ""
+    _ -> {{
+      let half = repeat(string, count / 2)
+      case count % 2 {{
+        0 -> half <> half
+        _ -> half <> half <> string
+      }}
+    }}
+  }}
+}}
+
+fn check(base: Int, before: Int) -> Nil {{
+  let digits = repeat("1", before) <> "/" <> repeat("1", 40 - before)
+  let assert Error(Nil) = parse(digits, base)
+  let assert Error(Nil) = parse("-" <> digits, base)
+  case before {{
+    40 -> Nil
+    _ -> check(base, before + 1)
+  }}
+}}
+
+pub fn main() {{
+  check(3, 0)
+  check(8, 0)
+  check(10, 0)
+  check(16, 0)
+  let assert Error(Nil) = parse("--11111111111111111111", 10)
+  let assert Error(Nil) = parse("+-11111111111111111111", 16)
+
+  let largest = shift_left(shift_left(1, 4_194_239) - 1, 1) + 1
+  let assert True = parse(repeat("1", 4_194_240), 2) == Ok(largest)
+  let assert True = parse(repeat("F", 1_048_560), 16) == Ok(largest)
+  let assert True = parse("-" <> repeat("F", 1_048_560), 16) == Ok(-largest)
+  let assert True = parse(repeat("7", 1_398_080), 8) == Ok(largest)
+  let assert Error(Nil) = parse("1" <> repeat("0", 4_194_240), 2)
+  let assert Error(Nil) = parse("1" <> repeat("0", 1_048_560), 16)
+  let assert Error(Nil) = parse("1" <> repeat("0", 1_398_080), 8)
+  // More than the limit in bits, and as many digits as a number that fits.
+  let assert Error(Nil) = parse(repeat("V", 838_849), 32)
+  let assert Ok(12) = parse(repeat("0", 4_194_240) <> "12", 10)
+  let assert Error(Nil) = parse(repeat("9", 4_194_240), 10)
+}}
+"#
+    ));
+}
+
 #[test]
 fn segments() {
     assert_prints(

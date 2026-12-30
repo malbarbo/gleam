@@ -27,9 +27,14 @@ impl Generator<'_> {
         if name == "int_to_string" {
             return Some(self.function_inspect(type_));
         }
-        if name == "int_to_base_string" {
-            let (module, name) = (INTEGER_MODULE.into(), "integer_to_base_string".into());
-            return Some(self.function_runtime_declared(&module, &name, type_));
+        let runtime = match name {
+            "int_parse" => Some("integer_parse"),
+            "int_to_base_string" => Some("integer_to_base_string"),
+            _ => None,
+        };
+        if let Some(runtime) = runtime {
+            let module = INTEGER_MODULE.into();
+            return Some(self.function_runtime_declared(&module, &runtime.into(), type_));
         }
         use CompilerBuiltin as B;
         let Implementation::Compiler(builtin) = *implementation else {

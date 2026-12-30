@@ -152,6 +152,7 @@ const RUNTIME: &[&str] = &[
     "dynamic_inspect",
     "dynamic_view",
     "failure_view",
+    "int_parse",
     "int_to_base_string",
     "memory_read_bits",
     "memory_write_bits",

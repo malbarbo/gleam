@@ -1,5 +1,5 @@
 //// Prints the text of numbers in some bases, which are `bases.txt` on Erlang,
-//// see `expected.sh`.
+//// see `expected.sh`, and parses it.
 
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
@@ -10,6 +10,14 @@ import numbers.{append, each, flat_map, map, power, random}
 @external(webassembly, "builtins", "int_to_base_string")
 fn to_base_string(number: Int, base: Int) -> String
 
+@external(erlang, "erlang", "binary_to_integer")
+fn binary_to_integer(string: String, base: Int) -> Int
+
+@external(webassembly, "builtins", "int_parse")
+fn parse(string: String, base: Int) -> Result(Int, Nil) {
+  Ok(binary_to_integer(string, base))
+}
+
 pub fn main() {
   // The groups of digits of the bases 3 and 36 may have the high bit of 32
   // bits, and the characters of the bases 8 and 32 cross the digits.
@@ -17,11 +25,12 @@ pub fn main() {
   use number <- each(operands(base))
   let text = to_base_string(number, base)
   echo #(base, text)
-  assert to_base_string(-number, base)
-    == case number {
-      0 -> "0"
-      _ -> "-" <> text
-    }
+  let opposite = to_base_string(-number, base)
+  assert opposite == { "-" <> text } || number == 0
+  // The numbers were made by arithmetic.
+  assert parse(text, base) == Ok(number)
+  assert parse("+000" <> text, base) == Ok(number)
+  assert parse(opposite, base) == Ok(-number)
 }
 
 /// The powers of `base` and of 2^32, whose digits are 0, and the numbers around
