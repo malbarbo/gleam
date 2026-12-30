@@ -825,10 +825,10 @@ impl Generator<'_> {
         let size = segment.size()?;
         if let Some(LiteralValue::Int(literal)) = size.literal(self.base.float) {
             let product = literal * segment.unit();
-            // A product that does not fit in the `Int` is computed when the
-            // program runs, so it fails or wraps as a size from a variable
-            // does.
-            if self.context_int().fits(&product) {
+            // A product that does not fit in the `Int`, or in the machine one
+            // of the runtime, is computed when the program runs, so it fails or
+            // wraps as a size from a variable does.
+            if self.context_int().fits(&product) && self.base.int.fits(&product) {
                 return Some(SizeOption::Literal(product));
             }
         }

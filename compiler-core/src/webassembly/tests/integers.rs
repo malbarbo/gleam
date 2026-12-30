@@ -332,3 +332,30 @@ pub fn main() {
     let result = run_wasm_with_config(src, vec![], config);
     assert!(result.status.success(), "{}", result.stderr);
 }
+
+/// The size of a segment that no machine `Int` has fails when the program runs,
+/// as one from a variable does.
+#[test]
+fn literal_segment_size_out_of_64_bits() {
+    for size in ["size(9_223_372_036_854_775_808)", "size(n)"] {
+        let result = run(&format!(
+            r#"
+pub fn main() {{
+  bits(<<1, 2>>, 9_223_372_036_854_775_808)
+}}
+
+fn bits(x: BitArray, n: Int) -> #(BitArray, Int) {{
+  #(<<x:bits-{size}>>, n)
+}}
+"#
+        ));
+        assert_eq!(result.status.code(), Some(1), "{}", result.stderr);
+        assert!(
+            result
+                .stderr
+                .contains("Bit array segment size is larger than its value"),
+            "{}",
+            result.stderr
+        );
+    }
+}
