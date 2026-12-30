@@ -53,9 +53,7 @@ const digit_mask = 4_294_967_295
 /// The unsigned base of the digits, 2^32.
 const digit_base = 4_294_967_296
 
-/// The largest power of 10 in a digit, and its exponent.
-const chunk = 1_000_000_000
-
+/// The decimal digits in a digit.
 const chunk_length = 9
 
 // -- Builtins -----------------------------------------------------------------
@@ -1177,12 +1175,41 @@ fn digit_index(count: Int, little: Bool, done: Int) -> Int {
 // -- The text -----------------------------------------------------------------
 
 /// The text of the first `size` digits of `rest`, which it changes, in chunks of
-/// `chunk_length` before `text`.
+/// `chunk_length` before `text`. Each pass over the digits gives two chunks.
 fn chunks(rest: Digits, size: Int, text: List(String)) -> List(String) {
-  let value = divide_by_digit(rest, rest, chunk, size - 1, 0)
-  case used(rest, size) {
-    0 -> [inspect(value), ..text]
-    size -> chunks(rest, size, [padded(inspect(value)), ..text])
+  let rests = divide_by_chunk_twice(rest, size - 1, 0, 0)
+  let low = inspect(shift_right_unsigned(rests, 32))
+  let high = bitwise_and(rests, digit_mask)
+  case used(rest, size), high {
+    0, 0 -> [low, ..text]
+    0, _ -> [inspect(high), padded(low), ..text]
+    size, _ -> chunks(rest, size, [padded(inspect(high)), padded(low), ..text])
+  }
+}
+
+/// Divides the digits up to `at`, with the digit `first` after them, by 10^9,
+/// and the quotient, with `second` after it, by 10^9 again. Returns the first
+/// rest times 2^32, plus the second one.
+fn divide_by_chunk_twice(
+  digits: Digits,
+  at: Int,
+  first: Int,
+  second: Int,
+) -> Int {
+  case at < 0 {
+    True -> bitwise_shift_left(first, 32) + second
+    False -> {
+      // The engines make a product of a division by a literal, and not of one
+      // by a constant of the module, which takes twice the time.
+      let value = bitwise_shift_left(first, 32) + digits_get(digits, at)
+      let quotient = divide_unsigned(value, 1_000_000_000)
+      let first = value - quotient * 1_000_000_000
+      let value = bitwise_shift_left(second, 32) + quotient
+      let quotient = divide_unsigned(value, 1_000_000_000)
+      let second = value - quotient * 1_000_000_000
+      digits_set(digits, at, quotient)
+      divide_by_chunk_twice(digits, at - 1, first, second)
+    }
   }
 }
 

@@ -71,6 +71,14 @@ fn bits() {
 }
 
 #[test]
+fn decimal() {
+    assert_prints(
+        include_str!("integers/decimal.gleam"),
+        include_str!("integers/decimal.txt"),
+    );
+}
+
+#[test]
 fn segments() {
     assert_prints(
         include_str!("integers/segments.gleam"),
