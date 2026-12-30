@@ -45,6 +45,13 @@ pub fn main() -> Nil {
   run("bitwise_shift_right " <> name, fn() { int.bitwise_shift_right(a, 45) })
   run("to_string " <> name, fn() { int.to_string(a) })
   run("parse " <> name, fn() { int.parse(text) })
+  // In a base that is a power of 2 the text takes no division.
+  list.each([7, 16], fn(base) {
+    let assert Ok(text) = int.to_base_string(a, base)
+    let name = " in base " <> int.to_string(base) <> " " <> name
+    run("to_base_string" <> name, fn() { int.to_base_string(a, base) })
+    run("parse" <> name, fn() { int.base_parse(text, base) })
+  })
   // One of more than 1024 bits is an error on Erlang.
   case size <= 1000 {
     True -> run("to_float " <> name, fn() { int.to_float(a) })
