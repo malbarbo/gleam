@@ -324,6 +324,16 @@ pub(super) enum SegmentSize {
     Local(LocalId),
 }
 
+impl SegmentSize {
+    /// Whether the size is known to be at most `size`.
+    pub(super) fn is_at_most(self, size: u64) -> bool {
+        match self {
+            SegmentSize::Constant(constant) => constant <= size,
+            SegmentSize::Local(_) => false,
+        }
+    }
+}
+
 /// How the bits of a segment represent its value, with the order of the bytes
 /// when there is a choice.
 #[derive(Clone, Copy, Debug)]
@@ -656,16 +666,31 @@ impl Generator<'_> {
         }
         position(self, instructions);
         for part in parts {
-            let (name, takes_size) = part.kind.write_function();
+            let (mut name, takes_size) = part.kind.write_function();
+            let mut module = BIT_ARRAY_MODULE;
             let int = self.machine_int();
-            let mut arguments = vec![words_type(), int.clone(), part.kind.value_type(int.clone())];
+            let mut value_type = part.kind.value_type(int.clone());
             let _ = match part.value {
                 SegmentValue::Local(local) => instructions.local_get(local),
                 SegmentValue::Global(global) => instructions.global_as_non_null(global),
             };
             if let SegmentKind::Int(_) = part.kind {
-                self.int_to_machine(instructions, self.context_int());
+                match self.context_int() {
+                    ProgramInt::Machine(_) => {
+                        self.int_to_machine(instructions, self.context_int());
+                    }
+                    ProgramInt::Big if part.size.is_at_most(64) => {
+                        let low_bits = self.function_integer_low_bits();
+                        let _ = instructions.call(low_bits);
+                    }
+                    ProgramInt::Big => {
+                        module = INTEGER_MODULE;
+                        name = "integer_write";
+                        value_type = type_::int();
+                    }
+                }
             }
+            let mut arguments = vec![words_type(), int.clone(), value_type];
             if takes_size {
                 arguments.push(int.clone());
                 push_size(instructions, part.size);
@@ -674,7 +699,7 @@ impl Generator<'_> {
                 arguments.push(type_::bool());
                 push_is_little(instructions, endianness);
             }
-            let id = self.function_runtime(BIT_ARRAY_MODULE, name, arguments, int);
+            let id = self.function_runtime(module, name, arguments, int);
             let _ = instructions.call(id);
         }
     }

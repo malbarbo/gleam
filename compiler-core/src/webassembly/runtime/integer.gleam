@@ -19,6 +19,9 @@ import builtins/base.{
   bitwise_shift_left, bitwise_shift_right, concat_strings, inspect,
   int_to_integer,
 }
+import builtins/bit_array.{
+  type Bits, type Words, bit_array_read_int, bit_array_write_int,
+}
 
 /// An `Integer` that does not fit in 31 bits.
 pub type Big {
@@ -277,6 +280,66 @@ pub fn integer_from_host(bits: Int) -> Integer {
   case is_infinite(bits) {
     True -> panic as "the host gave an infinity as an Int"
     False -> from_finite(bits)
+  }
+}
+
+/// `bit_array_write_int` of a value of any size.
+pub fn integer_write(
+  bytes: Words,
+  at: Int,
+  value: Integer,
+  size: Int,
+  little: Bool,
+) -> Int {
+  case is_small(value) {
+    True -> bit_array_write_int(bytes, at, small(value), size, little)
+    False ->
+      case big(value) {
+        Medium(value) -> bit_array_write_int(bytes, at, value, size, little)
+        Large(negative:, digits:) -> {
+          // The last digit has only copies of the sign.
+          let digits = resized(digits, digits_size(digits) + 1)
+          write_digits(bytes, at, signed(negative, digits), size, little)
+        }
+      }
+  }
+}
+
+/// `bit_array_read_int` of an integer of any size.
+pub fn integer_read(
+  bits: Bits,
+  at: Int,
+  size: Int,
+  little: Bool,
+  is_signed: Bool,
+) -> CheckedInteger {
+  case size < 64 {
+    True ->
+      checked(
+        int_to_integer(bit_array_read_int(bits, at, size, little, is_signed)),
+      )
+    False -> {
+      let whole = size / 32
+      let rest = size % 32
+      let digits = digits_new(whole + 1)
+      let #(rest_at, whole_at) = places(at, size, little)
+      read_digits(digits, bits, whole_at, whole, little, 0)
+      let last = case rest {
+        0 -> 0
+        _ -> bit_array_read_int(bits, rest_at, rest, little, False)
+      }
+      let sign = case rest {
+        0 -> shift_right_unsigned(digits_get(digits, whole - 1), 31)
+        _ -> shift_right_unsigned(last, rest - 1)
+      }
+      let negative = is_signed && sign == 1
+      let last = case negative {
+        True -> bitwise_or(last, bitwise_shift_left(digit_mask, rest))
+        False -> last
+      }
+      digits_set(digits, whole, last)
+      normal_checked(negative, signed(negative, digits))
+    }
   }
 }
 
@@ -975,6 +1038,109 @@ fn combine(
       digits_set(result, at, value)
       combine(result, xs, ys, operation, at - 1)
     }
+  }
+}
+
+// -- The bit arrays ------------------------------------------------------------
+
+/// Where the bits of an integer of `size` bits at `at` that do not fill a digit
+/// are, its most significant ones, and where its whole digits are. A little
+/// endian integer ends with the first ones.
+fn places(at: Int, size: Int, little: Bool) -> #(Int, Int) {
+  case little {
+    True -> #(at + size - size % 32, at)
+    False -> #(at, at + size % 32)
+  }
+}
+
+/// Writes the `size` low bits of the two's complement `digits`, whose last digit
+/// has only copies of the sign.
+fn write_digits(
+  bytes: Words,
+  at: Int,
+  digits: Digits,
+  size: Int,
+  little: Bool,
+) -> Int {
+  let whole = size / 32
+  // The bits of a bit array are written in order.
+  case little {
+    True -> {
+      let at = write_whole_digits(bytes, at, digits, whole, little, 0)
+      write_digit(bytes, at, digits, whole, size % 32, little)
+    }
+    False -> {
+      let at = write_digit(bytes, at, digits, whole, size % 32, little)
+      write_whole_digits(bytes, at, digits, whole, little, 0)
+    }
+  }
+}
+
+/// Writes the first `count` digits but the `done` ones already written, from the
+/// least one or from the last one.
+fn write_whole_digits(
+  bytes: Words,
+  at: Int,
+  digits: Digits,
+  count: Int,
+  little: Bool,
+  done: Int,
+) -> Int {
+  case done == count {
+    True -> at
+    False -> {
+      let index = digit_index(count, little, done)
+      let at = write_digit(bytes, at, digits, index, 32, little)
+      write_whole_digits(bytes, at, digits, count, little, done + 1)
+    }
+  }
+}
+
+/// Writes the `size` low bits of the digit at `index`.
+fn write_digit(
+  bytes: Words,
+  at: Int,
+  digits: Digits,
+  index: Int,
+  size: Int,
+  little: Bool,
+) -> Int {
+  let last = digits_size(digits) - 1
+  let index = case index < last {
+    True -> index
+    False -> last
+  }
+  case size {
+    0 -> at
+    _ -> bit_array_write_int(bytes, at, digits_get(digits, index), size, little)
+  }
+}
+
+/// Reads `count` digits from the position `at`, where the `done` ones are
+/// already read.
+fn read_digits(
+  digits: Digits,
+  bits: Bits,
+  at: Int,
+  count: Int,
+  little: Bool,
+  done: Int,
+) -> Nil {
+  case done == count {
+    True -> Nil
+    False -> {
+      let value = bit_array_read_int(bits, at + done * 32, 32, little, False)
+      digits_set(digits, digit_index(count, little, done), value)
+      read_digits(digits, bits, at, count, little, done + 1)
+    }
+  }
+}
+
+/// The index of the digit after `done` ones, of `count`, in a bit array.
+fn digit_index(count: Int, little: Bool, done: Int) -> Int {
+  case little {
+    True -> done
+    False -> count - 1 - done
   }
 }
 

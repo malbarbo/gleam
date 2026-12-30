@@ -54,7 +54,6 @@ pub(super) const STRING_TREE_MODULE: &str = "builtins/string_tree";
 /// modules it imports.
 const SOURCES: &[(&str, &str)] = &[
     (BASE_MODULE, include_str!("runtime/base.gleam")),
-    (INTEGER_MODULE, include_str!("runtime/integer.gleam")),
     (ARRAY_MODULE, include_str!("runtime/array.gleam")),
     (DICT_MODULE, include_str!("runtime/dict.gleam")),
     (
@@ -62,6 +61,7 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("runtime/string_tree.gleam"),
     ),
     (BIT_ARRAY_MODULE, include_str!("runtime/bit_array.gleam")),
+    (INTEGER_MODULE, include_str!("runtime/integer.gleam")),
     (DYNAMIC_MODULE, include_str!("runtime/dynamic.gleam")),
     (FAILURE_MODULE, include_str!("runtime/failure.gleam")),
     (JS_MODULE, include_str!("runtime/js.gleam")),

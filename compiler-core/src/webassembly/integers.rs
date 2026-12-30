@@ -10,7 +10,6 @@
 //! computes in 64 bits, and calls the one of the runtime when they do not do.
 
 use super::*;
-use runtime::INTEGER_MODULE;
 
 /// An operation of two `Int`s that gives an `Int`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -291,6 +291,15 @@ impl Generator<'_> {
                 );
             }
         }
+        // An `Int` of 64 bits has the sign too.
+        let machine_size = if segment.signed() { 64 } else { 63 };
+        if let SegmentKind::Int(endianness) = kind
+            && self.context_int() == ProgramInt::Big
+            && !size.is_at_most(machine_size)
+        {
+            self.read_integer(instructions, matching, segment, endianness, size);
+            return;
+        }
         push_read_arguments(instructions, matching, size);
         let mut arguments = vec![type_::bit_array(), self.machine_int(), self.machine_int()];
         if let Some(endianness) = kind.endianness() {
@@ -323,6 +332,46 @@ impl Generator<'_> {
                 .br_if(matching.match_.fail_target)
                 .local_get(float);
         }
+    }
+
+    /// Pushes the `Int` of any size of `segment`, of `size` bits from the
+    /// position. One of more bits than an `Int` can have is no literal, and fails
+    /// as the operation of a larger result does.
+    fn read_integer(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &BitArrayMatch<'_>,
+        segment: &TypedPatternBitArraySegment,
+        endianness: Endianness,
+        size: SegmentSize,
+    ) {
+        let read = self.function_runtime(
+            INTEGER_MODULE,
+            "integer_read",
+            vec![
+                type_::bit_array(),
+                self.machine_int(),
+                self.machine_int(),
+                type_::bool(),
+                type_::bool(),
+            ],
+            checked_integer_type(),
+        );
+        let checked = self.wasm_local(EQREF);
+        push_read_arguments(instructions, matching, size);
+        push_is_little(instructions, endianness);
+        let _ = instructions
+            .bool_const(segment.signed())
+            .call(read)
+            .local_tee(checked)
+            .ref_is_null();
+        let if_not_fit = if is_int_literal(&segment.value) {
+            IntDoesNotFit::FailMatch
+        } else {
+            IntDoesNotFit::Overflow
+        };
+        self.int_does_not_fit(instructions, matching, segment, if_not_fit);
+        let _ = instructions.local_get(checked).ref_as_non_null();
     }
 
     /// Fails the match when the float on the stack is not the literal `value`.
@@ -556,6 +605,18 @@ impl Generator<'_> {
             .int_const(&width.into())
             .call(fits)
             .bool_not();
+        self.int_does_not_fit(instructions, matching, segment, if_not_fit);
+    }
+
+    /// Does `if_not_fit` when the `Bool` on the stack is `True`: the integer of
+    /// `segment` does not fit in the `Int`.
+    fn int_does_not_fit(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        matching: &BitArrayMatch<'_>,
+        segment: &TypedPatternBitArraySegment,
+        if_not_fit: IntDoesNotFit,
+    ) {
         let _ = match if_not_fit {
             IntDoesNotFit::FailMatch => instructions.br_if(matching.match_.fail_target),
             IntDoesNotFit::Overflow => instructions.if_(|then_| {

@@ -265,7 +265,7 @@ pub type Size {
 }
 
 /// Runs `src` in Node.js next to the module `ffi.mjs` with the source `ffi`,
-/// with UTF-8 and JavaScript strings, and 64 and 32-bit ints.
+/// with UTF-8 and JavaScript strings, and ints of 64 and 32 bits and of any size.
 #[track_caller]
 fn run_with_host(src: &str, ffi: &str) {
     run_with_host_in(super::TEST_PACKAGE, src, vec![], ffi);
@@ -287,7 +287,7 @@ fn run_with_host_files(
     files: &[(&str, &str)],
 ) {
     for string in [WasmString::Utf8, WasmString::JsString] {
-        for int in [WasmInt::I64, WasmInt::I32] {
+        for int in [WasmInt::I64, WasmInt::I32, WasmInt::Big] {
             let config = WebAssemblyConfig {
                 string,
                 ..super::wasm_config(int, WasmFloat::F64)

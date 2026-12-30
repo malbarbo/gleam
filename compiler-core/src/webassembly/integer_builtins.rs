@@ -10,7 +10,7 @@
 //! an `Int` can have fails at the declaration of the builtin, as it also is a
 //! value.
 
-use super::{runtime::INTEGER_MODULE, *};
+use super::*;
 
 /// The names in `gleam/int` of an operation on bits, here and in the runtime,
 /// and its instructions.

@@ -65,6 +65,14 @@ fn bits() {
     );
 }
 
+#[test]
+fn segments() {
+    assert_prints(
+        include_str!("integers/segments.gleam"),
+        include_str!("integers/segments.txt"),
+    );
+}
+
 const BITS: &str = r#"
 @external(webassembly, "builtins", "int_bitwise_and")
 fn and(a: Int, b: Int) -> Int
@@ -164,6 +172,42 @@ fn too_large() {
             "{expression}"
         );
     }
+}
+
+/// The segment of a pattern reads an `Int` of 4194240 bits, and fails with a
+/// larger one, unless it is a literal, which does not match.
+#[test]
+fn too_large_segment() {
+    let read = |size: &str, bits: &str| {
+        run(&format!(
+            "
+pub fn main() {{
+  let size = {size}
+  let bits = <<{bits}>>
+  let assert False = case bits {{
+    <<1:size(size)>> -> True
+    _ -> False
+  }}
+  let assert <<n:size(size)>> = bits
+  let assert True = <<n:size(size)>> == bits
+}}
+"
+        ))
+    };
+    // The bits that are 0 before the first 1 do not count.
+    for (size, bits) in [
+        ("4_194_240", "-1:size(size)"),
+        ("4_194_304", "0:64, -1:size(size - 64)"),
+    ] {
+        let result = read(size, bits);
+        assert!(result.status.success(), "{size}: {}", result.stderr);
+    }
+    let result = read("4_194_241", "-1:size(size)");
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(
+        result.stderr.trim_end(),
+        "int_overflow at src/my/mod.gleam:9\n  Int overflow."
+    );
 }
 
 /// The JavaScript host receives the nearest number, and an integer that it gives
