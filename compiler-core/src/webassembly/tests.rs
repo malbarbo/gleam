@@ -868,6 +868,7 @@ macro_rules! assert_wasm_validate_error {
 
 mod arrays;
 mod asserts;
+mod bases;
 mod bit_arrays;
 mod bools;
 mod captures;

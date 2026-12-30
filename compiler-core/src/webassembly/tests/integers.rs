@@ -79,6 +79,14 @@ fn decimal() {
 }
 
 #[test]
+fn bases() {
+    assert_prints(
+        include_str!("integers/bases.gleam"),
+        include_str!("integers/bases.txt"),
+    );
+}
+
+#[test]
 fn segments() {
     assert_prints(
         include_str!("integers/segments.gleam"),

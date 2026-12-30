@@ -22,6 +22,10 @@ import builtins/base.{
 import builtins/bit_array.{
   type Bits, type Words, bit_array_read_int, bit_array_write_int,
 }
+import builtins/number.{
+  int_to_base_string, number_bytes_new, number_text, number_write_digit,
+  number_write_opposite,
+}
 
 /// An `Integer` that does not fit in 31 bits.
 pub type Big {
@@ -368,6 +372,18 @@ pub fn integer_read(
       }
       normal_checked(negative, signed(negative, digits))
     }
+  }
+}
+
+/// The text in a base from 2 to 36.
+pub fn integer_to_base_string(value: Integer, base: Int) -> String {
+  case is_small(value) {
+    True -> int_to_base_string(small(value), base)
+    False ->
+      case big(value) {
+        Medium(value) -> int_to_base_string(value, base)
+        Large(negative:, digits:) -> large_text(negative, digits, base)
+      }
   }
 }
 
@@ -1218,5 +1234,145 @@ fn padded(text: String) -> String {
   case base.string_byte_size(text) < chunk_length {
     True -> padded("0" <> text)
     False -> text
+  }
+}
+
+/// The digits of a base that go in one of 32 bits: `length` of them, and
+/// `power` is the base to the `length`, the largest one up to 2^32.
+type Group {
+  Group(base: Int, length: Int, power: Int)
+}
+
+fn new_group(base: Int) -> Group {
+  largest_group(base, 1, base)
+}
+
+fn largest_group(base: Int, length: Int, power: Int) -> Group {
+  case power * base <= digit_base {
+    True -> largest_group(base, length + 1, power * base)
+    False -> Group(base:, length:, power:)
+  }
+}
+
+/// The logarithm of `number`, which is positive, in base 2, without its
+/// fraction.
+fn logarithm(number: Int) -> Int {
+  63 - leading_zeros(number)
+}
+
+/// The text of the number of `digits`, which is not 0, in a base from 2 to 36.
+fn large_text(negative: Bool, digits: Digits, base: Int) -> String {
+  let size = digits_size(digits)
+  let bits = logarithm(base)
+  // One more for the rest of the division, and one for the sign.
+  let end = size * 32 / bits + 2
+  let bytes = number_bytes_new(end)
+  let start = case bitwise_shift_left(1, bits) == base {
+    True -> write_bits(bytes, end, digits, bits, 0, 0, 0)
+    False -> {
+      let rest = digits_new(size)
+      digits_copy(rest, 0, digits, 0, size)
+      write_groups(bytes, end, rest, size, new_group(base))
+    }
+  }
+  number_text(bytes, start, end, negative)
+}
+
+/// Writes the characters of the number of the first `size` digits of `rest`,
+/// which it changes, before `end`. Returns where they start. Each pass over the
+/// digits gives two groups.
+fn write_groups(
+  bytes: Words,
+  end: Int,
+  rest: Digits,
+  size: Int,
+  group: Group,
+) -> Int {
+  let rests = divide_twice(rest, group.power, size - 1, 0, 0)
+  let low = shift_right_unsigned(rests, 32)
+  let high = bitwise_and(rests, digit_mask)
+  case used(rest, size), high {
+    0, 0 -> number_write_opposite(bytes, end, 0 - low, group.base)
+    0, _ -> {
+      let end = write_group(bytes, end, low, group.base, group.length)
+      number_write_opposite(bytes, end, 0 - high, group.base)
+    }
+    size, _ -> {
+      let end = write_group(bytes, end, low, group.base, group.length)
+      let end = write_group(bytes, end, high, group.base, group.length)
+      write_groups(bytes, end, rest, size, group)
+    }
+  }
+}
+
+/// `divide_by_chunk_twice`, by `power`, up to 2^32. The rests may have the high
+/// bit of a digit, so nothing here has a sign.
+fn divide_twice(
+  digits: Digits,
+  power: Int,
+  at: Int,
+  first: Int,
+  second: Int,
+) -> Int {
+  case at < 0 {
+    True -> bitwise_shift_left(first, 32) + second
+    False -> {
+      let value = bitwise_shift_left(first, 32) + digits_get(digits, at)
+      let quotient = divide_unsigned(value, power)
+      let first = value - quotient * power
+      let value = bitwise_shift_left(second, 32) + quotient
+      let quotient = divide_unsigned(value, power)
+      let second = value - quotient * power
+      digits_set(digits, at, quotient)
+      divide_twice(digits, power, at - 1, first, second)
+    }
+  }
+}
+
+/// Writes `length` characters of `value`, with zeros before it, and returns
+/// where they start.
+fn write_group(
+  bytes: Words,
+  end: Int,
+  value: Int,
+  base: Int,
+  length: Int,
+) -> Int {
+  case length {
+    0 -> end
+    _ -> {
+      let rest = value / base
+      number_write_digit(bytes, end - 1, value - rest * base)
+      write_group(bytes, end - 1, rest, base, length - 1)
+    }
+  }
+}
+
+/// `write_groups` for the base 2 to the `bits`. `value` has the `count` bits
+/// before the digit at `at` that are not written.
+fn write_bits(
+  bytes: Words,
+  end: Int,
+  digits: Digits,
+  bits: Int,
+  at: Int,
+  value: Int,
+  count: Int,
+) -> Int {
+  let is_last = at == digits_size(digits)
+  case count < bits && !is_last {
+    True -> {
+      let value = value + bitwise_shift_left(digits_get(digits, at), count)
+      write_bits(bytes, end, digits, bits, at + 1, value, count + 32)
+    }
+    False -> {
+      let rest = shift_right_unsigned(value, bits)
+      number_write_digit(bytes, end - 1, value - bitwise_shift_left(rest, bits))
+      case is_last && rest == 0 {
+        True -> end - 1
+        False ->
+          write_bits(bytes, end - 1, digits, bits, at, rest, count - bits)
+      }
+    }
   }
 }

@@ -46,6 +46,8 @@ pub(super) const DYNAMIC_MODULE: &str = "builtins/dynamic";
 pub(super) const FAILURE_MODULE: &str = "builtins/failure";
 /// The module of the `Int` of any size, see `integers`.
 pub(super) const INTEGER_MODULE: &str = "builtins/integer";
+/// The module of the text of an `Int` of 32 or 64 bits.
+pub(super) const NUMBER_MODULE: &str = "builtins/number";
 /// The module of the values of the host, see `host`.
 pub(super) const JS_MODULE: &str = "builtins/js";
 pub(super) const STRING_TREE_MODULE: &str = "builtins/string_tree";
@@ -61,6 +63,7 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("runtime/string_tree.gleam"),
     ),
     (BIT_ARRAY_MODULE, include_str!("runtime/bit_array.gleam")),
+    (NUMBER_MODULE, include_str!("runtime/number.gleam")),
     (INTEGER_MODULE, include_str!("runtime/integer.gleam")),
     (DYNAMIC_MODULE, include_str!("runtime/dynamic.gleam")),
     (FAILURE_MODULE, include_str!("runtime/failure.gleam")),

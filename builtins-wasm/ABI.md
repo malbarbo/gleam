@@ -376,6 +376,7 @@ types are in the modules.
 | `string_tree_from_string` / `string_tree_to_string` / `string_tree_concat` / `string_tree_byte_size` | |
 | `bit_array_bit_size` / `bit_array_concat` / `bit_array_slice` / `bit_array_compare` / `bit_array_to_string` | |
 | `bit_array_byte_at` | the byte at an index, or -1 when the bit array does not have its 8 bits |
+| `int_to_base_string` | the text of an `Int` in a base from 2 to 36, which the caller checks, with uppercase letters |
 | `memory_read_bits` / `memory_write_bits` | see "Memory of `gleam/wasm/memory`" |
 | `dynamic_array` | a `Dynamic` tuple of a list |
 | `dynamic_index` | `index` of Erlang, with `Result(_, Nil)` for `Option`; constant time for arrays and dicts |
@@ -415,10 +416,11 @@ instructions each. Its `Int` has 64 bits.
 A function that a program declares with an `Int` receives the nearest one of 64
 bits, but `int_to_i32`, `int_to_i64` and the amounts of the shifts of `I32` and
 `I64` take the low bits. The functions on bits, the shifts, the conversions with
-`Float`, `int_to_string` and `hash` take and give the whole number: the first
-ones see the infinite two's complement, `float_truncate` and `float_round` are
-exact, and `int_to_float` rounds once. A result that is too large, or the integer
-of an infinity, fails at the declaration. `int_popcount` has no version for it.
+`Float`, `int_to_string`, `int_to_base_string` and `hash` take and give the whole
+number: the first ones see the infinite two's complement, `float_truncate` and
+`float_round` are exact, and `int_to_float` rounds once. A result that is too
+large, or the integer of an infinity, fails at the declaration. `int_popcount`
+has no version for it.
 
 **Failures** (`panic.rs` and `runtime/failure.gleam`)
 
