@@ -63,6 +63,13 @@ impl Operand<'_> {
     }
 }
 
+/// The value of the operand that is a small literal, if there is one, and the
+/// other operand.
+fn small_literal<'a>(left: Operand<'a>, right: Operand<'a>) -> Option<(i32, Operand<'a>)> {
+    let value = |operand: Operand<'a>, other| Some((operand.small_literal()?, other));
+    value(right, left).or_else(|| value(left, right))
+}
+
 impl Generator<'_> {
     /// Pushes the result of `operator`, at `location`, which is not `&&` nor
     /// `||`.
@@ -76,6 +83,18 @@ impl Generator<'_> {
     ) {
         if let Some(order) = IntegerOrder::of(operator) {
             return self.int_order(instructions, scope, order, left, right);
+        }
+        if self.context_int() == ProgramInt::Big
+            && matches!(operator, BinOp::Eq | BinOp::NotEq)
+            && let Some((value, other)) = small_literal(left, right)
+        {
+            // A small value has one form.
+            self.operand(instructions, scope, other);
+            let _ = instructions.i32_const(value).integer_from_small().ref_eq();
+            if operator == BinOp::NotEq {
+                let _ = instructions.bool_not();
+            }
+            return;
         }
         let division = self.division_locals(scope, operator, left, right);
         self.operand(instructions, scope, left);
@@ -132,11 +151,15 @@ impl Generator<'_> {
         right: Operand<'_>,
     ) {
         let int = self.context_int();
-        if int == ProgramInt::Big
-            && let Some(value) = right.small_literal()
-        {
-            self.operand(instructions, scope, left);
-            return self.integer_order_of_small(instructions, order, value);
+        if int == ProgramInt::Big {
+            if let Some(value) = right.small_literal() {
+                self.operand(instructions, scope, left);
+                return self.integer_order_of_small(instructions, order, value);
+            }
+            if let Some(value) = left.small_literal() {
+                self.operand(instructions, scope, right);
+                return self.integer_order_of_small(instructions, order.mirrored(), value);
+            }
         }
         self.operand(instructions, scope, left);
         self.operand(instructions, scope, right);

@@ -174,8 +174,15 @@ pub fn main() {
   let assert "less" = guard(-1_000_000_000_000_000_000_000)
   let assert "less" = guard(-3)
   let assert "other" = guard(1_099_511_627_776)
-  // The other side, and a literal that is not small.
-  let assert True = 2 < id(1_099_511_627_776)
+  // The literal is the other operand, or is not small.
+  let assert #(False, False, True, True) = order_of_literal(1)
+  let assert #(False, True, False, True) = order_of_literal(2)
+  let assert #(True, True, False, False) = order_of_literal(3)
+  let assert #(True, True, False, False) =
+    order_of_literal(1_000_000_000_000_000_000_000)
+  let assert #(True, False, True, False) = equal(2)
+  let assert #(False, True, False, True) = equal(3)
+  let assert #(False, True, False, True) = equal(1_099_511_627_776)
   let assert True = id(3) < 1_099_511_627_776
 }
 
@@ -185,6 +192,14 @@ fn id(n: Int) -> Int {
 
 fn order(n: Int) -> #(Bool, Bool, Bool, Bool) {
   #(n < 2, n <= 2, n > 2, n >= 2)
+}
+
+fn order_of_literal(n: Int) -> #(Bool, Bool, Bool, Bool) {
+  #(2 < n, 2 <= n, 2 > n, 2 >= n)
+}
+
+fn equal(n: Int) -> #(Bool, Bool, Bool, Bool) {
+  #(n == 2, n != 2, 2 == n, 2 != n)
 }
 
 fn guard(n: Int) -> String {

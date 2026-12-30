@@ -83,6 +83,16 @@ impl IntegerOrder {
         }
     }
 
+    /// The order of `b` and `a` when `a` and `b` are in this one.
+    pub(super) fn mirrored(self) -> Self {
+        match self {
+            IntegerOrder::Less => IntegerOrder::Greater,
+            IntegerOrder::LessOrEqual => IntegerOrder::GreaterOrEqual,
+            IntegerOrder::Greater => IntegerOrder::Less,
+            IntegerOrder::GreaterOrEqual => IntegerOrder::LessOrEqual,
+        }
+    }
+
     /// The instruction of two machine `Int`s.
     pub(super) fn machine_op(self, int: MachineInt) -> BinaryOp {
         match int {
