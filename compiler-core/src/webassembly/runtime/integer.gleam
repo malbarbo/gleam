@@ -211,7 +211,35 @@ pub fn integer_remainder(a: Integer, b: Integer) -> Integer {
 
 /// The bits of the infinite two's complement of the two that are 1 in both.
 pub fn integer_and(a: Integer, b: Integer) -> CheckedInteger {
-  bitwise(a, b, bitwise_and)
+  // A mask of 64 bits at most, the most common one, needs only the low bits.
+  let a_mask = mask(a)
+  let b_mask = mask(b)
+  case a_mask >= 0, b_mask >= 0 {
+    True, _ -> checked(int_to_integer(bitwise_and(a_mask, low_bits(b))))
+    _, True -> checked(int_to_integer(bitwise_and(low_bits(a), b_mask)))
+    _, _ -> bitwise(a, b, bitwise_and)
+  }
+}
+
+/// The value when it fits in 64 bits, or -1 when it does not. A negative one has
+/// 1 in all the bits after its low ones.
+fn mask(value: Integer) -> Int {
+  case is_small(value) {
+    True -> small(value)
+    False ->
+      case big(value) {
+        Medium(value) -> value
+        Large(..) -> -1
+      }
+  }
+}
+
+/// `integer_low_bits` of any value.
+fn low_bits(value: Integer) -> Int {
+  case is_small(value) {
+    True -> small(value)
+    False -> integer_low_bits(value)
+  }
 }
 
 pub fn integer_or(a: Integer, b: Integer) -> CheckedInteger {
@@ -232,10 +260,7 @@ pub fn integer_shift_left(value: Integer, amount: Int) -> CheckedInteger {
 
 /// A negative amount shifts to the left.
 pub fn integer_shift_right(value: Integer, amount: Int) -> CheckedInteger {
-  case amount < 0 {
-    True -> shift_left(value, opposite(amount))
-    False -> checked(shift_right(value, amount))
-  }
+  integer_shift_left(value, opposite(amount))
 }
 
 /// The first 62 bits of a value that does not fit in 64, with its sign, and one
@@ -244,7 +269,7 @@ pub fn integer_shift_right(value: Integer, amount: Int) -> CheckedInteger {
 pub fn integer_first_bits(value: Integer) -> Int {
   let digits = digits_of(value)
   let dropped = dropped_bits(digits)
-  let first = low_digits(shifted_right_by(digits, dropped))
+  let first = low_digits(shifted_right(digits, dropped, 2))
   let first = case loses_bits(digits, dropped) {
     True -> bitwise_or(first, 1)
     False -> first
@@ -313,31 +338,36 @@ pub fn integer_read(
   little: Bool,
   is_signed: Bool,
 ) -> CheckedInteger {
-  case size < 64 {
-    True ->
-      checked(
-        int_to_integer(bit_array_read_int(bits, at, size, little, is_signed)),
-      )
+  case size <= 64 {
+    True -> {
+      let value = bit_array_read_int(bits, at, size, little, is_signed)
+      case is_signed || value >= 0 {
+        True -> checked(int_to_integer(value))
+        False -> checked(normal(False, digits_of_magnitude(value)))
+      }
+    }
     False -> {
       let whole = size / 32
       let rest = size % 32
       let digits = digits_new(whole + 1)
       let #(rest_at, whole_at) = places(at, size, little)
       read_digits(digits, bits, whole_at, whole, little, 0)
-      let last = case rest {
-        0 -> 0
-        _ -> bit_array_read_int(bits, rest_at, rest, little, False)
-      }
-      let sign = case rest {
-        0 -> shift_right_unsigned(digits_get(digits, whole - 1), 31)
-        _ -> shift_right_unsigned(last, rest - 1)
-      }
+      digits_set(
+        digits,
+        whole,
+        bit_array_read_int(bits, rest_at, rest, little, False),
+      )
+      let last = digits_get(digits, { size - 1 } / 32)
+      let sign = bitwise_and(shift_right_unsigned(last, { size - 1 } % 32), 1)
       let negative = is_signed && sign == 1
-      let last = case negative {
-        True -> bitwise_or(last, bitwise_shift_left(digit_mask, rest))
-        False -> last
+      case negative {
+        True -> {
+          let copies = bitwise_shift_left(digit_mask, rest)
+          let last = bitwise_or(digits_get(digits, whole), copies)
+          digits_set(digits, whole, last)
+        }
+        False -> Nil
       }
-      digits_set(digits, whole, last)
       normal_checked(negative, signed(negative, digits))
     }
   }
@@ -721,10 +751,10 @@ fn divide_into(quotient: Digits, xs: Digits, ys: Digits) -> Digits {
       // Computer Programming. The last digit of the divisor has to have its
       // high bit, so that a guess of a digit is 2 above it at most.
       let bits = leading_zeros(digits_get(ys, y_size - 1)) - 32
-      let xs = shifted_left(xs, x_size, bits)
-      let ys = shifted_left(ys, y_size, bits)
+      let xs = shifted_left(xs, bits, x_size + 1)
+      let ys = shifted_left(ys, bits, y_size + 1)
       divide_from(quotient, xs, ys, y_size, x_size - y_size)
-      shifted_right(xs, y_size, bits)
+      shifted_right(xs, bits, y_size)
     }
   }
 }
@@ -750,36 +780,47 @@ fn divide_by_digit(
   }
 }
 
-/// The first `size` digits of `xs` times 2 to the `bits`, from 0 to 31, with one
-/// digit more.
-fn shifted_left(xs: Digits, size: Int, bits: Int) -> Digits {
-  let result = digits_new(size + 1)
-  let carry = add_row(result, 0, xs, 0, size, bitwise_shift_left(1, bits), 0)
-  digits_set(result, size, carry)
-  result
-}
-
-/// The first `size` digits of `xs`, with the one after them, over 2 to the
-/// `bits`, from 0 to 31.
-fn shifted_right(xs: Digits, size: Int, bits: Int) -> Digits {
+/// The first `size` digits of the number times 2 to the `amount`, which has one
+/// digit more at most.
+fn shifted_left(digits: Digits, amount: Int, size: Int) -> Digits {
+  let words = amount / 32
+  let end = digits_size(digits)
+  let factor = bitwise_shift_left(1, amount % 32)
   let result = digits_new(size)
-  shift_right_from(result, xs, size, bits, 0)
+  let carry = add_row(result, words, digits, 0, end, factor, 0)
+  case words + end < size {
+    True -> digits_set(result, words + end, carry)
+    False -> Nil
+  }
   result
 }
 
+/// The first `size` digits of the number over 2 to the `amount`.
+fn shifted_right(digits: Digits, amount: Int, size: Int) -> Digits {
+  let result = digits_new(size)
+  shift_right_from(result, digits, amount / 32, amount % 32, 0)
+  result
+}
+
+/// Sets the digits of `result` from `at` on to the ones of `xs` after `words` of
+/// them, over 2 to the `bits`, from 0 to 31.
 fn shift_right_from(
   result: Digits,
   xs: Digits,
-  size: Int,
+  words: Int,
   bits: Int,
   at: Int,
 ) -> Nil {
-  case at < size {
+  case at < digits_size(result) {
     True -> {
-      let high = bitwise_shift_left(digits_get(xs, at + 1), 32)
-      let value = high + digits_get(xs, at)
+      let next = at + words + 1
+      let high = case next < digits_size(xs) {
+        True -> bitwise_shift_left(digits_get(xs, next), 32)
+        False -> 0
+      }
+      let value = high + digits_get(xs, next - 1)
       digits_set(result, at, shift_right_unsigned(value, bits))
-      shift_right_from(result, xs, size, bits, at + 1)
+      shift_right_from(result, xs, words, bits, at + 1)
     }
     False -> Nil
   }
@@ -905,7 +946,7 @@ fn from_finite(bits: Int) -> Integer {
   let implicit = bitwise_shift_left(1, 52)
   let mantissa = bitwise_or(bitwise_and(bits, implicit - 1), implicit)
   let digits = digits_of_magnitude(mantissa)
-  normal(bits < 0, shifted_left_by(digits, exponent_of(bits) - 1075))
+  normal(bits < 0, shifted_left_exact(digits, exponent_of(bits) - 1075))
 }
 
 /// The absolute value of a negative `Int`, or the nearest `Int` to it.
@@ -925,43 +966,35 @@ fn shift_left(value: Integer, amount: Int) -> CheckedInteger {
       case amount > max_bits - bit_size(digits) {
         True -> too_large()
         False ->
-          checked(normal(is_negative(value), shifted_left_by(digits, amount)))
+          checked(normal(is_negative(value), shifted_left_exact(digits, amount)))
       }
   }
 }
 
-/// The digits of the number times 2 to the `amount`, which may end with zeros.
-fn shifted_left_by(digits: Digits, amount: Int) -> Digits {
-  let size = digits_size(digits)
-  let words = amount / 32
-  let factor = bitwise_shift_left(1, amount % 32)
-  let result = digits_new(size + words + 1)
-  let carry = add_row(result, words, digits, 0, size, factor, 0)
-  digits_set(result, size + words, carry)
-  result
+/// The digits of the number, which is not 0, times 2 to the `amount`.
+fn shifted_left_exact(digits: Digits, amount: Int) -> Digits {
+  shifted_left(digits, amount, { bit_size(digits) + amount + 31 } / 32)
 }
 
 /// The floor of `value` over 2 to the `amount`, which is not negative.
 fn shift_right(value: Integer, amount: Int) -> Integer {
   let digits = digits_of(value)
-  let result = shifted_right_by(digits, amount)
-  case is_negative(value), loses_bits(digits, amount) {
-    True, True -> normal(True, sum_digits(result, digits_of_magnitude(1)))
-    negative, _ -> normal(negative, result)
+  let size = case digits_size(digits) * 32 > amount {
+    True -> { bit_size(digits) - amount + 31 } / 32
+    False -> 0
   }
-}
-
-/// The digits of the number over 2 to the `amount`, which may end with zeros.
-fn shifted_right_by(digits: Digits, amount: Int) -> Digits {
-  let words = amount / 32
-  let size = digits_size(digits) - words
-  case size > 0 {
-    True -> {
-      let rest = digits_new(size + 1)
-      digits_copy(rest, 0, digits, words, size)
-      shifted_right(rest, size, amount % 32)
-    }
-    False -> digits_new(0)
+  let result = shifted_right(digits, amount, size)
+  case is_negative(value), loses_bits(digits, amount) {
+    True, True ->
+      case carry_from(result, result, size, 0, 1) {
+        0 -> normal(True, result)
+        carry -> {
+          let result = resized(result, size + 1)
+          digits_set(result, size, carry)
+          normal(True, result)
+        }
+      }
+    negative, _ -> normal(negative, result)
   }
 }
 
@@ -991,12 +1024,11 @@ fn bitwise(
     True -> digits_size(ys) + 1
     False -> digits_size(xs) + 1
   }
-  let result = digits_new(size)
   let xs = signed(is_negative(a), resized(xs, size))
   let ys = signed(is_negative(b), resized(ys, size))
-  combine(result, xs, ys, operation, size - 1)
-  let negative = digits_get(result, size - 1) != 0
-  normal_checked(negative, signed(negative, result))
+  combine(xs, ys, operation, size - 1)
+  let negative = digits_get(xs, size - 1) != 0
+  normal_checked(negative, signed(negative, xs))
 }
 
 /// `digits`, which it changes when the number is negative: from the absolute
@@ -1022,10 +1054,9 @@ fn negate(digits: Digits, size: Int, at: Int, carry: Int) -> Nil {
   }
 }
 
-/// Sets the digits of `result` from `at` to the first one to `operation` of the
-/// ones of `xs` and `ys`.
+/// Sets the digits of `xs` from `at` to the first one to `operation` of them and
+/// of the ones of `ys`.
 fn combine(
-  result: Digits,
   xs: Digits,
   ys: Digits,
   operation: fn(Int, Int) -> Int,
@@ -1034,9 +1065,8 @@ fn combine(
   case at < 0 {
     True -> Nil
     False -> {
-      let value = operation(digits_get(xs, at), digits_get(ys, at))
-      digits_set(result, at, value)
-      combine(result, xs, ys, operation, at - 1)
+      digits_set(xs, at, operation(digits_get(xs, at), digits_get(ys, at)))
+      combine(xs, ys, operation, at - 1)
     }
   }
 }
