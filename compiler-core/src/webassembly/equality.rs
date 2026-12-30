@@ -42,7 +42,10 @@ impl<'a> Generator<'a> {
     pub(super) fn eq_method(&mut self, type_: &Arc<Type>) -> EqMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return EqMethod::Number(self.base.program_int.number()),
+            ValueKind::Int => match self.base.program_int {
+                ProgramInt::Machine(int) => return EqMethod::Number(int.number()),
+                ProgramInt::Big => self.function_integer_equal(),
+            },
             ValueKind::Float => return EqMethod::Number(self.base.float.number()),
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => {
                 return EqMethod::Number(WasmNumber::I32);

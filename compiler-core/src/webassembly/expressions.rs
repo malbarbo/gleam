@@ -104,9 +104,7 @@ impl<'a> Generator<'a> {
                 self.panic(instructions, scope, Failure::Panic, location.start, message);
             }
             TypedExpr::Int { int_value, .. } => {
-                let _ = instructions
-                    .with_int(self.context_int())
-                    .int_const(int_value);
+                self.push_int(instructions, int_value);
             }
             TypedExpr::Float { value, .. } => {
                 let _ = instructions.float_const(value);
@@ -195,9 +193,7 @@ impl<'a> Generator<'a> {
             TypedExpr::NegateInt {
                 location, value, ..
             } => {
-                let _ = instructions
-                    .with_int(self.context_int())
-                    .int_const(&0.into());
+                self.push_int(instructions, &0.into());
                 let _ = instructions.expression(self, scope, value);
                 self.int_operation(instructions, IntOperation::Sub, location.start);
             }

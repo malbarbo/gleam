@@ -51,6 +51,41 @@ impl Operand<'_> {
     }
 }
 
+/// An operator of two `Int`s of any size.
+enum IntegerOperator {
+    Operation(IntegerOperation),
+    Order(IntegerOrder),
+}
+
+impl IntegerOperator {
+    fn of(operator: BinOp) -> Option<Self> {
+        Some(match operator {
+            BinOp::AddInt => IntegerOperator::Operation(IntegerOperation::Add),
+            BinOp::SubInt => IntegerOperator::Operation(IntegerOperation::Subtract),
+            BinOp::MultInt => IntegerOperator::Operation(IntegerOperation::Multiply),
+            BinOp::DivInt => IntegerOperator::Operation(IntegerOperation::Divide),
+            BinOp::RemainderInt => IntegerOperator::Operation(IntegerOperation::Remainder),
+            BinOp::LtInt => IntegerOperator::Order(IntegerOrder::Less),
+            BinOp::LtEqInt => IntegerOperator::Order(IntegerOrder::LessOrEqual),
+            BinOp::GtInt => IntegerOperator::Order(IntegerOrder::Greater),
+            BinOp::GtEqInt => IntegerOperator::Order(IntegerOrder::GreaterOrEqual),
+            BinOp::And
+            | BinOp::Or
+            | BinOp::Eq
+            | BinOp::NotEq
+            | BinOp::LtFloat
+            | BinOp::LtEqFloat
+            | BinOp::GtFloat
+            | BinOp::GtEqFloat
+            | BinOp::AddFloat
+            | BinOp::SubFloat
+            | BinOp::MultFloat
+            | BinOp::DivFloat
+            | BinOp::Concatenate => return None,
+        })
+    }
+}
+
 impl Generator<'_> {
     /// Pushes the result of `operator`, at `location`, which is not `&&` nor
     /// `||`.
@@ -62,6 +97,18 @@ impl Generator<'_> {
         location: SrcSpan,
         [left, right]: [Operand<'_>; 2],
     ) {
+        let int = match self.context_int() {
+            ProgramInt::Machine(int) => int,
+            ProgramInt::Big => {
+                if let Some(operator) = IntegerOperator::of(operator) {
+                    self.operand(instructions, scope, left);
+                    self.operand(instructions, scope, right);
+                    return self.integer_operator(instructions, operator, location.start);
+                }
+                // The operators of the other types do not depend on it.
+                self.base.int
+            }
+        };
         let division = self.division_locals(scope, operator, left, right);
         self.operand(instructions, scope, left);
         self.operand(instructions, scope, right);
@@ -78,7 +125,7 @@ impl Generator<'_> {
         if let Some(operation) = operation {
             return self.int_operation(instructions, operation, start);
         }
-        let instructions = &mut instructions.with_int(self.context_int());
+        let instructions = &mut instructions.with_int(int);
         let _ = match operator {
             BinOp::And | BinOp::Or => {
                 unreachable!("an operator that does not always evaluate its right operand")
@@ -121,6 +168,23 @@ impl Generator<'_> {
                 instructions.eq(eq).bool_not()
             }
         };
+    }
+
+    fn integer_operator(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        operator: IntegerOperator,
+        start: u32,
+    ) {
+        match operator {
+            IntegerOperator::Operation(operation) => {
+                self.integer_operation(instructions, operation, start);
+            }
+            IntegerOperator::Order(order) => {
+                let order = self.function_integer_order(order);
+                let _ = instructions.call(order);
+            }
+        }
     }
 
     fn operand_type(&self, operand: Operand<'_>) -> Arc<Type> {

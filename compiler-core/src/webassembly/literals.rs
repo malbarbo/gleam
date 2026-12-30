@@ -10,7 +10,7 @@ use super::*;
 /// `Float`.
 pub(super) fn validate_numeric_literals(
     modules: &[&TypedModule],
-    int: WasmInt,
+    int: ProgramInt,
     float: WasmFloat,
 ) -> Result<(), Error> {
     for module in modules {
@@ -21,7 +21,7 @@ pub(super) fn validate_numeric_literals(
 
 fn validate_module_numeric_literals(
     module: &TypedModule,
-    int: WasmInt,
+    int: ProgramInt,
     float: WasmFloat,
 ) -> Result<(), Error> {
     let mut validator = Validator {
@@ -37,7 +37,7 @@ fn validate_module_numeric_literals(
 /// The check of a module, up to its first error.
 struct Validator {
     module: EcoString,
-    int: WasmInt,
+    int: ProgramInt,
     float: WasmFloat,
     error: Option<Error>,
 }
@@ -53,6 +53,16 @@ impl Validator {
                 location,
                 value: int_value.to_string().into(),
                 target: self.int.name().into(),
+            });
+        }
+    }
+
+    /// The integers of a bit array have no code yet with an `Int` of any size.
+    fn segment(&mut self, location: SrcSpan) {
+        if self.error.is_none() && self.int == ProgramInt::Big {
+            self.error = Some(Error::UnsupportedFeature {
+                location,
+                feature: "an integer in a bit array with int = \"big\"".into(),
             });
         }
     }
@@ -110,6 +120,9 @@ impl<'ast> Visit<'ast> for Validator {
         // value of its literal.
         for segment in segments {
             if !LiteralBits::is_literal(segment, self.float) {
+                if segment.type_.is_int() {
+                    self.segment(segment.location);
+                }
                 self.visit_typed_pattern(&segment.value);
             }
             for option in &segment.options {
@@ -142,6 +155,9 @@ impl<'ast> Visit<'ast> for Validator {
                 self.visit_typed_bit_array_option(option);
             }
         } else {
+            if segment.type_.is_int() {
+                self.segment(segment.location);
+            }
             visit::visit_typed_expr_bit_array_segment(self, segment);
         }
     }
@@ -154,6 +170,9 @@ impl<'ast> Visit<'ast> for Validator {
         // As in an expression.
         for segment in segments {
             if !(segment.type_.is_int() && LiteralBits::is_literal(segment, self.float)) {
+                if segment.type_.is_int() {
+                    self.segment(segment.location);
+                }
                 self.visit_typed_constant(&segment.value);
             }
             if let Some(size) = segment.size() {

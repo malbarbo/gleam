@@ -108,10 +108,8 @@ impl Generator<'_> {
         let (module, line) = self.source_location(echo.location.start);
         let file = self.string_global(&self.program.source_file(&module));
         let expr = self.echo_value(instructions, scope, echo);
-        let _ = instructions
-            .global_as_non_null(file)
-            .with_int(self.base.program_int)
-            .int_const(&BigInt::from(line));
+        let _ = instructions.global_as_non_null(file);
+        self.push_int(instructions, &BigInt::from(line));
         let (params, _) = hook.type_.fn_types().expect("echo function type");
         let option = params
             .get(2)

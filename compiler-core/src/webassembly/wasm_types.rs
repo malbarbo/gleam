@@ -15,6 +15,18 @@ pub(super) const ANYREF: ValType = ValType::Ref(RefType {
     heap_type: HeapType::Abstract(walrus::AbstractHeapType::Any),
 });
 
+/// The representation of an `Int` of any size, see `integers`.
+pub(super) const EQ: ValType = ValType::Ref(RefType {
+    nullable: false,
+    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Eq),
+});
+
+/// The one of the result of an operation of it that can be too large, null.
+pub(super) const EQREF: ValType = ValType::Ref(RefType {
+    nullable: true,
+    heap_type: HeapType::Abstract(walrus::AbstractHeapType::Eq),
+});
+
 /// The values of the host.
 pub(super) const EXTERN_HEAP_TYPE: HeapType = HeapType::Abstract(walrus::AbstractHeapType::Extern);
 
@@ -678,6 +690,7 @@ impl<'a> Generator<'a> {
             return self.is_ref_non_null(&representation);
         }
         type_.is_string()
+            || (type_.is_int() && self.base.program_int == ProgramInt::Big)
             || type_.tuple_types().is_some()
             || match self.custom_type(type_) {
                 Some((CustomType::Struct { .. } | CustomType::Array, _)) => true,

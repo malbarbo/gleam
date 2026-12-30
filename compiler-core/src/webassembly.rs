@@ -32,6 +32,7 @@ mod host;
 mod host_classes;
 mod inspect;
 mod instructions;
+mod integers;
 mod interrupt;
 mod ints;
 mod js_string;
@@ -92,6 +93,7 @@ use glue::*;
 use hash::*;
 use hooks::*;
 use instructions::*;
+use integers::{IntegerOperation, IntegerOrder, big_type};
 use ints::{RuntimeInts, declared_type, is_integer};
 use js_string::*;
 use kinds::ValueKind;
@@ -100,6 +102,7 @@ use literals::validate_numeric_literals;
 use local_functions::*;
 use memory::*;
 use monomorphize::*;
+use numbers::{MachineInt, ProgramInt};
 use operators::Operand;
 use overflow::IntOperation;
 use panic::{
@@ -486,7 +489,7 @@ pub fn module(
         hooks,
         shared,
     )?;
-    validate_numeric_literals(&program.modules, config.int, config.float)?;
+    validate_numeric_literals(&program.modules, config.int.into(), config.float)?;
     let javascript_host =
         config.string == WasmString::JsString || program.declares_host_functions();
     match Generator::new(&program, config, session, javascript_host).compile()? {
@@ -500,12 +503,15 @@ pub fn module(
 }
 
 /// The machine `Int` of a program whose `Int` is `int`, see `ints`.
-fn machine_int(int: WasmInt) -> WasmInt {
+fn machine_int(int: ProgramInt) -> MachineInt {
     #[cfg(test)]
     if tests::has_two_ints() {
-        return WasmInt::I64;
+        return MachineInt::I64;
     }
-    int
+    match int {
+        ProgramInt::Machine(int) => int,
+        ProgramInt::Big => MachineInt::I64,
+    }
 }
 
 struct Generator<'a> {
@@ -532,6 +538,8 @@ struct Generator<'a> {
     /// a `HashMap` here would make the emitted module differ between runs of
     /// the compiler over the same source.
     strings: IndexMap<EcoString, GlobalId>,
+    /// The literals of an `Int` of any size that are not small, see `integers`.
+    integers: HashMap<BigInt, GlobalId>,
     bit_arrays: BitArrays,
     consts: Vec<WasmConst>,
     /// The global of each constant that is not generic, by module and name. A
@@ -587,6 +595,11 @@ impl<'a> Generator<'a> {
             mutable: true,
         }]);
         wasm_module.types.get_mut(cell).name = Some("Cell".into());
+        let digits = wasm_module.types.add_array(FieldType {
+            element_type: StorageType::Val(ValType::I32),
+            mutable: true,
+        });
+        wasm_module.types.get_mut(digits).name = Some("Digits".into());
         let string = StringType::new(&mut wasm_module, bytes, cell, config.string);
         let mut wasm_types = WasmTypes::default();
         wasm_types.insert(BytesType::wasm_type(), bytes.id);
@@ -597,13 +610,14 @@ impl<'a> Generator<'a> {
             session,
             wasm_module,
             base: BaseTypes {
-                int: machine_int(config.int),
-                program_int: config.int,
+                int: machine_int(config.int.into()),
+                program_int: config.int.into(),
                 float: config.float,
                 bytes,
                 words,
                 string,
                 cell,
+                digits,
             },
             linker,
             wasm_types,
@@ -615,6 +629,7 @@ impl<'a> Generator<'a> {
             entry: None,
             error: None,
             strings: IndexMap::new(),
+            integers: HashMap::new(),
             bit_arrays: BitArrays::default(),
             consts: vec![],
             constants: HashMap::new(),

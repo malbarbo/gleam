@@ -6,18 +6,72 @@
 
 use super::*;
 
-impl WasmInt {
+/// An `Int` that is a wasm number.
+#[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+pub(super) enum MachineInt {
+    I32,
+    I64,
+}
+
+/// The `Int` of the program.
+#[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]
+pub(super) enum ProgramInt {
+    Machine(MachineInt),
+    /// Of any size, see `integers`.
+    Big,
+}
+
+impl From<WasmInt> for ProgramInt {
+    fn from(int: WasmInt) -> Self {
+        match int {
+            WasmInt::I32 => ProgramInt::Machine(MachineInt::I32),
+            WasmInt::I64 => ProgramInt::Machine(MachineInt::I64),
+            WasmInt::Big => ProgramInt::Big,
+        }
+    }
+}
+
+/// The number of bits of the largest literal of an `Int` of any size: its
+/// digits are the operands of one `array.new_fixed`, which takes 10000 in the
+/// engines.
+const BIG_LITERAL_BITS: u64 = 10_000 * 32;
+
+impl ProgramInt {
+    pub(super) fn val_type(self) -> ValType {
+        match self {
+            ProgramInt::Machine(int) => int.val_type(),
+            ProgramInt::Big => EQ,
+        }
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            ProgramInt::Machine(int) => int.name(),
+            ProgramInt::Big => "big",
+        }
+    }
+
+    /// Whether `value` can be a literal of an `Int`.
+    pub(super) fn fits(self, value: &BigInt) -> bool {
+        match self {
+            ProgramInt::Machine(int) => int.fits(value),
+            ProgramInt::Big => value.bits() <= BIG_LITERAL_BITS,
+        }
+    }
+}
+
+impl MachineInt {
     pub(super) fn bits(self) -> i32 {
         match self {
-            WasmInt::I32 => 32,
-            WasmInt::I64 => 64,
+            MachineInt::I32 => 32,
+            MachineInt::I64 => 64,
         }
     }
 
     pub(super) fn number(self) -> WasmNumber {
         match self {
-            WasmInt::I32 => WasmNumber::I32,
-            WasmInt::I64 => WasmNumber::I64,
+            MachineInt::I32 => WasmNumber::I32,
+            MachineInt::I64 => WasmNumber::I64,
         }
     }
 
@@ -33,15 +87,15 @@ impl WasmInt {
     /// Whether `value` is an `Int`.
     pub(super) fn fits(self, value: &BigInt) -> bool {
         match self {
-            WasmInt::I32 => i32::try_from(value).is_ok(),
-            WasmInt::I64 => i64::try_from(value).is_ok(),
+            MachineInt::I32 => i32::try_from(value).is_ok(),
+            MachineInt::I64 => i64::try_from(value).is_ok(),
         }
     }
 
     pub(super) fn int_const(self, value: &BigInt) -> ConstExpr {
         match self {
-            WasmInt::I32 => ConstExpr::Value(Value::I32(int_to_i32(value))),
-            WasmInt::I64 => ConstExpr::Value(Value::I64(int_to_i64(value))),
+            MachineInt::I32 => ConstExpr::Value(Value::I32(int_to_i32(value))),
+            MachineInt::I64 => ConstExpr::Value(Value::I64(int_to_i64(value))),
         }
     }
 }
@@ -58,8 +112,8 @@ macro_rules! int_op {
     ($name:ident, $i32:ident, $i64:ident) => {
         pub(super) fn $name(&mut self) -> &mut Self {
             let op = match self.base.int {
-                WasmInt::I32 => BinaryOp::$i32,
-                WasmInt::I64 => BinaryOp::$i64,
+                MachineInt::I32 => BinaryOp::$i32,
+                MachineInt::I64 => BinaryOp::$i64,
             };
             let _ = self.seq.as_mut().binop(op);
             self
@@ -70,8 +124,8 @@ macro_rules! int_op {
 impl<'a, 'b> Instructions<'a, 'b> {
     pub(super) fn int_const(&mut self, value: &BigInt) -> &mut Self {
         let _ = match self.base.int {
-            WasmInt::I32 => self.seq.as_mut().i32_const(int_to_i32(value)).id(),
-            WasmInt::I64 => self.seq.as_mut().i64_const(int_to_i64(value)).id(),
+            MachineInt::I32 => self.seq.as_mut().i32_const(int_to_i32(value)).id(),
+            MachineInt::I64 => self.seq.as_mut().i64_const(int_to_i64(value)).id(),
         };
         self
     }
@@ -142,36 +196,36 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     pub(super) fn int_eqz(&mut self) -> &mut Self {
         let op = match self.base.int {
-            WasmInt::I32 => UnaryOp::I32Eqz,
-            WasmInt::I64 => UnaryOp::I64Eqz,
+            MachineInt::I32 => UnaryOp::I32Eqz,
+            MachineInt::I64 => UnaryOp::I64Eqz,
         };
         let _ = self.seq.as_mut().unop(op);
         self
     }
 
     pub(super) fn i32_to_int(&mut self) -> &mut Self {
-        if let WasmInt::I64 = self.base.int {
+        if let MachineInt::I64 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I64ExtendSI32);
         }
         self
     }
 
     pub(super) fn int_to_i32(&mut self) -> &mut Self {
-        if let WasmInt::I64 = self.base.int {
+        if let MachineInt::I64 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I32WrapI64);
         }
         self
     }
 
     pub(super) fn i64_to_int(&mut self) -> &mut Self {
-        if let WasmInt::I32 = self.base.int {
+        if let MachineInt::I32 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I32WrapI64);
         }
         self
     }
 
     pub(super) fn int_to_i64(&mut self) -> &mut Self {
-        if let WasmInt::I32 = self.base.int {
+        if let MachineInt::I32 = self.base.int {
             let _ = self.seq.as_mut().unop(UnaryOp::I64ExtendSI32);
         }
         self
@@ -207,10 +261,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
 
     pub(super) fn int_to_float(&mut self) -> &mut Self {
         let op = match (self.base.int, self.base.float) {
-            (WasmInt::I32, WasmFloat::F32) => UnaryOp::F32ConvertSI32,
-            (WasmInt::I32, WasmFloat::F64) => UnaryOp::F64ConvertSI32,
-            (WasmInt::I64, WasmFloat::F32) => UnaryOp::F32ConvertSI64,
-            (WasmInt::I64, WasmFloat::F64) => UnaryOp::F64ConvertSI64,
+            (MachineInt::I32, WasmFloat::F32) => UnaryOp::F32ConvertSI32,
+            (MachineInt::I32, WasmFloat::F64) => UnaryOp::F64ConvertSI32,
+            (MachineInt::I64, WasmFloat::F32) => UnaryOp::F32ConvertSI64,
+            (MachineInt::I64, WasmFloat::F64) => UnaryOp::F64ConvertSI64,
         };
         let _ = self.seq.as_mut().unop(op);
         self
@@ -220,10 +274,10 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// minimum or maximum `Int`.
     pub(super) fn float_to_int_sat(&mut self) -> &mut Self {
         let op = match (self.base.float, self.base.int) {
-            (WasmFloat::F32, WasmInt::I32) => UnaryOp::I32TruncSSatF32,
-            (WasmFloat::F64, WasmInt::I32) => UnaryOp::I32TruncSSatF64,
-            (WasmFloat::F32, WasmInt::I64) => UnaryOp::I64TruncSSatF32,
-            (WasmFloat::F64, WasmInt::I64) => UnaryOp::I64TruncSSatF64,
+            (WasmFloat::F32, MachineInt::I32) => UnaryOp::I32TruncSSatF32,
+            (WasmFloat::F64, MachineInt::I32) => UnaryOp::I32TruncSSatF64,
+            (WasmFloat::F32, MachineInt::I64) => UnaryOp::I64TruncSSatF32,
+            (WasmFloat::F64, MachineInt::I64) => UnaryOp::I64TruncSSatF64,
         };
         let _ = self.seq.as_mut().unop(op);
         self
@@ -268,8 +322,18 @@ impl<'a, 'b> Instructions<'a, 'b> {
     /// The number of bits set in an `Int`, in its width.
     pub(super) fn int_popcnt(&mut self) -> &mut Self {
         let op = match self.base.int {
-            WasmInt::I32 => UnaryOp::I32Popcnt,
-            WasmInt::I64 => UnaryOp::I64Popcnt,
+            MachineInt::I32 => UnaryOp::I32Popcnt,
+            MachineInt::I64 => UnaryOp::I64Popcnt,
+        };
+        let _ = self.seq.as_mut().unop(op);
+        self
+    }
+
+    /// The number of zeros before the first bit set of an `Int`, in its width.
+    pub(super) fn int_clz(&mut self) -> &mut Self {
+        let op = match self.base.int {
+            MachineInt::I32 => UnaryOp::I32Clz,
+            MachineInt::I64 => UnaryOp::I64Clz,
         };
         let _ = self.seq.as_mut().unop(op);
         self
@@ -297,6 +361,9 @@ impl<'a, 'b> Instructions<'a, 'b> {
     int_op!(int_xor, I32Xor, I64Xor);
     int_op!(int_shl, I32Shl, I64Shl);
     int_op!(int_shr_s, I32ShrS, I64ShrS);
+    int_op!(int_shr_u, I32ShrU, I64ShrU);
+    int_op!(int_div_u, I32DivU, I64DivU);
+    int_op!(int_lt_u, I32LtU, I64LtU);
 }
 
 impl WasmFloat {

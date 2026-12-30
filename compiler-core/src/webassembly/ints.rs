@@ -16,6 +16,8 @@
 //! A builtin that a program calls with an `Int`, or that gives it one, is
 //! called through an adapter, which converts them.
 
+use itertools::Either;
+
 use super::*;
 
 /// The module and the name of the machine `Int`, when it is not the one of
@@ -135,22 +137,14 @@ enum Crossing {
     /// It is an `Int` of the program on one side and a machine one on the
     /// other.
     Int,
-}
-
-impl Crossing {
-    fn of(is_machine_int: bool) -> Self {
-        if is_machine_int {
-            Crossing::Int
-        } else {
-            Crossing::Same
-        }
-    }
+    /// The same, where the param takes the low bits of an `Int` of any size.
+    LowBits,
 }
 
 impl Generator<'_> {
     /// Whether the machine `Int` is not the one of the program.
     pub(super) fn has_two_ints(&self) -> bool {
-        self.base.int != self.base.program_int
+        ProgramInt::Machine(self.base.int) != self.base.program_int
     }
 
     /// The type of the machine `Int`.
@@ -188,14 +182,14 @@ impl Generator<'_> {
 
     /// The `Int` of the code that is being generated. A literal, an operator
     /// and a pattern of `Int` have no type to replace, so they ask for it.
-    pub(super) fn context_int(&self) -> WasmInt {
+    pub(super) fn context_int(&self) -> ProgramInt {
         self.module_int(&self.context.module)
     }
 
     /// The `Int` of the code of `module`.
-    pub(super) fn module_int(&self, module: &EcoString) -> WasmInt {
+    pub(super) fn module_int(&self, module: &EcoString) -> ProgramInt {
         if self.program.is_runtime(module) {
-            self.base.int
+            ProgramInt::Machine(self.base.int)
         } else {
             self.base.program_int
         }
@@ -262,14 +256,67 @@ impl Generator<'_> {
         }
     }
 
-    /// `[int] -> [machine Int]`: the `Int` of the width `int`.
-    pub(super) fn int_to_machine(&self, instructions: &mut Instructions<'_, '_>, int: WasmInt) {
-        convert(instructions, int, self.base.int);
+    /// `[int] -> [machine Int]`: the nearest one to an `Int` of any size.
+    pub(super) fn int_to_machine(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        int: ProgramInt,
+    ) {
+        match int {
+            ProgramInt::Machine(int) => convert(instructions, int, self.base.int),
+            ProgramInt::Big => {
+                let saturated = self.function_integer_saturated();
+                let _ = instructions.call(saturated);
+            }
+        }
     }
 
     /// `[machine Int] -> [int]`: the low bits of a wider one.
-    pub(super) fn machine_to_int(&self, instructions: &mut Instructions<'_, '_>, int: WasmInt) {
-        convert(instructions, self.base.int, int);
+    pub(super) fn machine_to_int(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        int: ProgramInt,
+    ) {
+        match int {
+            ProgramInt::Machine(int) => convert(instructions, self.base.int, int),
+            ProgramInt::Big => {
+                let from_machine = self.function_integer_from_machine();
+                let _ = instructions.call(from_machine);
+            }
+        }
+    }
+
+    /// Code of `[Int] -> [i64]` for the `Int` of the program, the nearest one.
+    pub(super) fn program_int_to_i64(
+        &mut self,
+    ) -> impl Fn(&mut Instructions<'_, '_>) + Copy + use<> {
+        let conversion = match self.base.program_int {
+            ProgramInt::Machine(int) => Either::Left(int),
+            ProgramInt::Big => Either::Right(self.function_integer_saturated()),
+        };
+        move |instructions: &mut Instructions<'_, '_>| match conversion {
+            Either::Left(int) => convert(instructions, int, MachineInt::I64),
+            Either::Right(function) => {
+                let _ = instructions.call(function);
+            }
+        }
+    }
+
+    /// Code of `[i64] -> [Int]` for the `Int` of the program, with the low bits
+    /// of a wider one.
+    pub(super) fn i64_to_program_int(
+        &mut self,
+    ) -> impl Fn(&mut Instructions<'_, '_>) + Copy + use<> {
+        let conversion = match self.base.program_int {
+            ProgramInt::Machine(int) => Either::Left(int),
+            ProgramInt::Big => Either::Right(self.function_integer_from_machine()),
+        };
+        move |instructions: &mut Instructions<'_, '_>| match conversion {
+            Either::Left(int) => convert(instructions, MachineInt::I64, int),
+            Either::Right(function) => {
+                let _ = instructions.call(function);
+            }
+        }
     }
 
     /// The function of the runtime `name` of `module`, that a program declares
@@ -283,6 +330,7 @@ impl Generator<'_> {
         let function = self.program.function(module, name);
         let (params, return_) = type_.fn_types().expect("an external function");
         let crossings = self.crossings(
+            |_| Crossing::Int,
             function_params_types(function).iter().map(|p| p.is_int()),
             function.return_type.is_int(),
         );
@@ -291,7 +339,7 @@ impl Generator<'_> {
         };
         let machine = |type_: &Arc<Type>, crossing| match crossing {
             Crossing::Same => type_.clone(),
-            Crossing::Int => self.machine_int(),
+            Crossing::Int | Crossing::LowBits => self.machine_int(),
         };
         let machine_type = type_::fn_(
             params
@@ -311,16 +359,22 @@ impl Generator<'_> {
         })
     }
 
-    /// The function of `builtin` that a program declares.
+    /// The function of `builtin`, which is not an operation of `Int`, that a
+    /// program declares.
     pub(super) fn function_builtin_declared(&mut self, builtin: CompilerBuiltin) -> FunctionId {
         let (params, return_) = builtin.type_();
-        let crossings = self.crossings(params.iter().map(BuiltinType::is_int), return_.is_int());
+        let crossing = |param| {
+            if builtin.takes_low_bits(param) {
+                Crossing::LowBits
+            } else {
+                Crossing::Int
+            }
+        };
+        let is_int = params.iter().map(BuiltinType::is_int);
+        let crossings = self.crossings(crossing, is_int, return_.is_int());
         let Some((param_crossings, result)) = crossings else {
             return self.function_compiler_builtin(builtin);
         };
-        if builtin.is_of_int() {
-            return self.function_builtin_of(builtin, self.base.program_int);
-        }
         let adapter = ecow::eco_format!("{}@adapter", builtin.name());
         self.function_once(&adapter, |s| {
             let callee = s.function_compiler_builtin(builtin);
@@ -335,18 +389,34 @@ impl Generator<'_> {
     }
 
     /// How the params and the result of a builtin cross, given which ones are
-    /// a machine `Int`. None when all of them cross as they are.
+    /// a machine `Int`, and how the param at an index that is one crosses. None
+    /// when all of them cross as they are.
     fn crossings(
         &self,
+        crossing: impl Fn(usize) -> Crossing,
         params: impl Iterator<Item = bool>,
         result: bool,
     ) -> Option<(Vec<Crossing>, Crossing)> {
         if !self.has_two_ints() {
             return None;
         }
-        let params = params.map(Crossing::of).collect_vec();
-        let result = Crossing::of(result);
-        (result == Crossing::Int || params.contains(&Crossing::Int)).then_some((params, result))
+        let params = params
+            .enumerate()
+            .map(|(index, is_int)| {
+                if is_int {
+                    crossing(index)
+                } else {
+                    Crossing::Same
+                }
+            })
+            .collect_vec();
+        let result = if result {
+            Crossing::Int
+        } else {
+            Crossing::Same
+        };
+        let converts = |crossing: &Crossing| *crossing != Crossing::Same;
+        (converts(&result) || params.iter().any(converts)).then_some((params, result))
     }
 
     /// The adapter `name`, with the params `params` and the result `return_`,
@@ -366,8 +436,15 @@ impl Generator<'_> {
         let mut instructions = function.extend_instructions(self);
         for (param, crossing) in params.iter().zip_eq(param_crossings) {
             let _ = instructions.local_get(*param);
-            if *crossing == Crossing::Int {
-                self.int_to_machine(&mut instructions, int);
+            match (crossing, int) {
+                (Crossing::Same, _) => {}
+                (Crossing::LowBits, ProgramInt::Big) => {
+                    let low_bits = self.function_integer_low_bits();
+                    let _ = instructions.call(low_bits);
+                }
+                (Crossing::Int | Crossing::LowBits, _) => {
+                    self.int_to_machine(&mut instructions, int);
+                }
             }
         }
         let _ = instructions.call(callee);
@@ -378,10 +455,10 @@ impl Generator<'_> {
     }
 }
 
-fn convert(instructions: &mut Instructions<'_, '_>, from: WasmInt, to: WasmInt) {
+fn convert(instructions: &mut Instructions<'_, '_>, from: MachineInt, to: MachineInt) {
     let mut from = instructions.with_int(from);
     let _ = match to {
-        WasmInt::I32 => from.int_to_i32(),
-        WasmInt::I64 => from.int_to_i64(),
+        MachineInt::I32 => from.int_to_i32(),
+        MachineInt::I64 => from.int_to_i64(),
     };
 }

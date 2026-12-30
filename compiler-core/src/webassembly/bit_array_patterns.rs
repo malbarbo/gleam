@@ -441,9 +441,7 @@ impl Generator<'_> {
     ) {
         match size {
             BitArraySize::Int { int_value, .. } => {
-                let _ = instructions
-                    .with_int(self.context_int())
-                    .int_const(int_value);
+                self.push_int(instructions, int_value);
             }
             BitArraySize::Variable {
                 name, constructor, ..
@@ -475,28 +473,31 @@ impl Generator<'_> {
             } => {
                 self.push_bit_array_size(instructions, scope, left);
                 self.push_bit_array_size(instructions, scope, right);
-                let _ = match operator {
+                match operator {
                     IntOperator::Add => {
-                        return self.int_operation(instructions, IntOperation::Add, location.start);
+                        self.int_operation(instructions, IntOperation::Add, location.start);
                     }
                     IntOperator::Subtract => {
-                        return self.int_operation(instructions, IntOperation::Sub, location.start);
+                        self.int_operation(instructions, IntOperation::Sub, location.start);
                     }
                     IntOperator::Multiply => {
-                        return self.int_operation(instructions, IntOperation::Mul, location.start);
+                        self.int_operation(instructions, IntOperation::Mul, location.start);
                     }
                     IntOperator::Divide => {
                         let [dividend, divisor] = self.size_division_locals();
                         let operation = IntOperation::Div { dividend, divisor };
-                        return self.int_operation(instructions, operation, location.start);
+                        self.int_operation(instructions, operation, location.start);
                     }
-                    IntOperator::Remainder => {
-                        let [dividend, divisor] = self.size_division_locals();
-                        let _ = instructions
-                            .with_int(self.context_int())
-                            .int_rem(dividend, divisor);
-                        instructions
-                    }
+                    IntOperator::Remainder => match self.context_int() {
+                        ProgramInt::Machine(int) => {
+                            let [dividend, divisor] = self.size_division_locals();
+                            let _ = instructions.with_int(int).int_rem(dividend, divisor);
+                        }
+                        ProgramInt::Big => {
+                            let operation = IntegerOperation::Remainder;
+                            self.integer_operation(instructions, operation, location.start);
+                        }
+                    },
                 };
             }
         }
@@ -511,7 +512,10 @@ impl Generator<'_> {
     /// Returns `true` if an integer of `size` bits may not fit in an `Int`,
     /// `false` otherwise.
     fn size_may_not_fit(&self, size: SegmentSize, signed: bool) -> bool {
-        let int_bits = self.context_int().bits() as u64;
+        let int_bits = match self.context_int() {
+            ProgramInt::Machine(int) => int.bits() as u64,
+            ProgramInt::Big => return false,
+        };
         match size {
             SegmentSize::Constant(size) if signed => size > int_bits,
             SegmentSize::Constant(size) => size >= int_bits,
@@ -544,7 +548,10 @@ impl Generator<'_> {
             type_::bool(),
         );
         push_read_arguments(instructions, matching, size);
-        let width = self.context_int().bits() - 1;
+        let ProgramInt::Machine(int) = self.context_int() else {
+            unreachable!("an integer that does not fit in an Int of any size")
+        };
+        let width = int.bits() - 1;
         push_is_little(instructions, endianness);
         let _ = instructions
             .bool_const(segment.signed())
@@ -563,8 +570,8 @@ impl Generator<'_> {
     /// array.
     fn int_max(&self) -> u64 {
         match self.base.int {
-            WasmInt::I32 => i32::MAX as u64,
-            WasmInt::I64 => i64::MAX as u64,
+            MachineInt::I32 => i32::MAX as u64,
+            MachineInt::I64 => i64::MAX as u64,
         }
     }
 

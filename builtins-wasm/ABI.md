@@ -383,6 +383,36 @@ types are in the modules.
 | `failure_view` | opens a `Failure`: calls the function for its cause, and then the last one with the result, the file, the module, the function, the line and the message |
 | `asserted_view` | opens an operand of an `assert`: its value and whether it is a literal, or that it was not evaluated |
 
+**Int of any size** (`integers.rs` and `runtime/integer.gleam`, with
+`int = "big"`)
+
+An `Int` of the program is a `(ref eq)` with one form for each value: an `i31ref`
+when it fits in 31 bits, and otherwise a `Big`, which is `Medium`, with an `i64`,
+or `Large`, with a sign and digits of 32 bits, the least one first and the last
+one not 0. `Digits` is `(array (mut i32))`, and `CheckedInteger` a `(ref null
+eq)`, null for a result of more than 4194240 bits, which fails with "Int
+overflow.". Only the runtime has these types and functions, which are a few wasm
+instructions each. Its `Int` has 64 bits.
+
+| Name | Gleam type | Semantics |
+|---|---|---|
+| `integer_is_small` | `fn(Integer) -> Bool` | whether it is an `i31ref` |
+| `integer_small` | `fn(Integer) -> Int` | the value of an `i31ref`; traps for another |
+| `integer_big` / `integer_from_big` | `fn(Integer) -> Big` / `fn(Big) -> Integer` | the first one traps for an `i31ref` |
+| `integer_checked` / `integer_too_large` | `fn(Integer) -> CheckedInteger` / `fn() -> CheckedInteger` | the same reference, or null |
+| `digits_new` | `fn(Int) -> Digits` | `size` digits 0 |
+| `digits_size` | `fn(Digits) -> Int` | |
+| `digits_get` | `fn(Digits, Int) -> Int` | the digit at the index, from 0 to 2^32 - 1; traps out of range |
+| `digits_set` | `fn(Digits, Int, Int) -> Nil` | sets the digit at the index to the low 32 bits |
+| `digits_copy` | `fn(Digits, Int, Digits, Int, Int) -> Nil` | `(dst, at, src, from, count)`: `array.copy` |
+| `int_divide_unsigned` / `int_less_than_unsigned` | `fn(Int, Int) -> Int` / `fn(Int, Int) -> Bool` | `div_u`, which traps by 0, and `lt_u` |
+| `int_shift_right_unsigned` | `fn(Int, Int) -> Int` | `shr_u`; the amount is modulo the width |
+| `int_leading_zeros` | `fn(Int) -> Int` | `clz` |
+
+A function that a program declares with an `Int` receives the nearest one of 64
+bits, but `int_to_i32`, `int_to_i64` and the amounts of the shifts of `I32` and
+`I64` take the low bits, and `int_to_string` and `hash` the whole number.
+
 **Failures** (`panic.rs` and `runtime/failure.gleam`)
 
 | Name | Gleam type | Semantics |

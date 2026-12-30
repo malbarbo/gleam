@@ -48,6 +48,10 @@ pub(super) enum WasmExternal {
     AnyRef,
     Words,
     Cell,
+    /// The digits of an `Int` of any size.
+    Digits,
+    /// An `Int` of any size, or null, see `runtime/integer.gleam`.
+    CheckedInteger,
     /// A value of the host.
     JsValue,
 }
@@ -105,6 +109,8 @@ impl WasmExternal {
             WasmExternal::AnyRef
             | WasmExternal::Words
             | WasmExternal::Cell
+            | WasmExternal::Digits
+            | WasmExternal::CheckedInteger
             | WasmExternal::JsValue => self.into(),
         }
     }
@@ -278,6 +284,8 @@ impl<'a> Generator<'a> {
             WasmExternal::AnyRef => ANYREF,
             WasmExternal::Words => self.base.words.val_type(),
             WasmExternal::Cell => val_type_ref(self.base.cell),
+            WasmExternal::Digits => val_type_ref(self.base.digits),
+            WasmExternal::CheckedInteger => EQREF,
             WasmExternal::JsValue => EXTERNREF,
         }
     }

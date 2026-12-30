@@ -118,12 +118,10 @@ impl<'a> Generator<'a> {
         }
 
         match &*module_constant.value {
-            Constant::Int { int_value, .. } => self.add_global(
-                const_name,
-                self.context_int().val_type(),
-                self.context_int().int_const(int_value),
-                false,
-            ),
+            Constant::Int { int_value, .. } => {
+                let value = self.int_const_expr(int_value);
+                self.add_global(const_name, self.context_int().val_type(), value, false)
+            }
             Constant::Float { value, .. } => self.add_global(
                 const_name,
                 self.base.float.val_type(),
@@ -245,9 +243,7 @@ impl<'a> Generator<'a> {
     ) {
         match const_ {
             Constant::Int { int_value, .. } => {
-                let _ = instructions
-                    .with_int(self.context_int())
-                    .int_const(int_value);
+                self.push_int(instructions, int_value);
             }
             Constant::Float { value, .. } => {
                 let _ = instructions.float_const(value);

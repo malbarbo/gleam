@@ -44,13 +44,35 @@ impl Instructions<'_, '_> {
             B::I64ToInt => self.i64_to_int(),
             B::IntToI64 => self.int_to_i64(),
             B::IntToInteger => match self.base.program_int {
-                WasmInt::I32 => self.int_to_i32(),
-                WasmInt::I64 => self.int_to_i64(),
+                ProgramInt::Machine(MachineInt::I32) => self.int_to_i32(),
+                ProgramInt::Machine(MachineInt::I64) => self.int_to_i64(),
+                ProgramInt::Big => unreachable!("a function of integers"),
             },
             B::IntegerToInt => match self.base.program_int {
-                WasmInt::I32 => self.i32_to_int(),
-                WasmInt::I64 => self.i64_to_int(),
+                ProgramInt::Machine(MachineInt::I32) => self.i32_to_int(),
+                ProgramInt::Machine(MachineInt::I64) => self.i64_to_int(),
+                ProgramInt::Big => unreachable!("a function of integers"),
             },
+            B::IntegerIsSmall => self.integer_is_small(),
+            B::IntegerSmall => self.integer_small().i32_to_int(),
+            // The same value, in a type that has all of the ones of the other.
+            B::IntegerFromBig | B::IntegerChecked => self,
+            B::IntegerTooLarge => self.ref_null(HeapType::Abstract(walrus::AbstractHeapType::Eq)),
+            B::DigitsNew => self.array_new_default(self.base.digits),
+            B::DigitsSize => self.array_len().i32_to_int(),
+            B::DigitsGet => {
+                let _ = self.array_get(self.base.digits);
+                let _ = self.builder().unop(UnaryOp::I64ExtendUI32);
+                self.i64_to_int()
+            }
+            B::DigitsSet => self.array_set(self.base.digits).nil_const(),
+            B::DigitsCopy => self
+                .array_copy(self.base.digits, self.base.digits)
+                .nil_const(),
+            B::IntDivideUnsigned => self.int_div_u(),
+            B::IntLessThanUnsigned => self.int_lt_u(),
+            B::IntShiftRightUnsigned => self.int_shr_u(),
+            B::IntLeadingZeros => self.int_clz(),
             B::F32ToFloat => self.f32_to_float(),
             B::FloatToF32 => self.float_to_f32(),
             B::F64ToFloat => self.f64_to_float(),
@@ -118,7 +140,8 @@ impl Instructions<'_, '_> {
             | B::StringLessThan
             | B::StringJoin
             | B::GlobalGet
-            | B::GlobalSet => return false,
+            | B::GlobalSet
+            | B::IntegerBig => return false,
         };
         true
     }
@@ -140,6 +163,11 @@ impl Instructions<'_, '_> {
             // The high and the low 32 bits of the float, joined.
             (B::Float64FromBits, 0) => self.int_to_i64().i64_const(32).i64_shl(),
             (B::Float64FromBits, _) => self.int_to_i64().i64_const(0xFFFF_FFFF).i64_and(),
+            // The indexes, the sizes and the values of digits.
+            (B::DigitsNew, _)
+            | (B::DigitsGet, 1)
+            | (B::DigitsSet, 1 | 2)
+            | (B::DigitsCopy, 1 | 3 | 4) => self.int_to_i32(),
             // Sizes of bytes, and the bits of an `f32`.
             (B::BytesNew | B::Float32FromBits, _) | (B::Float32Byte, 1) => self.int_to_i32(),
             // The amount of a shift, which wasm takes modulo the width.
@@ -232,7 +260,7 @@ impl<'a> Generator<'a> {
         instructions: &mut Instructions<'_, '_>,
         scope: &Scope,
         builtin: CompilerBuiltin,
-        int: WasmInt,
+        int: MachineInt,
         arguments: &[TypedCallArg],
     ) -> bool {
         use CompilerBuiltin as B;
@@ -247,6 +275,16 @@ impl<'a> Generator<'a> {
                 .int_to_i32()
                 .words_get_byte(index)
                 .i32_to_int();
+            return true;
+        }
+        if builtin == B::IntegerBig {
+            let [value] = arguments else {
+                panic!("wrong number of arguments of {builtin:?}")
+            };
+            let big = self.type_id(&big_type());
+            let _ = instructions
+                .expression(self, scope, &value.value)
+                .ref_cast_non_null(HeapType::Concrete(big));
             return true;
         }
         let shift = if builtin == B::IntBitwiseShiftLeft {
@@ -280,15 +318,15 @@ impl<'a> Generator<'a> {
     pub(super) fn code_builtin_inline(
         &mut self,
         builtin: CompilerBuiltin,
-        int: WasmInt,
+        int: MachineInt,
     ) -> FunctionId {
         let (params, result) = builtin.type_();
         let params: Vec<_> = params
             .iter()
-            .map(|type_| self.builtin_val_type(type_, int))
+            .map(|type_| self.builtin_val_type(type_, ProgramInt::Machine(int)))
             .collect();
         let params = self.wasm_locals(&params);
-        let result = self.builtin_val_type(&result, int);
+        let result = self.builtin_val_type(&result, ProgramInt::Machine(int));
         let mut function = Function::new(self, builtin.name(), &params, &[result]);
         let mut instructions = function.extend_instructions(self);
         let mut instructions = instructions.with_int(int);
@@ -301,8 +339,21 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
+    /// `(Int) -> Big`, for the `Int` of any size, see `builtin_with_locals`.
+    pub(super) fn code_integer_big(&mut self) -> FunctionId {
+        let big = self.type_id(&big_type());
+        let result = self.val_type(&big_type());
+        let value = self.wasm_local(EQ);
+        let mut function = Function::new(self, "integer_big", &[value], &[result]);
+        let _ = function
+            .extend_instructions(self)
+            .local_get(value)
+            .ref_cast_non_null(HeapType::Concrete(big));
+        function.finish(self)
+    }
+
     /// Shifts by any amount, see `Instructions::int_shift`.
-    pub(super) fn code_int_shift(&mut self, shift: Shift, int: WasmInt) -> FunctionId {
+    pub(super) fn code_int_shift(&mut self, shift: Shift, int: MachineInt) -> FunctionId {
         let int_vt = int.val_type();
         // params
         let x = self.wasm_local(int_vt); // Int
@@ -319,7 +370,7 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
-    pub(super) fn code_float_round(&mut self, int: WasmInt) -> FunctionId {
+    pub(super) fn code_float_round(&mut self, int: MachineInt) -> FunctionId {
         let int_vt = int.val_type();
         let x = self.wasm_local(self.base.float.val_type());
         let mut function = Function::new(self, "_float_round", &[x], &[int_vt]);

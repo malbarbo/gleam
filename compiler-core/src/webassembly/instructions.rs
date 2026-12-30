@@ -94,9 +94,9 @@ struct Calls {
 #[derive(Clone, Copy)]
 pub(super) struct BaseTypes {
     /// The machine `Int`, see `ints`.
-    pub(super) int: WasmInt,
+    pub(super) int: MachineInt,
     /// The `Int` of the program.
-    pub(super) program_int: WasmInt,
+    pub(super) program_int: ProgramInt,
     pub(super) float: WasmFloat,
     pub(super) bytes: BytesType,
     /// The bytes of bit arrays.
@@ -105,6 +105,8 @@ pub(super) struct BaseTypes {
     /// The `Cell` of the runtime, `(struct (field (mut i64)))`: an `Int`
     /// that can be changed.
     pub(super) cell: TypeId,
+    /// The digits of an `Int` of any size, `(array (mut i32))`.
+    pub(super) digits: TypeId,
 }
 
 /// The only field of `BaseTypes::cell`.
@@ -162,7 +164,7 @@ impl<'a, 'b> Instructions<'a, 'b> {
     }
 
     /// The same instructions, where an `Int` has the width `int`.
-    pub(super) fn with_int(&mut self, int: WasmInt) -> Instructions<'_, 'b> {
+    pub(super) fn with_int(&mut self, int: MachineInt) -> Instructions<'_, 'b> {
         Instructions {
             base: BaseTypes { int, ..self.base },
             memory: self.memory,

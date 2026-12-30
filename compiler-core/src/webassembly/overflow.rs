@@ -53,14 +53,26 @@ impl Generator<'_> {
         operation: IntOperation,
         start: u32,
     ) {
+        let int = match self.context_int() {
+            ProgramInt::Machine(int) => int,
+            ProgramInt::Big => {
+                let operation = match operation {
+                    IntOperation::Add => IntegerOperation::Add,
+                    IntOperation::Sub => IntegerOperation::Subtract,
+                    IntOperation::Mul => IntegerOperation::Multiply,
+                    IntOperation::Div { .. } => IntegerOperation::Divide,
+                };
+                return self.integer_operation(instructions, operation, start);
+            }
+        };
         if self.checks_int_overflow() {
             self.push_failure_location(instructions, start);
             let name = operation.checked_name().into();
-            let function = self.function_once(&name, |s| s.code_checked_int(operation));
+            let function = self.function_once(&name, |s| s.code_checked_int(operation, int));
             let _ = instructions.call(function);
             return;
         }
-        let instructions = &mut instructions.with_int(self.context_int());
+        let instructions = &mut instructions.with_int(int);
         let _ = match operation {
             IntOperation::Add => instructions.int_add(),
             IntOperation::Sub => instructions.int_sub(),
@@ -78,10 +90,11 @@ impl Generator<'_> {
         builtin: CompilerBuiltin,
         function: &TypedFunction,
         module: &EcoString,
+        int: MachineInt,
     ) -> FunctionId {
         let name = ecow::eco_format!("{}_checked@{module}", builtin.name());
         self.function_once(&name, |s| {
-            s.code_checked_float_to_int(&name, builtin, function, module)
+            s.code_checked_float_to_int(&name, builtin, function, module, int)
         })
     }
 
@@ -91,8 +104,8 @@ impl Generator<'_> {
         builtin: CompilerBuiltin,
         function: &TypedFunction,
         module: &EcoString,
+        int: MachineInt,
     ) -> FunctionId {
-        let int = self.base.program_int;
         let int_vt = int.val_type();
         let float_vt = self.base.float.val_type();
         let x = self.wasm_local(float_vt);
@@ -125,8 +138,7 @@ impl Generator<'_> {
     }
 
     /// `checked_name(a, b, location..)`, with the values of `push_failure_location`.
-    fn code_checked_int(&mut self, operation: IntOperation) -> FunctionId {
-        let int = self.base.program_int;
+    fn code_checked_int(&mut self, operation: IntOperation, int: MachineInt) -> FunctionId {
         let int_vt = int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
@@ -171,7 +183,7 @@ impl Generator<'_> {
                 fail(self, &mut instructions);
             }
             IntOperation::Mul => match int {
-                WasmInt::I32 => {
+                MachineInt::I32 => {
                     let product = self.wasm_local(ValType::I64);
                     let _ = instructions
                         .local_get(a)
@@ -188,7 +200,7 @@ impl Generator<'_> {
                         .binop(BinaryOp::I64Ne);
                     fail(self, &mut instructions);
                 }
-                WasmInt::I64 => {
+                MachineInt::I64 => {
                     let _ = instructions
                         .local_get(a)
                         .local_get(b)

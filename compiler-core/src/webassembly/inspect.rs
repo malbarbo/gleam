@@ -72,8 +72,9 @@ impl<'a> Generator<'a> {
         let (type_, kind) = self.value_kind(type_);
         let generated = GeneratedFunction::Repr(self.val_type(&type_), TypeKey::new(&type_));
         match kind {
-            ValueKind::Int => self.function_generated(generated, |s| {
-                s.code_number_repr("_repr_int", s.base.program_int.number())
+            ValueKind::Int => self.function_generated(generated, |s| match s.base.program_int {
+                ProgramInt::Machine(int) => s.code_number_repr("_repr_int", int.number()),
+                ProgramInt::Big => s.code_integer_repr(),
             }),
             ValueKind::Float => self.function_generated(generated, |s| {
                 s.code_number_repr("_repr_float", s.base.float.number())
@@ -126,7 +127,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn code_number_repr(&mut self, name: &str, number: WasmNumber) -> FunctionId {
+    pub(super) fn code_number_repr(&mut self, name: &str, number: WasmNumber) -> FunctionId {
         let to_str = match number {
             WasmNumber::I32 => I32_TO_STR,
             WasmNumber::I64 => I64_TO_STR,
@@ -224,7 +225,7 @@ impl<'a> Generator<'a> {
     /// function of the runtime. The hook can inspect values itself, which
     /// writes after the top of the arena, so the top is first moved past
     /// `ptr`, where this repr writes.
-    fn code_repr_hook(&mut self, type_: &Arc<Type>, inspect: FunctionId) -> FunctionId {
+    pub(super) fn code_repr_hook(&mut self, type_: &Arc<Type>, inspect: FunctionId) -> FunctionId {
         let arena_mark = self.function_rust(ARENA_MARK);
         let arena_release = self.function_rust(ARENA_RELEASE);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
@@ -264,7 +265,11 @@ impl<'a> Generator<'a> {
         let list_type = type_::list(type_::int());
         let cons = self.list_cons(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
-        let int = self.base.program_int;
+        // The nearest machine `Int` to one of any size tells if it is printable.
+        let (int, saturated) = match self.base.program_int {
+            ProgramInt::Machine(int) => (int, None),
+            ProgramInt::Big => (MachineInt::I64, Some(self.function_integer_saturated())),
+        };
         let prefix = b"charlist.from_string(\"";
         // params
         let list = self.wasm_local(cons.list_vt); // List(Int)
@@ -275,10 +280,15 @@ impl<'a> Generator<'a> {
         let count = self.wasm_local(ValType::I32); // I32
         let dest = self.wasm_local(ValType::I32); // I32
         let needed = self.wasm_local(ValType::I32); // I32
+        let push_item = |instructions: &mut Instructions<'_, '_>| {
+            let _ = instructions.list_first(cons, current);
+            if let Some(saturated) = saturated {
+                let _ = instructions.call(saturated);
+            }
+        };
         // return I32 - number of written bytes
         let mut function = Function::new(self, "_repr_charlist", &[list, ptr], &[ValType::I32]);
         let mut instructions = function.extend_instructions(self);
-        let mut instructions = instructions.with_int(int);
         #[rustfmt::skip]
         let _ = instructions
             // an empty list is `[]`
@@ -295,8 +305,9 @@ impl<'a> Generator<'a> {
             .local_get(list)
             .local_set(current)
             .list_for_each(cons, current, |loop_s| {
+                push_item(loop_s);
                 let _ = loop_s
-                    .list_first(cons, current)
+                    .with_int(int)
                     .local_tee(item)
                     .int_const(&32.into())
                     .int_lt()
@@ -329,9 +340,10 @@ impl<'a> Generator<'a> {
             .local_get(list)
             .local_set(current)
             .list_for_each(cons, current, |loop_s| {
+                let _ = loop_s.local_get(dest);
+                push_item(loop_s);
                 let _ = loop_s
-                    .local_get(dest)
-                    .list_first(cons, current)
+                    .with_int(int)
                     .int_to_i32()
                     .i32_store8(mem_arg(0))
                     .i32_inc(dest);

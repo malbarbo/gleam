@@ -19,7 +19,7 @@ pub(super) enum GeneratedFunction {
     Hash(ValType, TypeKey),
     HashInto(ValType, TypeKey),
     /// `hash(T)`, with the `Int` that it gives.
-    HashExternal(ValType, WasmInt, TypeKey),
+    HashExternal(ValType, ProgramInt, TypeKey),
     HashMix,
     FoldI64,
     /// `<>`, with the representation of `String`.
@@ -263,6 +263,36 @@ pub(super) enum CompilerBuiltin {
     CellGet,
     #[strum(serialize = "cell_set")]
     CellSet,
+    #[strum(serialize = "integer_is_small")]
+    IntegerIsSmall,
+    #[strum(serialize = "integer_small")]
+    IntegerSmall,
+    #[strum(serialize = "integer_big")]
+    IntegerBig,
+    #[strum(serialize = "integer_from_big")]
+    IntegerFromBig,
+    #[strum(serialize = "integer_checked")]
+    IntegerChecked,
+    #[strum(serialize = "integer_too_large")]
+    IntegerTooLarge,
+    #[strum(serialize = "digits_new")]
+    DigitsNew,
+    #[strum(serialize = "digits_size")]
+    DigitsSize,
+    #[strum(serialize = "digits_get")]
+    DigitsGet,
+    #[strum(serialize = "digits_set")]
+    DigitsSet,
+    #[strum(serialize = "digits_copy")]
+    DigitsCopy,
+    #[strum(serialize = "int_divide_unsigned")]
+    IntDivideUnsigned,
+    #[strum(serialize = "int_less_than_unsigned")]
+    IntLessThanUnsigned,
+    #[strum(serialize = "int_shift_right_unsigned")]
+    IntShiftRightUnsigned,
+    #[strum(serialize = "int_leading_zeros")]
+    IntLeadingZeros,
     #[strum(serialize = "global_get")]
     GlobalGet,
     #[strum(serialize = "global_set")]
@@ -292,6 +322,46 @@ impl CompilerBuiltin {
         )
     }
 
+    /// Whether only the runtime can declare the builtin.
+    pub(super) fn is_of_runtime(self) -> bool {
+        matches!(
+            self,
+            CompilerBuiltin::IntToInteger
+                | CompilerBuiltin::IntegerToInt
+                | CompilerBuiltin::IntegerIsSmall
+                | CompilerBuiltin::IntegerSmall
+                | CompilerBuiltin::IntegerBig
+                | CompilerBuiltin::IntegerFromBig
+                | CompilerBuiltin::IntegerChecked
+                | CompilerBuiltin::IntegerTooLarge
+                | CompilerBuiltin::DigitsNew
+                | CompilerBuiltin::DigitsSize
+                | CompilerBuiltin::DigitsGet
+                | CompilerBuiltin::DigitsSet
+                | CompilerBuiltin::DigitsCopy
+                | CompilerBuiltin::IntDivideUnsigned
+                | CompilerBuiltin::IntLessThanUnsigned
+                | CompilerBuiltin::IntShiftRightUnsigned
+                | CompilerBuiltin::IntLeadingZeros
+        )
+    }
+
+    /// Whether the param at `index`, an `Int`, takes the low bits of an `Int`
+    /// of any size, and not the nearest one that fits.
+    pub(super) fn takes_low_bits(self, index: usize) -> bool {
+        let is_shift = matches!(
+            self,
+            CompilerBuiltin::I32ShiftLeft
+                | CompilerBuiltin::I32ShiftRight
+                | CompilerBuiltin::I32ShiftRightUnsigned
+                | CompilerBuiltin::I64ShiftLeft
+                | CompilerBuiltin::I64ShiftRight
+                | CompilerBuiltin::I64ShiftRightUnsigned
+        );
+        let is_conversion = matches!(self, CompilerBuiltin::IntToI32 | CompilerBuiltin::IntToI64);
+        is_conversion || (is_shift && index == 1)
+    }
+
     /// The type of the params and of the result.
     pub(super) fn type_(self) -> (Vec<BuiltinType>, BuiltinType) {
         use CompilerBuiltin as B;
@@ -307,6 +377,32 @@ impl CompilerBuiltin {
             B::IntToI64 => return (vec![int().into()], number(N::I64)),
             B::IntToInteger => return (vec![int().into()], BuiltinType::Integer),
             B::IntegerToInt => return (vec![BuiltinType::Integer], int().into()),
+            B::IntegerIsSmall => return (vec![BuiltinType::Integer], bool().into()),
+            B::IntegerSmall => return (vec![BuiltinType::Integer], int().into()),
+            B::IntegerBig => return (vec![BuiltinType::Integer], big_type().into()),
+            B::IntegerFromBig => return (vec![big_type().into()], BuiltinType::Integer),
+            B::IntegerChecked => return (vec![BuiltinType::Integer], ext(W::CheckedInteger)),
+            B::IntegerTooLarge => return (vec![], ext(W::CheckedInteger)),
+            B::DigitsNew => return (vec![int().into()], ext(W::Digits)),
+            B::DigitsSize => return (vec![ext(W::Digits)], int().into()),
+            B::DigitsGet => return (vec![ext(W::Digits), int().into()], int().into()),
+            B::DigitsSet => {
+                let params = vec![ext(W::Digits), int().into(), int().into()];
+                return (params, nil().into());
+            }
+            B::DigitsCopy => {
+                let params = vec![
+                    ext(W::Digits),
+                    int().into(),
+                    ext(W::Digits),
+                    int().into(),
+                    int().into(),
+                ];
+                return (params, nil().into());
+            }
+            B::IntDivideUnsigned | B::IntShiftRightUnsigned => (vec![int(), int()], int()),
+            B::IntLessThanUnsigned => (vec![int(), int()], bool()),
+            B::IntLeadingZeros => (vec![int()], int()),
             B::F32ToFloat => return (vec![number(N::F32)], float().into()),
             B::FloatToF32 => return (vec![float().into()], number(N::F32)),
             B::F64ToFloat => return (vec![number(N::F64)], float().into()),
@@ -440,9 +536,9 @@ impl From<Arc<Type>> for BuiltinType {
 #[derive(Default)]
 pub(super) struct Builtins {
     generated: HashMap<GeneratedFunction, FunctionId>,
-    compiler: HashMap<(CompilerBuiltin, WasmInt), FunctionId>,
+    compiler: HashMap<(CompilerBuiltin, MachineInt), FunctionId>,
     /// The builtin of each function of `compiler`, and its `Int`.
-    compiler_of: HashMap<FunctionId, (CompilerBuiltin, WasmInt)>,
+    compiler_of: HashMap<FunctionId, (CompilerBuiltin, MachineInt)>,
 }
 
 impl Builtins {
@@ -452,7 +548,7 @@ impl Builtins {
 
     /// The builtin whose function is `id`, and its `Int`, when an external function of the
     /// program is bound to it.
-    pub(super) fn compiler_of(&self, id: FunctionId) -> Option<(CompilerBuiltin, WasmInt)> {
+    pub(super) fn compiler_of(&self, id: FunctionId) -> Option<(CompilerBuiltin, MachineInt)> {
         self.compiler_of.get(&id).copied()
     }
 }
@@ -495,7 +591,7 @@ impl<'a> Generator<'a> {
 
     /// The wasm type of a param or of the result of a builtin of the `Int`
     /// `int`.
-    pub(super) fn builtin_val_type(&mut self, type_: &BuiltinType, int: WasmInt) -> ValType {
+    pub(super) fn builtin_val_type(&mut self, type_: &BuiltinType, int: ProgramInt) -> ValType {
         match type_ {
             BuiltinType::Gleam(type_) if type_.is_int() => int.val_type(),
             BuiltinType::Integer => self.base.program_int.val_type(),
@@ -552,6 +648,13 @@ impl<'a> Generator<'a> {
 
     /// The function of `builtin` for the machine `Int`.
     pub(super) fn function_compiler_builtin(&mut self, builtin: CompilerBuiltin) -> FunctionId {
+        if self.base.program_int == ProgramInt::Big {
+            if builtin == CompilerBuiltin::IntToInteger {
+                return self.function_integer_from_machine();
+            } else if builtin == CompilerBuiltin::IntegerToInt {
+                return self.function_integer_saturated();
+            }
+        }
         self.function_builtin_of(builtin, self.base.int)
     }
 
@@ -560,7 +663,7 @@ impl<'a> Generator<'a> {
     pub(super) fn function_builtin_of(
         &mut self,
         builtin: CompilerBuiltin,
-        int: WasmInt,
+        int: MachineInt,
     ) -> FunctionId {
         if let Some(id) = self.builtins.compiler.get(&(builtin, int)) {
             return *id;
@@ -593,6 +696,7 @@ impl<'a> Generator<'a> {
             CompilerBuiltin::BytesFromMemory => self.code_bytes_from_memory(),
             CompilerBuiltin::GlobalGet => self.code_global_get(),
             CompilerBuiltin::GlobalSet => self.code_global_set(),
+            CompilerBuiltin::IntegerBig => self.code_integer_big(),
             CompilerBuiltin::StringByteSize
             | CompilerBuiltin::StringCodeunitSize
             | CompilerBuiltin::I32ToInt
@@ -601,6 +705,20 @@ impl<'a> Generator<'a> {
             | CompilerBuiltin::IntToI64
             | CompilerBuiltin::IntToInteger
             | CompilerBuiltin::IntegerToInt
+            | CompilerBuiltin::IntegerIsSmall
+            | CompilerBuiltin::IntegerSmall
+            | CompilerBuiltin::IntegerFromBig
+            | CompilerBuiltin::IntegerChecked
+            | CompilerBuiltin::IntegerTooLarge
+            | CompilerBuiltin::DigitsNew
+            | CompilerBuiltin::DigitsSize
+            | CompilerBuiltin::DigitsGet
+            | CompilerBuiltin::DigitsSet
+            | CompilerBuiltin::DigitsCopy
+            | CompilerBuiltin::IntDivideUnsigned
+            | CompilerBuiltin::IntLessThanUnsigned
+            | CompilerBuiltin::IntShiftRightUnsigned
+            | CompilerBuiltin::IntLeadingZeros
             | CompilerBuiltin::F32ToFloat
             | CompilerBuiltin::FloatToF32
             | CompilerBuiltin::F64ToFloat

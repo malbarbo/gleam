@@ -169,6 +169,8 @@ const RUNTIME_TESTED: &[&str] = &[
     "dict_insert_with_hash",
 ];
 
+const INT_TO_STRING: &str = "int_to_string";
+
 const RUST: &[&str] = &[
     "arena_alloc",
     "arena_base",
@@ -185,7 +187,7 @@ const RUST: &[&str] = &[
     "float_sin",
     "float_to_string",
     "grapheme_break",
-    "int_to_string",
+    INT_TO_STRING,
     "io_print",
     "string_length",
     "string_lowercase",
@@ -268,9 +270,12 @@ impl<'a> Generator<'a> {
                 }
                 return self.validate_array_external(function, name, array_function);
             }
-            Implementation::Compiler(
-                CompilerBuiltin::IntToInteger | CompilerBuiltin::IntegerToInt,
-            ) if !self.program.is_runtime(&self.program.module.name) => return Err(unknown()),
+            Implementation::Compiler(builtin)
+                if builtin.is_of_runtime()
+                    && !self.program.is_runtime(&self.program.module.name) =>
+            {
+                return Err(unknown());
+            }
             Implementation::Compiler(builtin) => {
                 return self.validate_builtin_external(function, name, builtin);
             }
@@ -435,9 +440,18 @@ impl<'a> Generator<'a> {
         match ExternalModule::of(external_module, self.program.module_package(module)) {
             ExternalModule::Builtins => {}
             ExternalModule::JavaScript => {
+                if self.base.program_int == ProgramInt::Big && !self.program.is_runtime(module) {
+                    return self.unsupported_with_big(function, required_type);
+                }
                 return self.function_host(external_module, fname, module, required_type);
             }
             ExternalModule::Environment => {
+                let (params, return_) = required_type.fn_types().expect("a function type");
+                if self.base.program_int == ProgramInt::Big
+                    && (return_.is_int() || params.iter().any(|param| param.is_int()))
+                {
+                    return self.unsupported_with_big(function, required_type);
+                }
                 return self.function_environment(external_module, fname, function);
             }
             ExternalModule::Invalid => {
@@ -454,6 +468,14 @@ impl<'a> Generator<'a> {
                 } else {
                     self.function_runtime_declared(&runtime_module, fname, required_type)
                 }
+            }
+            // The one of Rust takes 64 bits.
+            Implementation::Rust
+                if fname == INT_TO_STRING
+                    && !in_runtime
+                    && self.base.program_int == ProgramInt::Big =>
+            {
+                self.function_inspect(required_type)
             }
             Implementation::Rust => {
                 let type_ = function_type(function);
@@ -487,13 +509,21 @@ impl<'a> Generator<'a> {
                 self.function_array_external(array_function, required_type)
             }
             Implementation::Compiler(builtin) => {
-                if matches!(
-                    builtin,
-                    CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
-                ) && self.config.int_overflow == WasmIntOverflow::Fail
-                    && !in_runtime
-                {
-                    return self.function_checked_float_to_int(builtin, function, module);
+                if builtin.is_of_int() && !in_runtime {
+                    let int = match self.base.program_int {
+                        ProgramInt::Machine(int) => int,
+                        ProgramInt::Big => {
+                            return self.unsupported_with_big(function, required_type);
+                        }
+                    };
+                    if matches!(
+                        builtin,
+                        CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
+                    ) && self.config.int_overflow == WasmIntOverflow::Fail
+                    {
+                        return self.function_checked_float_to_int(builtin, function, module, int);
+                    }
+                    return self.function_builtin_of(builtin, int);
                 }
                 // Created on first use, also for externals declared in
                 // imported modules.
@@ -504,6 +534,23 @@ impl<'a> Generator<'a> {
                 }
             }
         }
+    }
+
+    /// Records that `function` has no code yet for an `Int` of any size.
+    fn unsupported_with_big(
+        &mut self,
+        function: &TypedFunction,
+        required_type: &Arc<Type>,
+    ) -> FunctionId {
+        self.record_error(|_| Error::UnsupportedFeature {
+            location: function.location,
+            feature: ecow::eco_format!("{} with int = \"big\"", function_name(function)),
+        });
+        // The error stops the compilation, so the function never runs.
+        let (params, return_) = required_type.fn_types().expect("a function type");
+        let params = self.val_types(params);
+        let return_ = self.val_type(&return_);
+        self.code_never(&params, &[return_])
     }
 
     /// The function `name` of the host module `host_module`, declared in

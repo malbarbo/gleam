@@ -848,9 +848,7 @@ impl Generator<'_> {
         start: u32,
     ) {
         if unit != 1 {
-            let _ = instructions
-                .with_int(self.context_int())
-                .int_const(&unit.into());
+            self.push_int(instructions, &unit.into());
             self.int_operation(instructions, IntOperation::Mul, start);
         }
     }

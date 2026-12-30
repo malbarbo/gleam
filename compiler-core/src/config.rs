@@ -938,6 +938,9 @@ pub enum WasmInt {
     I32,
     #[serde(rename = "i64")]
     I64,
+    /// Any size, as on Erlang.
+    #[serde(rename = "big")]
+    Big,
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone, Copy, Default)]

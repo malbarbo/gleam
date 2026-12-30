@@ -85,6 +85,8 @@ impl Generator<'_> {
                         WasmExternal::AnyRef
                         | WasmExternal::Words
                         | WasmExternal::Cell
+                        | WasmExternal::Digits
+                        | WasmExternal::CheckedInteger
                         | WasmExternal::JsValue,
                     )
                     | CustomType::Runtime { .. },

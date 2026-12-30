@@ -186,7 +186,8 @@ impl<'a> Generator<'a> {
         params: &[Arc<Type>],
         return_: &Arc<Type>,
     ) -> FunctionId {
-        let int = self.base.program_int;
+        let to_machine = self.program_int_to_i64();
+        let from_machine = self.i64_to_program_int();
         let target = self.function_rust(name);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
         let lower_string = self.function_lower_string();
@@ -219,17 +220,22 @@ impl<'a> Generator<'a> {
             |instructions| {
                 for (abi, local) in param_abis.iter().zip(&param_locals) {
                     let _ = instructions.local_get(*local);
-                    let mut instructions = instructions.with_int(int);
                     let _ = match abi {
-                        ParamAbi::Int => instructions.int_to_i64(),
+                        ParamAbi::Int => {
+                            to_machine(instructions);
+                            &mut *instructions
+                        }
                         ParamAbi::Float => instructions.float_to_f64(),
                         ParamAbi::String => instructions.call(lower_string),
-                        ParamAbi::Number(_) => &mut instructions,
+                        ParamAbi::Number(_) => instructions,
                     };
                 }
-                let mut instructions = instructions.with_int(int);
                 let _ = match &return_abi {
-                    Abi::Int => instructions.call(target).i64_to_int(),
+                    Abi::Int => {
+                        let _ = instructions.call(target);
+                        from_machine(instructions);
+                        instructions
+                    }
                     Abi::Float => instructions.call(target).f64_to_float(),
                     Abi::Number(_) => instructions.call(target),
                     Abi::Nil => instructions.call(target).nil_const(),
@@ -406,15 +412,12 @@ impl<'a> Generator<'a> {
     ) -> impl Fn(&mut Instructions<'_, '_>, LocalId) + use<> {
         let abi_ = abi_expect(type_);
         let lift = self.lift_function(&abi_);
-        let int = self.base.program_int;
+        let from_machine = self.i64_to_program_int();
         move |s: &mut Instructions<'_, '_>, addr: LocalId| {
             let _ = match &abi_ {
                 Abi::Int => {
-                    let _ = s
-                        .local_get(addr)
-                        .i64_load(mem_arg(0))
-                        .with_int(int)
-                        .i64_to_int();
+                    let _ = s.local_get(addr).i64_load(mem_arg(0));
+                    from_machine(s);
                     s
                 }
                 Abi::Float => s.local_get(addr).f64_load(mem_arg(0)).f64_to_float(),

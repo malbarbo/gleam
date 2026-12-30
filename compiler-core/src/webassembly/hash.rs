@@ -43,7 +43,7 @@ impl<'a> Generator<'a> {
     pub(super) fn function_hash_external(
         &mut self,
         fn_type: &Arc<Type>,
-        int: WasmInt,
+        int: ProgramInt,
     ) -> FunctionId {
         let arg_type = only_param(fn_type);
         let generated =
@@ -51,7 +51,7 @@ impl<'a> Generator<'a> {
         self.function_generated(generated, |s| s.code_hash_external(&arg_type, int))
     }
 
-    fn code_hash_external(&mut self, arg_type: &Arc<Type>, int: WasmInt) -> FunctionId {
+    fn code_hash_external(&mut self, arg_type: &Arc<Type>, int: ProgramInt) -> FunctionId {
         let hash = self.hash_method(arg_type);
         let arg_vt = self.val_type(arg_type);
         let int_vt = int.val_type();
@@ -61,7 +61,8 @@ impl<'a> Generator<'a> {
         let mut instructions = function.extend_instructions(self);
         let _ = instructions.local_get(value);
         self.push_hash(&mut instructions, hash);
-        let _ = instructions.with_int(int).i32_to_int();
+        let _ = instructions.i32_to_int();
+        self.machine_to_int(&mut instructions, int);
         function.finish(self)
     }
 
@@ -94,8 +95,8 @@ impl<'a> Generator<'a> {
             HashMethod::Hook(function) => {
                 let _ = instructions.call(function);
                 match self.base.int {
-                    WasmInt::I32 => instructions,
-                    WasmInt::I64 => {
+                    MachineInt::I32 => instructions,
+                    MachineInt::I64 => {
                         let fold = self.function_fold_i64();
                         instructions.call(fold)
                     }
@@ -118,7 +119,10 @@ impl<'a> Generator<'a> {
     pub(super) fn hash_method(&mut self, type_: &Arc<Type>) -> HashMethod {
         let (type_, kind) = self.value_kind(type_);
         let function = match kind {
-            ValueKind::Int => return HashMethod::Number(self.base.program_int.number()),
+            ValueKind::Int => match self.base.program_int {
+                ProgramInt::Machine(int) => return HashMethod::Number(int.number()),
+                ProgramInt::Big => self.function_integer_hash(),
+            },
             ValueKind::Float => return HashMethod::Number(self.base.float.number()),
             ValueKind::Number(number) => return HashMethod::Number(number),
             ValueKind::UtfCodepoint | ValueKind::Enum(_) => {

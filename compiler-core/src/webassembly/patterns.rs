@@ -163,11 +163,8 @@ impl<'a> Generator<'a> {
                 let _ = instructions.drop();
             }
             Pattern::Int { int_value, .. } => {
-                let _ = instructions
-                    .with_int(self.context_int())
-                    .int_const(int_value)
-                    .int_ne()
-                    .br_if(match_.fail_target);
+                self.int_not_equal(instructions, int_value);
+                let _ = instructions.br_if(match_.fail_target);
             }
             Pattern::Float { value, .. } => {
                 let _ = instructions

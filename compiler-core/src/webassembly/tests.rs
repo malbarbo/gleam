@@ -822,7 +822,7 @@ pub fn compile_validate_error(src: &str, config: WebAssemblyConfig) -> crate::we
     let (main_module, _) = compile(src, vec![]);
     crate::webassembly::literals::validate_numeric_literals(
         &[&main_module],
-        config.int,
+        config.int.into(),
         config.float,
     )
     .expect_err("expected validation error")
@@ -863,6 +863,7 @@ mod global;
 mod glue;
 mod host;
 mod inspect_hook;
+mod integers;
 mod interrupt;
 mod js_strings;
 mod lines;

@@ -24,6 +24,7 @@ fn with_bounds(src: &str, int: WasmInt) -> String {
     let (max, min) = match int {
         WasmInt::I32 => (i64::from(i32::MAX), i64::from(i32::MIN)),
         WasmInt::I64 => (i64::MAX, i64::MIN),
+        WasmInt::Big => panic!("an Int of any size does not overflow at a width"),
     };
     format!("fn max() -> Int {{ {max} }}\nfn min() -> Int {{ {min} }}\n{src}")
 }
