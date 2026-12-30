@@ -88,6 +88,10 @@ What is open, one line each, with where its detail lives.
   under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
   `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and
   traps, from a literal or a variable size.
+- **An `Int` loses digits in the JavaScript host with `float = "f32"`**: with
+  `i32` or `i64` it goes through a `Float`, in `integer_to_f64` and
+  `integer_from_f64` of `webassembly/stdlib.rs`, so `16777217` comes back as
+  `16777216`. With `int = "big"` it goes through an `f64`.
 - **An inspect hook that reaches `string.inspect`** would call itself
   without end: the hook is chosen when the external resolves
   (`externals.rs`), in every module but the runtime, the hook's own module
