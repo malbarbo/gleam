@@ -127,6 +127,11 @@ fn all_files_have_copyright_notice() {
                     return None;
                 }
 
+                // What Erlang prints for the tests of the WebAssembly target.
+                "txt" if path.starts_with("../compiler-core/src/webassembly/tests/") => {
+                    return None;
+                }
+
                 // Patches that the fuzzing of the WebAssembly target applies to
                 // the libraries it clones.
                 "patch" if path.starts_with("../test/webassembly_fuzz/") => return None,
