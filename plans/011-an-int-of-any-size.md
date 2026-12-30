@@ -93,6 +93,55 @@ operation, 19.2 with the sum, 52.0 with the product, 65.0 with the division,
 71.2 with the text and 74.0 with the four. The program of the first table,
 without its functions of text, has 3.4 KB.
 
+### What the review of the first wave left
+
+Measured in step 10, on a loaded machine, the least of 12 runs in the first item
+and of 60 samples, on node, in the others.
+
+- `medium_to_i64` with one `br_on_cast` takes 989 million cycles in place of
+  1081 in the loop from 2^40 on wasmtime, and the same as before in the others
+  and on node. It landed.
+- The digits that `integer_multiply` copies when the last one is 0 take 5 ns of
+  29 with 128 bits, 5% with 1024 and 1% with 10240. Only the product tells that
+  the digit is 0, so it stays.
+- `%` by one digit without the quotient takes from 2 to 10% less. `/` without
+  the rest takes from 0 to 8% less, or from 12 to 25% when the quotient has two
+  digits. Each needs a second copy of a part of the division, so they stay.
+
+### The operations against Erlang
+
+How many times the time of Erlang 27 each operation of
+`benchmark/webassembly/large/` takes on node, by the bits of the number:
+
+| Operation | 100 | 1000 | 10000 |
+| --- | --- | --- | --- |
+| add | 1.39 | 2.12 | 2.11 |
+| subtract | 1.50 | 1.84 | 1.12 |
+| multiply | 2.53 | 3.70 | 7.24 |
+| multiply by a small one | 1.55 | 2.79 | 1.36 |
+| divide the product | 1.45 | 1.51 | 1.22 |
+| divide by one of half the size | 1.99 | 3.23 | 1.28 |
+| divide by a small one | 1.49 | 2.10 | 1.68 |
+| remainder of a small one | 1.09 | 1.87 | 1.60 |
+| compare | 1.00 | 2.95 | 5.63 |
+| `bitwise_and` | 1.71 | 5.19 | 2.58 |
+| bitwise_and of a small one | 0.67 | 0.67 | 0.67 |
+| `bitwise_shift_left` | 1.15 | 2.51 | 1.39 |
+| `bitwise_shift_right` | 1.35 | 2.84 | 1.85 |
+| `to_string` | 1.33 | 2.55 | 3.19 |
+| `parse` | 7.61 | 6.20 | 5.78 |
+| `to_float` | 1.48 | 0.73 | - |
+
+"Small" is a number of 20 bits, or 8 in `bitwise_and`, and "the product" is the
+one of two numbers of the size. Multiplying two numbers of 10000 bits takes
+57 us, and reading and writing one 78 and 231 us.
+
+In the standard library (`make big` in `benchmark/webassembly/`), 113 of the 158
+functions take less than 1.5 times the time of `i64`. The ones above 3 are
+`bitwise_not` and `bitwise_and`, which were one instruction, `byte_size` of a bit
+array and `is_empty` of a tree, which were less than half a nanosecond,
+`int.parse` and `base_parse`, `base16_decode`, and `slice` of an ASCII string.
+
 ## Options
 
 **Who does the arithmetic of the large numbers.**
