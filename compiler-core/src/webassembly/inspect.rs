@@ -266,25 +266,21 @@ impl<'a> Generator<'a> {
         let cons = self.list_cons(&list_type);
         let list_repr = self.code_list_repr(&type_::int());
         // The nearest machine `Int` to one of any size tells if it is printable.
-        let (int, saturated) = match self.base.program_int {
-            ProgramInt::Machine(int) => (int, None),
-            ProgramInt::Big => (MachineInt::I64, Some(self.function_integer_saturated())),
-        };
+        let to_machine = self.conversion_to(self.base.program_int, self.base.int);
         let prefix = b"charlist.from_string(\"";
         // params
         let list = self.wasm_local(cons.list_vt); // List(Int)
         let ptr = self.wasm_local(ValType::I32); // I32
         // locals
         let current = self.wasm_local(cons.list_vt); // List(Int)
-        let item = self.wasm_local(int.val_type()); // Int
+        let item = self.wasm_local(self.base.int.val_type()); // machine Int
         let count = self.wasm_local(ValType::I32); // I32
         let dest = self.wasm_local(ValType::I32); // I32
         let needed = self.wasm_local(ValType::I32); // I32
         let push_item = |instructions: &mut Instructions<'_, '_>| {
-            let _ = instructions.list_first(cons, current);
-            if let Some(saturated) = saturated {
-                let _ = instructions.call(saturated);
-            }
+            let _ = instructions
+                .list_first(cons, current)
+                .convert_int(to_machine);
         };
         // return I32 - number of written bytes
         let mut function = Function::new(self, "_repr_charlist", &[list, ptr], &[ValType::I32]);
@@ -307,7 +303,6 @@ impl<'a> Generator<'a> {
             .list_for_each(cons, current, |loop_s| {
                 push_item(loop_s);
                 let _ = loop_s
-                    .with_int(int)
                     .local_tee(item)
                     .int_const(&32.into())
                     .int_lt()
@@ -343,7 +338,6 @@ impl<'a> Generator<'a> {
                 let _ = loop_s.local_get(dest);
                 push_item(loop_s);
                 let _ = loop_s
-                    .with_int(int)
                     .int_to_i32()
                     .i32_store8(mem_arg(0))
                     .i32_inc(dest);

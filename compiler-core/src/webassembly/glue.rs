@@ -186,8 +186,8 @@ impl<'a> Generator<'a> {
         params: &[Arc<Type>],
         return_: &Arc<Type>,
     ) -> FunctionId {
-        let to_machine = self.program_int_to_i64();
-        let from_machine = self.i64_to_program_int();
+        let to_machine = self.conversion_to(self.base.program_int, MachineInt::I64);
+        let from_machine = self.conversion_from(MachineInt::I64, self.base.program_int);
         let target = self.function_rust(name);
         let cabi_realloc = self.function_rust(CABI_REALLOC);
         let lower_string = self.function_lower_string();
@@ -222,7 +222,7 @@ impl<'a> Generator<'a> {
                     let _ = instructions.local_get(*local);
                     let _ = match abi {
                         ParamAbi::Int => {
-                            to_machine(instructions);
+                            let _ = instructions.convert_int(to_machine);
                             &mut *instructions
                         }
                         ParamAbi::Float => instructions.float_to_f64(),
@@ -233,7 +233,7 @@ impl<'a> Generator<'a> {
                 let _ = match &return_abi {
                     Abi::Int => {
                         let _ = instructions.call(target);
-                        from_machine(instructions);
+                        let _ = instructions.convert_int(from_machine);
                         instructions
                     }
                     Abi::Float => instructions.call(target).f64_to_float(),
@@ -412,12 +412,12 @@ impl<'a> Generator<'a> {
     ) -> impl Fn(&mut Instructions<'_, '_>, LocalId) + use<> {
         let abi_ = abi_expect(type_);
         let lift = self.lift_function(&abi_);
-        let from_machine = self.i64_to_program_int();
+        let from_machine = self.conversion_from(MachineInt::I64, self.base.program_int);
         move |s: &mut Instructions<'_, '_>, addr: LocalId| {
             let _ = match &abi_ {
                 Abi::Int => {
                     let _ = s.local_get(addr).i64_load(mem_arg(0));
-                    from_machine(s);
+                    let _ = s.convert_int(from_machine);
                     s
                 }
                 Abi::Float => s.local_get(addr).f64_load(mem_arg(0)).f64_to_float(),

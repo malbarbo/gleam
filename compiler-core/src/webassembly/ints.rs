@@ -16,8 +16,6 @@
 //! A builtin that a program calls with an `Int`, or that gives it one, is
 //! called through an adapter, which converts them.
 
-use itertools::Either;
-
 use super::*;
 
 /// The module and the name of the machine `Int`, when it is not the one of
@@ -57,37 +55,13 @@ impl RuntimeInts {
         if let Some(replaced) = self.replaced(type_) {
             return replaced;
         }
-        let types = |types: &[Arc<Type>]| types.iter().map(|type_| self.type_(type_)).collect();
-        Arc::new(match type_.as_ref() {
-            Type::Var { type_: var } => {
-                return match &*var.borrow() {
-                    TypeVar::Link { type_ } => self.type_(type_),
-                    TypeVar::Unbound { .. } | TypeVar::Generic { .. } => type_.clone(),
-                };
-            }
-            Type::Tuple { elements } => Type::Tuple {
-                elements: types(elements),
-            },
-            Type::Fn { arguments, return_ } => Type::Fn {
-                arguments: types(arguments),
-                return_: self.type_(return_),
-            },
-            Type::Named {
-                publicity,
-                package,
-                module,
-                name,
-                arguments,
-                inferred_variant,
-            } => Type::Named {
-                publicity: *publicity,
-                package: package.clone(),
-                module: module.clone(),
-                name: name.clone(),
-                arguments: types(arguments),
-                inferred_variant: *inferred_variant,
-            },
-        })
+        if let Type::Var { type_: var } = type_.as_ref() {
+            return match &*var.borrow() {
+                TypeVar::Link { type_ } => self.type_(type_),
+                TypeVar::Unbound { .. } | TypeVar::Generic { .. } => type_.clone(),
+            };
+        }
+        map_inner_types(type_, |type_| self.type_(type_))
     }
 
     /// `custom_type`, a definition of the runtime, with its `Int`s replaced.
@@ -139,6 +113,30 @@ enum Crossing {
     Int,
     /// The same, where the param takes the low bits of an `Int` of any size.
     LowBits,
+}
+
+/// How an `Int` becomes one of another width. It is known before the code that
+/// uses it, which may not have the generator.
+#[derive(Clone, Copy)]
+pub(super) enum IntConversion {
+    Machine { from: MachineInt, to: MachineInt },
+    Function(FunctionId),
+}
+
+impl Instructions<'_, '_> {
+    pub(super) fn convert_int(&mut self, conversion: IntConversion) -> &mut Self {
+        match conversion {
+            IntConversion::Machine { from, to } => {
+                let mut from = self.with_int(from);
+                let _ = match to {
+                    MachineInt::I32 => from.int_to_i32(),
+                    MachineInt::I64 => from.int_to_i64(),
+                };
+                self
+            }
+            IntConversion::Function(function) => self.call(function),
+        }
+    }
 }
 
 impl Generator<'_> {
@@ -256,67 +254,51 @@ impl Generator<'_> {
         }
     }
 
-    /// `[int] -> [machine Int]`: the nearest one to an `Int` of any size.
+    /// The conversion of an `int` to `machine`, the nearest one when it has any
+    /// size. A wider machine one gives its low bits.
+    pub(super) fn conversion_to(&mut self, int: ProgramInt, machine: MachineInt) -> IntConversion {
+        match int {
+            ProgramInt::Machine(int) => IntConversion::Machine {
+                from: int,
+                to: machine,
+            },
+            ProgramInt::Big => IntConversion::Function(self.function_integer_saturated()),
+        }
+    }
+
+    /// The conversion of a `machine` to `int`, with the low bits of a wider one.
+    pub(super) fn conversion_from(
+        &mut self,
+        machine: MachineInt,
+        int: ProgramInt,
+    ) -> IntConversion {
+        match int {
+            ProgramInt::Machine(int) => IntConversion::Machine {
+                from: machine,
+                to: int,
+            },
+            ProgramInt::Big => IntConversion::Function(self.function_integer_from_machine()),
+        }
+    }
+
+    /// `[int] -> [machine Int]`, see `conversion_to`.
     pub(super) fn int_to_machine(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         int: ProgramInt,
     ) {
-        match int {
-            ProgramInt::Machine(int) => convert(instructions, int, self.base.int),
-            ProgramInt::Big => {
-                let saturated = self.function_integer_saturated();
-                let _ = instructions.call(saturated);
-            }
-        }
+        let conversion = self.conversion_to(int, self.base.int);
+        let _ = instructions.convert_int(conversion);
     }
 
-    /// `[machine Int] -> [int]`: the low bits of a wider one.
+    /// `[machine Int] -> [int]`, see `conversion_from`.
     pub(super) fn machine_to_int(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
         int: ProgramInt,
     ) {
-        match int {
-            ProgramInt::Machine(int) => convert(instructions, self.base.int, int),
-            ProgramInt::Big => {
-                let from_machine = self.function_integer_from_machine();
-                let _ = instructions.call(from_machine);
-            }
-        }
-    }
-
-    /// Code of `[Int] -> [i64]` for the `Int` of the program, the nearest one.
-    pub(super) fn program_int_to_i64(
-        &mut self,
-    ) -> impl Fn(&mut Instructions<'_, '_>) + Copy + use<> {
-        let conversion = match self.base.program_int {
-            ProgramInt::Machine(int) => Either::Left(int),
-            ProgramInt::Big => Either::Right(self.function_integer_saturated()),
-        };
-        move |instructions: &mut Instructions<'_, '_>| match conversion {
-            Either::Left(int) => convert(instructions, int, MachineInt::I64),
-            Either::Right(function) => {
-                let _ = instructions.call(function);
-            }
-        }
-    }
-
-    /// Code of `[i64] -> [Int]` for the `Int` of the program, with the low bits
-    /// of a wider one.
-    pub(super) fn i64_to_program_int(
-        &mut self,
-    ) -> impl Fn(&mut Instructions<'_, '_>) + Copy + use<> {
-        let conversion = match self.base.program_int {
-            ProgramInt::Machine(int) => Either::Left(int),
-            ProgramInt::Big => Either::Right(self.function_integer_from_machine()),
-        };
-        move |instructions: &mut Instructions<'_, '_>| match conversion {
-            Either::Left(int) => convert(instructions, MachineInt::I64, int),
-            Either::Right(function) => {
-                let _ = instructions.call(function);
-            }
-        }
+        let conversion = self.conversion_from(self.base.int, int);
+        let _ = instructions.convert_int(conversion);
     }
 
     /// The function of the runtime `name` of `module`, that a program declares
@@ -453,12 +435,4 @@ impl Generator<'_> {
         }
         function.finish(self)
     }
-}
-
-fn convert(instructions: &mut Instructions<'_, '_>, from: MachineInt, to: MachineInt) {
-    let mut from = instructions.with_int(from);
-    let _ = match to {
-        MachineInt::I32 => from.int_to_i32(),
-        MachineInt::I64 => from.int_to_i64(),
-    };
 }

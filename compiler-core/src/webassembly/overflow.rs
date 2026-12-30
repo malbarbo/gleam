@@ -11,29 +11,82 @@
 
 use super::*;
 
-/// An `Int` operation that can overflow.
+/// An arithmetic operation of `Int`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum IntOperation {
     Add,
     Sub,
     Mul,
-    /// The smallest `Int` divided by -1, as `x / 0` is 0. The modular division
-    /// stores its operands in the two locals.
-    Div {
-        dividend: LocalId,
-        divisor: LocalId,
-    },
+    /// It overflows only for the smallest `Int` divided by -1, as `x / 0` is 0.
+    Div(Option<DivisionLocals>),
+    Rem(Option<DivisionLocals>),
+}
+
+/// The locals where a division that checks its divisor stores its operands. A
+/// machine division without them has a divisor that needs no check, see
+/// `is_safe_divisor`, and one of `Int`s of any size does not use them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct DivisionLocals {
+    pub(super) dividend: LocalId,
+    pub(super) divisor: LocalId,
 }
 
 impl IntOperation {
-    /// The name of the function that checks the operation.
-    fn checked_name(self) -> &'static str {
+    /// The name of the function that checks the operation, if it can overflow.
+    fn checked_name(self) -> Option<&'static str> {
         match self {
-            IntOperation::Add => "_int_add_checked",
-            IntOperation::Sub => "_int_sub_checked",
-            IntOperation::Mul => "_int_mul_checked",
-            IntOperation::Div { .. } => "_int_div_checked",
+            IntOperation::Add => Some("_int_add_checked"),
+            IntOperation::Sub => Some("_int_sub_checked"),
+            IntOperation::Mul => Some("_int_mul_checked"),
+            IntOperation::Div(Some(_)) => Some("_int_div_checked"),
+            IntOperation::Div(None) | IntOperation::Rem(_) => None,
         }
+    }
+
+    /// The operation of `Int`s of any size.
+    fn integer_operation(self) -> IntegerOperation {
+        match self {
+            IntOperation::Add => IntegerOperation::Add,
+            IntOperation::Sub => IntegerOperation::Subtract,
+            IntOperation::Mul => IntegerOperation::Multiply,
+            IntOperation::Div(_) => IntegerOperation::Divide,
+            IntOperation::Rem(_) => IntegerOperation::Remainder,
+        }
+    }
+}
+
+impl Instructions<'_, '_> {
+    /// `[] -> [i32]`: puts `a + b`, or `a - b` when it `subtracts`, in `result`,
+    /// and tells if it overflows.
+    pub(super) fn int_sum_overflows(
+        &mut self,
+        subtracts: bool,
+        a: LocalId,
+        b: LocalId,
+        result: LocalId,
+    ) -> &mut Self {
+        // The sum overflows when the result has not the sign of either
+        // operand, `((a ^ r) & (b ^ r)) < 0`, and the difference when the
+        // operands have different signs and the result has not the sign of
+        // `a`, `((a ^ b) & (a ^ r)) < 0`.
+        let _ = self.local_get(a).local_get(b);
+        let (sign, signs) = if subtracts {
+            let _ = self.int_sub();
+            ([a, b], [a, result])
+        } else {
+            let _ = self.int_add();
+            ([a, result], [b, result])
+        };
+        self.local_set(result)
+            .local_get(sign[0])
+            .local_get(sign[1])
+            .int_xor()
+            .local_get(signs[0])
+            .local_get(signs[1])
+            .int_xor()
+            .int_and()
+            .int_const(&0.into())
+            .int_lt()
     }
 }
 
@@ -56,19 +109,15 @@ impl Generator<'_> {
         let int = match self.context_int() {
             ProgramInt::Machine(int) => int,
             ProgramInt::Big => {
-                let operation = match operation {
-                    IntOperation::Add => IntegerOperation::Add,
-                    IntOperation::Sub => IntegerOperation::Subtract,
-                    IntOperation::Mul => IntegerOperation::Multiply,
-                    IntOperation::Div { .. } => IntegerOperation::Divide,
-                };
-                return self.integer_operation(instructions, operation, start);
+                return self.integer_operation(instructions, operation.integer_operation(), start);
             }
         };
-        if self.checks_int_overflow() {
+        if self.checks_int_overflow()
+            && let Some(name) = operation.checked_name()
+        {
             self.push_failure_location(instructions, start);
-            let name = operation.checked_name().into();
-            let function = self.function_once(&name, |s| s.code_checked_int(operation, int));
+            let function =
+                self.function_once(&name.into(), |s| s.code_checked_int(name, operation, int));
             let _ = instructions.call(function);
             return;
         }
@@ -77,7 +126,14 @@ impl Generator<'_> {
             IntOperation::Add => instructions.int_add(),
             IntOperation::Sub => instructions.int_sub(),
             IntOperation::Mul => instructions.int_mul(),
-            IntOperation::Div { dividend, divisor } => instructions.int_div(dividend, divisor),
+            IntOperation::Div(Some(locals)) => {
+                instructions.int_div(locals.dividend, locals.divisor)
+            }
+            IntOperation::Div(None) => instructions.int_div_s(),
+            IntOperation::Rem(Some(locals)) => {
+                instructions.int_rem(locals.dividend, locals.divisor)
+            }
+            IntOperation::Rem(None) => instructions.int_rem_s(),
         };
     }
 
@@ -137,8 +193,13 @@ impl Generator<'_> {
         code.finish(self)
     }
 
-    /// `checked_name(a, b, location..)`, with the values of `push_failure_location`.
-    fn code_checked_int(&mut self, operation: IntOperation, int: MachineInt) -> FunctionId {
+    /// `name(a, b, location..)`, with the values of `push_failure_location`.
+    fn code_checked_int(
+        &mut self,
+        name: &str,
+        operation: IntOperation,
+        int: MachineInt,
+    ) -> FunctionId {
         let int_vt = int.val_type();
         let a = self.wasm_local(int_vt);
         let b = self.wasm_local(int_vt);
@@ -146,7 +207,6 @@ impl Generator<'_> {
         let result = self.wasm_local(int_vt);
         let mut params = vec![a, b];
         params.extend(&location);
-        let name = operation.checked_name();
         let mut function = Function::new(self, name, &params, &[int_vt]);
         let mut instructions = function.extend_instructions(self);
         let mut instructions = instructions.with_int(int);
@@ -158,28 +218,8 @@ impl Generator<'_> {
         };
         match operation {
             IntOperation::Add | IntOperation::Sub => {
-                // The sum overflows when the result has not the sign of
-                // either operand, `((a ^ r) & (b ^ r)) < 0`, and the
-                // difference when the operands have different signs and the
-                // result has not the sign of `a`, `((a ^ b) & (a ^ r)) < 0`.
-                let (sign, signs) = if operation == IntOperation::Add {
-                    let _ = instructions.local_get(a).local_get(b).int_add();
-                    ([a, result], [b, result])
-                } else {
-                    let _ = instructions.local_get(a).local_get(b).int_sub();
-                    ([a, b], [a, result])
-                };
-                let _ = instructions
-                    .local_set(result)
-                    .local_get(sign[0])
-                    .local_get(sign[1])
-                    .int_xor()
-                    .local_get(signs[0])
-                    .local_get(signs[1])
-                    .int_xor()
-                    .int_and()
-                    .int_const(&0.into())
-                    .int_lt();
+                let subtracts = operation == IntOperation::Sub;
+                let _ = instructions.int_sum_overflows(subtracts, a, b, result);
                 fail(self, &mut instructions);
             }
             IntOperation::Mul => match int {
@@ -248,7 +288,8 @@ impl Generator<'_> {
                     fail(self, &mut instructions);
                 }
             },
-            IntOperation::Div { .. } => {
+            IntOperation::Rem(_) => unreachable!("a remainder does not overflow"),
+            IntOperation::Div(_) => {
                 let _ = instructions
                     .local_get(a)
                     .int_const(&min)

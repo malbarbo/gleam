@@ -94,7 +94,7 @@ use hash::*;
 use hooks::*;
 use instructions::*;
 use integers::{IntegerOperation, IntegerOrder, big_type, small_value};
-use ints::{RuntimeInts, declared_type, is_integer};
+use ints::{IntConversion, RuntimeInts, declared_type, is_integer};
 use js_string::*;
 use kinds::ValueKind;
 use link::Signature;
@@ -104,7 +104,7 @@ use memory::*;
 use monomorphize::*;
 use numbers::{MachineInt, ProgramInt};
 use operators::Operand;
-use overflow::IntOperation;
+use overflow::{DivisionLocals, IntOperation};
 use panic::{
     AssertKind, Asserted, AssertedValue, FAILURE_CATCH, Failure, Failures, STACK_OVERFLOW_TRY,
     run_error_type,

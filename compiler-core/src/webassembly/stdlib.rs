@@ -43,16 +43,18 @@ impl Instructions<'_, '_> {
             B::IntToI32 | B::UnsafeIntToUtfCodepoint => self.int_to_i32(),
             B::I64ToInt => self.i64_to_int(),
             B::IntToI64 => self.int_to_i64(),
-            B::IntToInteger => match self.base.program_int {
-                ProgramInt::Machine(MachineInt::I32) => self.int_to_i32(),
-                ProgramInt::Machine(MachineInt::I64) => self.int_to_i64(),
-                ProgramInt::Big => unreachable!("a function of integers"),
-            },
-            B::IntegerToInt => match self.base.program_int {
-                ProgramInt::Machine(MachineInt::I32) => self.i32_to_int(),
-                ProgramInt::Machine(MachineInt::I64) => self.i64_to_int(),
-                ProgramInt::Big => unreachable!("a function of integers"),
-            },
+            B::IntToInteger | B::IntegerToInt => {
+                // With an `Int` of any size they are functions.
+                let ProgramInt::Machine(int) = self.base.program_int else {
+                    return false;
+                };
+                let (from, to) = if builtin == B::IntToInteger {
+                    (self.base.int, int)
+                } else {
+                    (int, self.base.int)
+                };
+                self.convert_int(IntConversion::Machine { from, to })
+            }
             B::IntegerIsSmall => self.integer_is_small(),
             B::IntegerSmall => self.integer_small().i32_to_int(),
             // The same value, in a type that has all of the ones of the other.
@@ -61,9 +63,8 @@ impl Instructions<'_, '_> {
             B::DigitsNew => self.array_new_default(self.base.digits),
             B::DigitsSize => self.array_len().i32_to_int(),
             B::DigitsGet => {
-                let _ = self.array_get(self.base.digits);
-                let _ = self.builder().unop(UnaryOp::I64ExtendUI32);
-                self.i64_to_int()
+                let digits = self.base.digits;
+                self.array_get(digits).i64_extend_i32_u().i64_to_int()
             }
             B::DigitsSet => self.array_set(self.base.digits).nil_const(),
             B::DigitsCopy => self

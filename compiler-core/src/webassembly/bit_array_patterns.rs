@@ -484,29 +484,27 @@ impl Generator<'_> {
                         self.int_operation(instructions, IntOperation::Mul, location.start);
                     }
                     IntOperator::Divide => {
-                        let [dividend, divisor] = self.size_division_locals();
-                        let operation = IntOperation::Div { dividend, divisor };
+                        let operation = IntOperation::Div(self.size_division_locals());
                         self.int_operation(instructions, operation, location.start);
                     }
-                    IntOperator::Remainder => match self.context_int() {
-                        ProgramInt::Machine(int) => {
-                            let [dividend, divisor] = self.size_division_locals();
-                            let _ = instructions.with_int(int).int_rem(dividend, divisor);
-                        }
-                        ProgramInt::Big => {
-                            let operation = IntegerOperation::Remainder;
-                            self.integer_operation(instructions, operation, location.start);
-                        }
-                    },
+                    IntOperator::Remainder => {
+                        let operation = IntOperation::Rem(self.size_division_locals());
+                        self.int_operation(instructions, operation, location.start);
+                    }
                 };
             }
         }
     }
 
     /// The locals for the operands of a division of sizes.
-    fn size_division_locals(&mut self) -> [LocalId; 2] {
-        let val_type = self.context_int().val_type();
-        [self.wasm_local(val_type), self.wasm_local(val_type)]
+    fn size_division_locals(&mut self) -> Option<DivisionLocals> {
+        let ProgramInt::Machine(int) = self.context_int() else {
+            return None;
+        };
+        Some(DivisionLocals {
+            dividend: self.wasm_local(int.val_type()),
+            divisor: self.wasm_local(int.val_type()),
+        })
     }
 
     /// Returns `true` if an integer of `size` bits may not fit in an `Int`,

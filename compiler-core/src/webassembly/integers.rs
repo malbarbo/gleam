@@ -55,6 +55,42 @@ pub(super) enum IntegerOrder {
 }
 
 impl IntegerOrder {
+    /// The order of the operator `operator`, if it is one of `Int`.
+    pub(super) fn of(operator: BinOp) -> Option<Self> {
+        match operator {
+            BinOp::LtInt => Some(IntegerOrder::Less),
+            BinOp::LtEqInt => Some(IntegerOrder::LessOrEqual),
+            BinOp::GtInt => Some(IntegerOrder::Greater),
+            BinOp::GtEqInt => Some(IntegerOrder::GreaterOrEqual),
+            BinOp::And
+            | BinOp::Or
+            | BinOp::Eq
+            | BinOp::NotEq
+            | BinOp::LtFloat
+            | BinOp::LtEqFloat
+            | BinOp::GtFloat
+            | BinOp::GtEqFloat
+            | BinOp::AddInt
+            | BinOp::AddFloat
+            | BinOp::SubInt
+            | BinOp::SubFloat
+            | BinOp::MultInt
+            | BinOp::MultFloat
+            | BinOp::DivInt
+            | BinOp::DivFloat
+            | BinOp::RemainderInt
+            | BinOp::Concatenate => None,
+        }
+    }
+
+    /// The instruction of two machine `Int`s.
+    pub(super) fn machine_op(self, int: MachineInt) -> BinaryOp {
+        match int {
+            MachineInt::I32 => self.i32_op(),
+            MachineInt::I64 => self.i64_op(),
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             IntegerOrder::Less => "_integer_lt",
@@ -193,8 +229,7 @@ impl Instructions<'_, '_> {
         sign(self);
         let _ = self.i64_xor();
         sign(self);
-        let _ = self.i64_sub().builder().unop(UnaryOp::I64Clz);
-        self
+        self.i64_sub().int_clz()
     }
 
     /// Returns the `i32` in `value`, if it fits in 31 bits.
@@ -306,12 +341,7 @@ impl Generator<'_> {
                 )
             }
         };
-        let type_ = big_type();
-        let index = self.constructor_index(&type_, constructor);
-        let (value, record) = self.constructed_value(&type_, index);
-        let ConstructedValue::Struct { tag } = value else {
-            panic!("a variant of Big without fields")
-        };
+        let (tag, record) = self.big_variant(constructor);
         let ops = tag
             .map(ConstOp::I32Const)
             .into_iter()
@@ -395,10 +425,10 @@ impl Generator<'_> {
                     if operation == IntegerOperation::Divide {
                         // The smallest one by -1 is the only quotient that is
                         // not small.
-                        let _ = then_.builder().binop(BinaryOp::I32DivS);
+                        let _ = then_.with_int(MachineInt::I32).int_div_s();
                         let _ = then_.local_set(result).return_if_small(result);
                     } else {
-                        let _ = then_.builder().binop(BinaryOp::I32RemS);
+                        let _ = then_.with_int(MachineInt::I32).int_rem_s();
                         let _ = then_.integer_from_small().return_();
                     }
                 }
@@ -450,38 +480,10 @@ impl Generator<'_> {
                 .integer_to_i64(medium, a, x, large)
                 .integer_to_i64(medium, b, y, large);
             let _ = match operation {
-                // A sum that overflows has a sign that neither of the two has,
-                // and a difference, of two of different signs, not the one of
-                // the first.
-                IntegerOperation::Add => block
-                    .local_get(x)
-                    .local_get(y)
-                    .i64_add()
-                    .local_tee(result)
-                    .local_get(x)
-                    .i64_xor()
-                    .local_get(result)
-                    .local_get(y)
-                    .i64_xor()
-                    .i64_and()
-                    .i64_const(0)
-                    .i64_lt_s()
-                    .br_if(large),
-                IntegerOperation::Subtract => block
-                    .local_get(x)
-                    .local_get(y)
-                    .i64_sub()
-                    .local_set(result)
-                    .local_get(x)
-                    .local_get(y)
-                    .i64_xor()
-                    .local_get(x)
-                    .local_get(result)
-                    .i64_xor()
-                    .i64_and()
-                    .i64_const(0)
-                    .i64_lt_s()
-                    .br_if(large),
+                IntegerOperation::Add => block.int_sum_overflows(false, x, y, result).br_if(large),
+                IntegerOperation::Subtract => {
+                    block.int_sum_overflows(true, x, y, result).br_if(large)
+                }
                 // Without their signs, the two have 63 bits at most, and so has
                 // the product.
                 IntegerOperation::Multiply => block
@@ -502,16 +504,15 @@ impl Generator<'_> {
                         .i64_const(1)
                         .i64_add()
                         .i64_const(2)
-                        .builder()
-                        .binop(BinaryOp::I64LtU);
-                    let _ = block.br_if(large).local_get(x).local_get(y);
-                    let _ = block
-                        .builder()
-                        .binop(if operation == IntegerOperation::Divide {
-                            BinaryOp::I64DivS
-                        } else {
-                            BinaryOp::I64RemS
-                        });
+                        .int_lt_u()
+                        .br_if(large)
+                        .local_get(x)
+                        .local_get(y);
+                    let _ = if operation == IntegerOperation::Divide {
+                        block.int_div_s()
+                    } else {
+                        block.int_rem_s()
+                    };
                     block.local_set(result)
                 }
             };
@@ -533,14 +534,20 @@ impl Generator<'_> {
         function.finish(self)
     }
 
-    /// The struct of the numbers of 64 bits, and its field.
-    fn medium(&mut self) -> Medium {
+    /// The tag, if it has one, and the struct of the variant `name` of `Big`.
+    fn big_variant(&mut self, name: &str) -> (Option<i32>, Record) {
         let type_ = big_type();
-        let index = self.constructor_index(&type_, "Medium");
+        let index = self.constructor_index(&type_, name);
         let (value, record) = self.constructed_value(&type_, index);
         let ConstructedValue::Struct { tag } = value else {
             panic!("a variant of Big without fields")
         };
+        (tag, record)
+    }
+
+    /// The struct of the numbers of 64 bits, and its field.
+    fn medium(&mut self) -> Medium {
+        let (tag, record) = self.big_variant("Medium");
         Medium {
             type_id: record.type_id,
             tag,

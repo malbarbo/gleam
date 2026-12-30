@@ -352,7 +352,6 @@ impl<'a, 'b> Instructions<'a, 'b> {
     int_op!(int_eq, I32Eq, I64Eq);
     int_op!(int_ne, I32Ne, I64Ne);
     int_op!(int_lt, I32LtS, I64LtS);
-    int_op!(int_le, I32LeS, I64LeS);
     int_op!(int_gt, I32GtS, I64GtS);
     int_op!(int_ge, I32GeS, I64GeS);
     int_op!(int_ge_u, I32GeU, I64GeU);

@@ -648,13 +648,6 @@ impl<'a> Generator<'a> {
 
     /// The function of `builtin` for the machine `Int`.
     pub(super) fn function_compiler_builtin(&mut self, builtin: CompilerBuiltin) -> FunctionId {
-        if self.base.program_int == ProgramInt::Big {
-            if builtin == CompilerBuiltin::IntToInteger {
-                return self.function_integer_from_machine();
-            } else if builtin == CompilerBuiltin::IntegerToInt {
-                return self.function_integer_saturated();
-            }
-        }
         self.function_builtin_of(builtin, self.base.int)
     }
 
@@ -697,6 +690,12 @@ impl<'a> Generator<'a> {
             CompilerBuiltin::GlobalGet => self.code_global_get(),
             CompilerBuiltin::GlobalSet => self.code_global_set(),
             CompilerBuiltin::IntegerBig => self.code_integer_big(),
+            CompilerBuiltin::IntToInteger if self.base.program_int == ProgramInt::Big => {
+                self.function_integer_from_machine()
+            }
+            CompilerBuiltin::IntegerToInt if self.base.program_int == ProgramInt::Big => {
+                self.function_integer_saturated()
+            }
             CompilerBuiltin::StringByteSize
             | CompilerBuiltin::StringCodeunitSize
             | CompilerBuiltin::I32ToInt

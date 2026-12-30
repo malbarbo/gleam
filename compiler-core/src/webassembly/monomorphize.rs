@@ -360,39 +360,15 @@ impl Monomorphizer {
         {
             return type_;
         }
-        let types = |types: &[Arc<Type>]| types.iter().map(|type_| self.type_(type_)).collect();
-        Arc::new(match old.as_ref() {
-            Type::Var { type_ } => {
-                return match &*type_.borrow() {
-                    TypeVar::Unbound { id } | TypeVar::Generic { id } => {
-                        self.map.get(id).cloned().unwrap_or_else(never_type)
-                    }
-                    TypeVar::Link { type_ } => self.type_(type_),
-                };
-            }
-            Type::Tuple { elements } => Type::Tuple {
-                elements: types(elements),
-            },
-            Type::Fn { arguments, return_ } => Type::Fn {
-                arguments: types(arguments),
-                return_: self.type_(return_),
-            },
-            Type::Named {
-                publicity,
-                package,
-                module,
-                name,
-                arguments,
-                inferred_variant,
-            } => Type::Named {
-                publicity: *publicity,
-                package: package.clone(),
-                module: module.clone(),
-                name: name.clone(),
-                arguments: types(arguments),
-                inferred_variant: *inferred_variant,
-            },
-        })
+        if let Type::Var { type_ } = old.as_ref() {
+            return match &*type_.borrow() {
+                TypeVar::Unbound { id } | TypeVar::Generic { id } => {
+                    self.map.get(id).cloned().unwrap_or_else(never_type)
+                }
+                TypeVar::Link { type_ } => self.type_(type_),
+            };
+        }
+        map_inner_types(&old, |type_| self.type_(type_))
     }
 
     fn statements(&self, statements: &mut [TypedStatement]) {
@@ -677,4 +653,38 @@ impl Monomorphizer {
             }
         }
     }
+}
+
+/// `type_` with `map` of each type that is directly inside it. A type variable
+/// has none.
+pub(super) fn map_inner_types(
+    type_: &Arc<Type>,
+    map: impl Fn(&Arc<Type>) -> Arc<Type>,
+) -> Arc<Type> {
+    let types = |types: &[Arc<Type>]| types.iter().map(&map).collect();
+    Arc::new(match type_.as_ref() {
+        Type::Var { .. } => return type_.clone(),
+        Type::Tuple { elements } => Type::Tuple {
+            elements: types(elements),
+        },
+        Type::Fn { arguments, return_ } => Type::Fn {
+            arguments: types(arguments),
+            return_: map(return_),
+        },
+        Type::Named {
+            publicity,
+            package,
+            module,
+            name,
+            arguments,
+            inferred_variant,
+        } => Type::Named {
+            publicity: *publicity,
+            package: package.clone(),
+            module: module.clone(),
+            name: name.clone(),
+            arguments: types(arguments),
+            inferred_variant: *inferred_variant,
+        },
+    })
 }

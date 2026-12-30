@@ -31,12 +31,13 @@ impl Operand<'_> {
         }
     }
 
-    /// The value of the operand, if it is a literal of `Int`.
-    fn int_literal(&self) -> Option<&BigInt> {
+    /// The value of the operand, if it is a literal of `Int` that fits in 31
+    /// bits.
+    fn small_literal(self) -> Option<i32> {
         match self {
             Operand::Expression(TypedExpr::Int { int_value, .. })
             | Operand::Guard(ClauseGuard::Constant(Constant::Int { int_value, .. })) => {
-                Some(int_value)
+                small_value(int_value)
             }
             Operand::Expression(_) | Operand::Guard(_) => None,
         }
@@ -62,41 +63,6 @@ impl Operand<'_> {
     }
 }
 
-/// An operator of two `Int`s of any size.
-enum IntegerOperator {
-    Operation(IntegerOperation),
-    Order(IntegerOrder),
-}
-
-impl IntegerOperator {
-    fn of(operator: BinOp) -> Option<Self> {
-        Some(match operator {
-            BinOp::AddInt => IntegerOperator::Operation(IntegerOperation::Add),
-            BinOp::SubInt => IntegerOperator::Operation(IntegerOperation::Subtract),
-            BinOp::MultInt => IntegerOperator::Operation(IntegerOperation::Multiply),
-            BinOp::DivInt => IntegerOperator::Operation(IntegerOperation::Divide),
-            BinOp::RemainderInt => IntegerOperator::Operation(IntegerOperation::Remainder),
-            BinOp::LtInt => IntegerOperator::Order(IntegerOrder::Less),
-            BinOp::LtEqInt => IntegerOperator::Order(IntegerOrder::LessOrEqual),
-            BinOp::GtInt => IntegerOperator::Order(IntegerOrder::Greater),
-            BinOp::GtEqInt => IntegerOperator::Order(IntegerOrder::GreaterOrEqual),
-            BinOp::And
-            | BinOp::Or
-            | BinOp::Eq
-            | BinOp::NotEq
-            | BinOp::LtFloat
-            | BinOp::LtEqFloat
-            | BinOp::GtFloat
-            | BinOp::GtEqFloat
-            | BinOp::AddFloat
-            | BinOp::SubFloat
-            | BinOp::MultFloat
-            | BinOp::DivFloat
-            | BinOp::Concatenate => return None,
-        })
-    }
-}
-
 impl Generator<'_> {
     /// Pushes the result of `operator`, at `location`, which is not `&&` nor
     /// `||`.
@@ -108,63 +74,33 @@ impl Generator<'_> {
         location: SrcSpan,
         [left, right]: [Operand<'_>; 2],
     ) {
-        let int = match self.context_int() {
-            ProgramInt::Machine(int) => int,
-            ProgramInt::Big => {
-                if let Some(operator) = IntegerOperator::of(operator) {
-                    self.operand(instructions, scope, left);
-                    if let IntegerOperator::Order(order) = operator
-                        && let Some(value) = right.int_literal().and_then(small_value)
-                    {
-                        return self.integer_order_of_small(instructions, order, value);
-                    }
-                    self.operand(instructions, scope, right);
-                    return self.integer_operator(instructions, operator, location.start);
-                }
-                // The operators of the other types do not depend on it.
-                self.base.int
-            }
-        };
+        if let Some(order) = IntegerOrder::of(operator) {
+            return self.int_order(instructions, scope, order, left, right);
+        }
         let division = self.division_locals(scope, operator, left, right);
         self.operand(instructions, scope, left);
         self.operand(instructions, scope, right);
-        let start = location.start;
-        let operation = match (operator, division) {
-            (BinOp::AddInt, _) => Some(IntOperation::Add),
-            (BinOp::SubInt, _) => Some(IntOperation::Sub),
-            (BinOp::MultInt, _) => Some(IntOperation::Mul),
-            (BinOp::DivInt, Some((dividend, divisor))) => {
-                Some(IntOperation::Div { dividend, divisor })
-            }
-            _ => None,
-        };
-        if let Some(operation) = operation {
-            return self.int_operation(instructions, operation, start);
-        }
-        let instructions = &mut instructions.with_int(int);
+        let mut int_operation =
+            |operation| self.int_operation(instructions, operation, location.start);
         let _ = match operator {
             BinOp::And | BinOp::Or => {
                 unreachable!("an operator that does not always evaluate its right operand")
             }
-            BinOp::AddInt | BinOp::SubInt | BinOp::MultInt => {
-                unreachable!("an operation that can overflow")
-            }
             // Int
-            BinOp::DivInt => instructions.int_div_s(),
-            BinOp::RemainderInt => match division {
-                Some((dividend, divisor)) => instructions.int_rem(dividend, divisor),
-                None => instructions.int_rem_s(),
-            },
-            BinOp::LtInt => instructions.int_lt(),
-            BinOp::LtEqInt => instructions.int_le(),
-            BinOp::GtInt => instructions.int_gt(),
-            BinOp::GtEqInt => instructions.int_ge(),
+            BinOp::AddInt => return int_operation(IntOperation::Add),
+            BinOp::SubInt => return int_operation(IntOperation::Sub),
+            BinOp::MultInt => return int_operation(IntOperation::Mul),
+            BinOp::DivInt => return int_operation(IntOperation::Div(division)),
+            BinOp::RemainderInt => return int_operation(IntOperation::Rem(division)),
+            BinOp::LtInt | BinOp::LtEqInt | BinOp::GtInt | BinOp::GtEqInt => {
+                unreachable!("an order of Ints")
+            }
             // Float
             BinOp::AddFloat => instructions.float_add(),
             BinOp::SubFloat => instructions.float_sub(),
             BinOp::MultFloat => instructions.float_mul(),
             BinOp::DivFloat => match division {
-                Some((dividend, divisor)) => instructions.float_div(dividend, divisor),
+                Some(locals) => instructions.float_div(locals.dividend, locals.divisor),
                 None => instructions.float_div_raw(),
             },
             BinOp::LtFloat => instructions.float_lt(),
@@ -186,17 +122,29 @@ impl Generator<'_> {
         };
     }
 
-    fn integer_operator(
+    /// Pushes whether the two operands, of type `Int`, are in `order`.
+    fn int_order(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        operator: IntegerOperator,
-        start: u32,
+        scope: &Scope,
+        order: IntegerOrder,
+        left: Operand<'_>,
+        right: Operand<'_>,
     ) {
-        match operator {
-            IntegerOperator::Operation(operation) => {
-                self.integer_operation(instructions, operation, start);
+        let int = self.context_int();
+        if int == ProgramInt::Big
+            && let Some(value) = right.small_literal()
+        {
+            self.operand(instructions, scope, left);
+            return self.integer_order_of_small(instructions, order, value);
+        }
+        self.operand(instructions, scope, left);
+        self.operand(instructions, scope, right);
+        match int {
+            ProgramInt::Machine(int) => {
+                let _ = instructions.builder().binop(order.machine_op(int));
             }
-            IntegerOperator::Order(order) => {
+            ProgramInt::Big => {
                 let order = self.function_integer_order(order);
                 let _ = instructions.call(order);
             }
@@ -231,11 +179,12 @@ impl Generator<'_> {
         operator: BinOp,
         left: Operand<'_>,
         right: Operand<'_>,
-    ) -> Option<(LocalId, LocalId)> {
+    ) -> Option<DivisionLocals> {
         if !matches!(
             operator,
             BinOp::DivInt | BinOp::RemainderInt | BinOp::DivFloat
         ) || right.is_safe_divisor(operator)
+            || (operator != BinOp::DivFloat && self.context_int() == ProgramInt::Big)
         {
             return None;
         }
@@ -246,6 +195,9 @@ impl Generator<'_> {
                 self.named_local(&type_, prefix, operand.location())
             }
         };
-        Some((local(left, "div_left"), local(right, "div_right")))
+        Some(DivisionLocals {
+            dividend: local(left, "div_left"),
+            divisor: local(right, "div_right"),
+        })
     }
 }
