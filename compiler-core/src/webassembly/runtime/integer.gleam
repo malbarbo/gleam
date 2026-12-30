@@ -15,8 +15,9 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 import builtins/base.{
-  type Integer, bitwise_and, bitwise_exclusive_or, bitwise_shift_left,
-  bitwise_shift_right, concat_strings, inspect, int_to_integer,
+  type Integer, bitwise_and, bitwise_exclusive_or, bitwise_or,
+  bitwise_shift_left, bitwise_shift_right, concat_strings, inspect,
+  int_to_integer,
 }
 
 /// An `Integer` that does not fit in 31 bits.
@@ -41,6 +42,8 @@ pub type CheckedInteger
 /// The number of digits of the largest `Integer`, of 4194240 bits, the limit of
 /// Erlang.
 const max_digits = 131_070
+
+const max_bits = 4_194_240
 
 const digit_mask = 4_294_967_295
 
@@ -105,6 +108,13 @@ fn shift_right_unsigned(value: Int, amount: Int) -> Int
 /// The number of zeros before the first bit that is 1, of the 64 bits.
 @external(webassembly, "builtins", "int_leading_zeros")
 fn leading_zeros(value: Int) -> Int
+
+@external(webassembly, "builtins", "int_to_float")
+fn int_to_float(value: Int) -> Float
+
+/// The `Float` whose form of 64 bits is the high and the low 32 bits.
+@external(webassembly, "builtins", "float64_from_bits")
+fn float_from_bits(high: Int, low: Int) -> Float
 
 // -- Functions of the compiler ------------------------------------------------
 
@@ -201,6 +211,75 @@ pub fn integer_remainder(a: Integer, b: Integer) -> Integer {
   let xs = digits_of(a)
   let ys = digits_of(b)
   normal(is_negative(a), divide_into(new_quotient(xs, ys), xs, ys))
+}
+
+/// The bits of the infinite two's complement of the two that are 1 in both.
+pub fn integer_and(a: Integer, b: Integer) -> CheckedInteger {
+  bitwise(a, b, bitwise_and)
+}
+
+pub fn integer_or(a: Integer, b: Integer) -> CheckedInteger {
+  bitwise(a, b, bitwise_or)
+}
+
+pub fn integer_exclusive_or(a: Integer, b: Integer) -> CheckedInteger {
+  bitwise(a, b, bitwise_exclusive_or)
+}
+
+/// A negative amount shifts to the right.
+pub fn integer_shift_left(value: Integer, amount: Int) -> CheckedInteger {
+  case amount < 0 {
+    True -> checked(shift_right(value, opposite(amount)))
+    False -> shift_left(value, amount)
+  }
+}
+
+/// A negative amount shifts to the left.
+pub fn integer_shift_right(value: Integer, amount: Int) -> CheckedInteger {
+  case amount < 0 {
+    True -> shift_left(value, opposite(amount))
+    False -> checked(shift_right(value, amount))
+  }
+}
+
+/// The `Float` nearest to a value that is not small, the even one of two, or an
+/// infinity past the range.
+pub fn integer_to_float(value: Integer) -> Float {
+  case big(value) {
+    Medium(value) -> int_to_float(value)
+    Large(negative:, digits:) -> {
+      // The first 62 bits, and one more that tells if there is a 1 after them,
+      // are rounded once, to a `Float` of 32 bits too.
+      let dropped = bit_size(digits) - 62
+      let first = low_digits(shifted_right_by(digits, dropped))
+      let rounded = case loses_bits(digits, dropped) {
+        True -> bitwise_or(first, 1)
+        False -> first
+      }
+      let float = int_to_float(rounded) *. power_of_two(dropped)
+      case negative {
+        True -> 0.0 -. float
+        False -> float
+      }
+    }
+  }
+}
+
+/// The value of a float without a fraction, given by the bits of its form of 64
+/// bits, which does not fit in an `Int`.
+pub fn integer_from_float(bits: Int) -> CheckedInteger {
+  let exponent = bitwise_and(bitwise_shift_right(bits, 52), 2047)
+  let implicit = bitwise_shift_left(1, 52)
+  let mantissa = bitwise_or(bitwise_and(bits, implicit - 1), implicit)
+  let value = case bits < 0 {
+    True -> 0 - mantissa
+    False -> mantissa
+  }
+  case exponent {
+    // An infinity.
+    2047 -> too_large()
+    _ -> shift_left(int_to_integer(value), exponent - 1075)
+  }
 }
 
 /// The text in the base 10 of a value that is not small.
@@ -736,6 +815,151 @@ fn subtract_row(
       subtract_row(xs, at + 1, ys, y + 1, end, factor, borrow)
     }
     False -> borrow
+  }
+}
+
+// -- The bits -----------------------------------------------------------------
+
+/// The number of bits of a number that is not 0.
+fn bit_size(digits: Digits) -> Int {
+  let size = digits_size(digits)
+  size * 32 + 32 - leading_zeros(digits_get(digits, size - 1))
+}
+
+/// 2 to the `exponent`, which is not negative, or an infinity.
+fn power_of_two(exponent: Int) -> Float {
+  let exponent = case exponent > 1024 {
+    True -> 1024
+    False -> exponent
+  }
+  float_from_bits(bitwise_shift_left(exponent + 1023, 20), 0)
+}
+
+/// The absolute value of a negative `Int`, or the nearest `Int` to it.
+fn opposite(value: Int) -> Int {
+  case is_min(value) {
+    True -> -1 - value
+    False -> 0 - value
+  }
+}
+
+/// `value` times 2 to the `amount`, which is not negative.
+fn shift_left(value: Integer, amount: Int) -> CheckedInteger {
+  let digits = digits_of(value)
+  case digits_size(digits) {
+    0 -> checked(value)
+    size ->
+      case amount > max_bits - bit_size(digits) {
+        True -> too_large()
+        False -> {
+          let words = amount / 32
+          let factor = bitwise_shift_left(1, amount % 32)
+          let result = digits_new(size + words + 1)
+          let carry = add_row(result, words, digits, 0, size, factor, 0)
+          digits_set(result, size + words, carry)
+          checked(normal(is_negative(value), result))
+        }
+      }
+  }
+}
+
+/// The floor of `value` over 2 to the `amount`, which is not negative.
+fn shift_right(value: Integer, amount: Int) -> Integer {
+  let digits = digits_of(value)
+  let result = shifted_right_by(digits, amount)
+  case is_negative(value), loses_bits(digits, amount) {
+    True, True -> normal(True, sum_digits(result, digits_of_magnitude(1)))
+    negative, _ -> normal(negative, result)
+  }
+}
+
+/// The digits of the number over 2 to the `amount`, which may end with zeros.
+fn shifted_right_by(digits: Digits, amount: Int) -> Digits {
+  let words = amount / 32
+  let size = digits_size(digits) - words
+  case size > 0 {
+    True -> {
+      let rest = digits_new(size + 1)
+      digits_copy(rest, 0, digits, words, size)
+      shifted_right(rest, size, amount % 32)
+    }
+    False -> digits_new(0)
+  }
+}
+
+/// Whether one of the first `amount` bits is 1.
+fn loses_bits(digits: Digits, amount: Int) -> Bool {
+  let words = amount / 32
+  case words < digits_size(digits) {
+    True -> {
+      let mask = bitwise_shift_left(1, amount % 32) - 1
+      bitwise_and(digits_get(digits, words), mask) != 0
+      || used(digits, words) > 0
+    }
+    False -> digits_size(digits) > 0
+  }
+}
+
+/// `operation` of the bits of the two's complements.
+fn bitwise(
+  a: Integer,
+  b: Integer,
+  operation: fn(Int, Int) -> Int,
+) -> CheckedInteger {
+  let xs = digits_of(a)
+  let ys = digits_of(b)
+  // One digit more has only copies of the sign.
+  let size = case digits_size(xs) < digits_size(ys) {
+    True -> digits_size(ys) + 1
+    False -> digits_size(xs) + 1
+  }
+  let result = digits_new(size)
+  let xs = signed(is_negative(a), resized(xs, size))
+  let ys = signed(is_negative(b), resized(ys, size))
+  combine(result, xs, ys, operation, size - 1)
+  let negative = digits_get(result, size - 1) != 0
+  normal_checked(negative, signed(negative, result))
+}
+
+/// `digits`, which it changes when the number is negative: from the absolute
+/// value to the two's complement, or back.
+fn signed(negative: Bool, digits: Digits) -> Digits {
+  case negative {
+    True -> negate(digits, digits_size(digits), 0, 1)
+    False -> Nil
+  }
+  digits
+}
+
+/// Changes the digits from `at` on to their complement, plus `carry`.
+fn negate(digits: Digits, size: Int, at: Int, carry: Int) -> Nil {
+  case at < size {
+    True -> {
+      let digit = bitwise_exclusive_or(digits_get(digits, at), digit_mask)
+      let value = digit + carry
+      digits_set(digits, at, value)
+      negate(digits, size, at + 1, shift_right_unsigned(value, 32))
+    }
+    False -> Nil
+  }
+}
+
+/// Sets the digits of `result` from `at` to the first one to `operation` of the
+/// ones of `xs` and `ys`.
+fn combine(
+  result: Digits,
+  xs: Digits,
+  ys: Digits,
+  operation: fn(Int, Int) -> Int,
+  at: Int,
+) -> Nil {
+  case at < 0 {
+    True -> Nil
+    False -> {
+      let value = operation(digits_get(xs, at), digits_get(ys, at))
+      digits_set(result, at, value)
+      combine(result, xs, ys, operation, at - 1)
+    }
   }
 }
 

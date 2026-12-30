@@ -381,6 +381,21 @@ impl<'a> Generator<'a> {
         function.finish(self)
     }
 
+    /// `[] -> [Float]`: `x` without its fraction, as `builtin`, which is
+    /// `float.truncate` or `float.round`, does.
+    pub(super) fn push_float_to_whole(
+        &mut self,
+        instructions: &mut Instructions<'_, '_>,
+        builtin: CompilerBuiltin,
+        x: LocalId,
+    ) {
+        if builtin == CompilerBuiltin::FloatRound {
+            self.push_float_rounded(instructions, x);
+        } else {
+            let _ = instructions.local_get(x).float_trunc();
+        }
+    }
+
     /// `[] -> [Float]`: `x` rounded half away from zero. `floor(x + 0.5)`
     /// would be wrong for `0.49999999999999994` (the sum rounds up to 1.0)
     /// and `nearest` rounds half to even, so the fraction is compared

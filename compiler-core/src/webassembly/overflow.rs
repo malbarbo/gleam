@@ -168,11 +168,7 @@ impl Generator<'_> {
         let result = self.wasm_local(float_vt);
         let mut code = Function::new(self, name, &[x], &[int_vt]);
         let mut instructions = code.extend_instructions(self);
-        if builtin == CompilerBuiltin::FloatRound {
-            self.push_float_rounded(&mut instructions, x);
-        } else {
-            let _ = instructions.local_get(x).float_trunc();
-        }
+        self.push_float_to_whole(&mut instructions, builtin, x);
         // The limits are powers of 2, which a float has exactly.
         let limit = BigInt::from(1) << (int.bits() - 1);
         let _ = instructions

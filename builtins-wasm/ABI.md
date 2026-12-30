@@ -411,7 +411,11 @@ instructions each. Its `Int` has 64 bits.
 
 A function that a program declares with an `Int` receives the nearest one of 64
 bits, but `int_to_i32`, `int_to_i64` and the amounts of the shifts of `I32` and
-`I64` take the low bits, and `int_to_string` and `hash` the whole number.
+`I64` take the low bits. The functions on bits, the shifts, the conversions with
+`Float`, `int_to_string` and `hash` take and give the whole number: the first
+ones see the infinite two's complement, `float_truncate` and `float_round` are
+exact, and `int_to_float` rounds once. A result that is too large, or the integer
+of an infinity, fails at the declaration. `int_popcount` has no version for it.
 
 **Failures** (`panic.rs` and `runtime/failure.gleam`)
 

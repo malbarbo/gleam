@@ -54,6 +54,115 @@ fn operations() {
     );
 }
 
+#[test]
+fn bits() {
+    assert_prints(
+        include_str!("integers/bits.gleam"),
+        include_str!("integers/bits.txt"),
+    );
+}
+
+const BITS: &str = r#"
+@external(webassembly, "builtins", "int_bitwise_and")
+fn and(a: Int, b: Int) -> Int
+
+@external(webassembly, "builtins", "int_bitwise_shift_left")
+fn shift_left(a: Int, b: Int) -> Int
+
+@external(webassembly, "builtins", "int_bitwise_shift_right")
+fn shift_right(a: Int, b: Int) -> Int
+
+@external(webassembly, "builtins", "int_to_float")
+fn to_float(a: Int) -> Float
+
+@external(webassembly, "builtins", "float_truncate")
+fn truncate(a: Float) -> Int
+
+@external(webassembly, "builtins", "float_round")
+fn round(a: Float) -> Int
+"#;
+
+/// What Erlang does not answer: the amounts that it refuses, and the floats that
+/// it does not have.
+#[test]
+fn bits_beyond_erlang() {
+    run_ok(&format!(
+        r#"{BITS}
+pub fn main() {{
+  let huge = shift_left(1, 4_000_000)
+  let assert 0 = shift_right(huge, huge)
+  let assert -1 = shift_right(-huge, huge)
+  let assert 0 = shift_left(huge, -huge)
+  let assert -1 = shift_left(-huge, -9_223_372_036_854_775_808)
+  let assert 0 = shift_left(0, huge)
+  let assert 0 = shift_right(0, -huge)
+  let infinity = to_float(huge)
+  let assert True = infinity >. 1.7976931348623157e308
+  let assert True = to_float(-huge) <. -1.7976931348623157e308
+  let assert 0 = truncate(infinity -. infinity)
+  let assert 0 = round(infinity -. infinity)
+  // The largest number of bits.
+  let largest = shift_left(shift_left(1, 4_194_239) - 1, 1) + 1
+  let assert 1 = shift_right(largest, 4_194_239)
+  let assert True = largest > huge
+}}
+"#
+    ));
+}
+
+/// With a `Float` of 32 bits a number is rounded once, and not to one of 64
+/// bits before.
+#[test]
+fn to_float_32_rounds_once() {
+    let config = wasm_config(WasmInt::Big, WasmFloat::F32);
+    let src = format!(
+        r#"{BITS}
+pub fn main() {{
+  // 2^100 + 2^76 + 1 is above the middle of two floats, by a bit that one of
+  // 64 bits does not keep.
+  let above = shift_left(1, 100) + shift_left(1, 76) + 1
+  let assert True =
+    truncate(to_float(above)) == shift_left(1, 100) + shift_left(1, 77)
+  let assert True =
+    truncate(to_float(above - 1)) == shift_left(1, 100)
+  let assert True = to_float(shift_left(1, 128)) == to_float(shift_left(1, 200))
+}}
+"#
+    );
+    let result = run_wasm_with_config(&src, vec![], config);
+    assert!(result.status.success(), "{}", result.stderr);
+}
+
+/// A result of more than 4194240 bits fails, and so does the integer of an
+/// infinity: an operator at its line, and a function at its declaration.
+#[test]
+fn too_large() {
+    let half = "shift_left(1, 4_194_239)";
+    let largest = format!("{{ {half} - 1 + {half} }}");
+    for (expression, line) in [
+        (format!("{largest} + 1"), 21),
+        (format!("-{largest} - 1"), 21),
+        (
+            "shift_left(1, 2_097_152) * shift_left(1, 2_097_152)".into(),
+            21,
+        ),
+        (format!("and(-{largest}, -2 - {half})"), 3),
+        ("shift_left(1, 4_194_240)".into(), 6),
+        ("shift_left(1, shift_left(1, 70))".into(), 6),
+        ("shift_right(1, -4_194_240)".into(), 9),
+        ("truncate(1.0e308 *. 10.0)".into(), 15),
+        ("round(-1.0e308 *. 10.0)".into(), 18),
+    ] {
+        let result = run(&format!("{BITS}\npub fn main() {{\n  {expression}\n}}\n"));
+        assert_eq!(result.status.code(), Some(1), "{expression}");
+        assert_eq!(
+            result.stderr.trim_end(),
+            format!("int_overflow at src/my/mod.gleam:{line}\n  Int overflow."),
+            "{expression}"
+        );
+    }
+}
+
 /// `==`, `hash` and a pattern rely on a number having only one form, whatever
 /// operation made it.
 #[test]

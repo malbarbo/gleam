@@ -282,9 +282,8 @@ Wave 1, the numbers:
 Wave 2, the rest of the language:
 
 5. The bitwise operations, the shifts, and the conversions with `Float`.
-   What a program declares and depends on the width is in two places,
-   `is_of_int` and the case of `int_to_string` in `externals.rs`: one lookup,
-   from the builtin to its function for any size, takes the place of both.
+   `int_popcount` stays an error: a negative number has no count, and only the
+   runtime uses it.
 6. The environment, the JavaScript host, the functions of `assert` and `echo`,
    and the sessions.
 7. The segments of bit arrays, in expressions, patterns and constants.

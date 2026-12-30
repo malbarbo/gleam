@@ -134,7 +134,7 @@ pub(super) fn big_type() -> Arc<Type> {
     runtime_named_type(INTEGER_MODULE, "Big", vec![])
 }
 
-fn checked_integer_type() -> Arc<Type> {
+pub(super) fn checked_integer_type() -> Arc<Type> {
     runtime_named_type(INTEGER_MODULE, "CheckedInteger", vec![])
 }
 
@@ -146,7 +146,7 @@ pub(super) fn small_value(value: &BigInt) -> Option<i32> {
 
 /// The struct of a number that fits in 64 bits, and not in 31.
 #[derive(Clone, Copy)]
-struct Medium {
+pub(super) struct Medium {
     type_id: TypeId,
     tag: Option<i32>,
     field: u32,
@@ -177,7 +177,7 @@ impl Instructions<'_, '_> {
     }
 
     /// `[] -> [i32]`: whether the two are small.
-    fn integers_are_small(&mut self, a: LocalId, b: LocalId) -> &mut Self {
+    pub(super) fn integers_are_small(&mut self, a: LocalId, b: LocalId) -> &mut Self {
         self.local_get(a)
             .integer_is_small()
             .local_get(b)
@@ -206,7 +206,7 @@ impl Instructions<'_, '_> {
     }
 
     /// `medium_to_i64` of any `Int`.
-    fn integer_to_i64(
+    pub(super) fn integer_to_i64(
         &mut self,
         medium: Medium,
         from: LocalId,
@@ -230,7 +230,7 @@ impl Instructions<'_, '_> {
 
     /// `[] -> [i64]`: the number of zeros before the first bit that is 1 of the
     /// absolute value of `value`.
-    fn i64_magnitude_clz(&mut self, value: LocalId) -> &mut Self {
+    pub(super) fn i64_magnitude_clz(&mut self, value: LocalId) -> &mut Self {
         // `(value ^ sign) - sign`, where `sign` is 0 or -1.
         let sign = |instructions: &mut Self| {
             let _ = instructions.local_get(value).i64_const(63).i64_shr_s();
@@ -556,7 +556,7 @@ impl Generator<'_> {
     }
 
     /// The struct of the numbers of 64 bits, and its field.
-    fn medium(&mut self) -> Medium {
+    pub(super) fn medium(&mut self) -> Medium {
         let (tag, record) = self.big_variant("Medium");
         Medium {
             type_id: record.type_id,
@@ -792,7 +792,12 @@ impl Generator<'_> {
 
     /// The function `name` of `runtime/integer.gleam`, which takes `arity`
     /// `Int`s of the program.
-    fn function_integer(&mut self, name: &str, arity: usize, return_: Arc<Type>) -> FunctionId {
+    pub(super) fn function_integer(
+        &mut self,
+        name: &str,
+        arity: usize,
+        return_: Arc<Type>,
+    ) -> FunctionId {
         self.function_runtime(INTEGER_MODULE, name, vec![type_::int(); arity], return_)
     }
 }

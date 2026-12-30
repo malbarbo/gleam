@@ -169,8 +169,6 @@ const RUNTIME_TESTED: &[&str] = &[
     "dict_insert_with_hash",
 ];
 
-const INT_TO_STRING: &str = "int_to_string";
-
 const RUST: &[&str] = &[
     "arena_alloc",
     "arena_base",
@@ -187,7 +185,7 @@ const RUST: &[&str] = &[
     "float_sin",
     "float_to_string",
     "grapheme_break",
-    INT_TO_STRING,
+    "int_to_string",
     "io_print",
     "string_length",
     "string_lowercase",
@@ -460,6 +458,18 @@ impl<'a> Generator<'a> {
         }
         let implementation = Implementation::of(fname).expect("a validated external function");
         let in_runtime = self.program.is_runtime(module);
+        if !in_runtime
+            && self.base.program_int == ProgramInt::Big
+            && let Some(id) = self.function_integer_builtin(
+                fname,
+                &implementation,
+                function,
+                module,
+                required_type,
+            )
+        {
+            return id;
+        }
         match implementation {
             Implementation::Runtime => {
                 let (runtime_module, _) = self.program.runtime_function(fname);
@@ -468,14 +478,6 @@ impl<'a> Generator<'a> {
                 } else {
                     self.function_runtime_declared(&runtime_module, fname, required_type)
                 }
-            }
-            // The one of Rust takes 64 bits.
-            Implementation::Rust
-                if fname == INT_TO_STRING
-                    && !in_runtime
-                    && self.base.program_int == ProgramInt::Big =>
-            {
-                self.function_inspect(required_type)
             }
             Implementation::Rust => {
                 let type_ = function_type(function);
@@ -509,13 +511,10 @@ impl<'a> Generator<'a> {
                 self.function_array_external(array_function, required_type)
             }
             Implementation::Compiler(builtin) => {
-                if builtin.is_of_int() && !in_runtime {
-                    let int = match self.base.program_int {
-                        ProgramInt::Machine(int) => int,
-                        ProgramInt::Big => {
-                            return self.unsupported_with_big(function, required_type);
-                        }
-                    };
+                if builtin.is_of_int()
+                    && !in_runtime
+                    && let ProgramInt::Machine(int) = self.base.program_int
+                {
                     if matches!(
                         builtin,
                         CompilerBuiltin::FloatTruncate | CompilerBuiltin::FloatRound
@@ -537,7 +536,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Records that `function` has no code yet for an `Int` of any size.
-    fn unsupported_with_big(
+    pub(super) fn unsupported_with_big(
         &mut self,
         function: &TypedFunction,
         required_type: &Arc<Type>,
