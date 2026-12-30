@@ -5,7 +5,7 @@
 
 # An `Int` of any size
 
-Status: reviewed
+Status: in progress, from fe68df83e
 
 Two subagents reviewed it on 2026-12-30, at 3c8f80926. One read the
 representation and the steps against the compiler, and tried a machine `Int` of
@@ -21,6 +21,9 @@ favoured the new `Int`, that nothing had measured a number of 32 to 64 bits,
 that a shift amount cannot saturate, that the size of a segment wraps, and that
 a limit of 2^31 bits is too large for the time it allows. The author repeated
 the measures, which agree with the ones of the reviewer.
+
+The user approved it on 2026-12-30, with the limit of 4194240 bits, the
+`(ref eq)` exported as it is, and Karatsuba left for later.
 
 An `Int` of the WebAssembly target has 32 or 64 bits. A result outside them
 wraps, or fails with `int_overflow = "fail"`, and a larger literal is a compile
