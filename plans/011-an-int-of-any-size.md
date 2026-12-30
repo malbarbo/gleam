@@ -282,6 +282,9 @@ Wave 1, the numbers:
 Wave 2, the rest of the language:
 
 5. The bitwise operations, the shifts, and the conversions with `Float`.
+   What a program declares and depends on the width is in two places,
+   `is_of_int` and the case of `int_to_string` in `externals.rs`: one lookup,
+   from the builtin to its function for any size, takes the place of both.
 6. The environment, the JavaScript host, the functions of `assert` and `echo`,
    and the sessions.
 7. The segments of bit arrays, in expressions, patterns and constants.
@@ -300,6 +303,10 @@ Wave 3, the library and the proof:
    benchmark, against `i64`, and against Erlang for numbers of 100, 1000 and
    10000 bits.
 10. `ABI.md`, the documentation of the option, and the close of the plan.
+    Before the close, measure what the review of the first wave left: the digits
+    that `integer_multiply` copies when the last one is 0, the quotient that `%`
+    makes and drops and the rest that `/` does, and one `br_on_cast_fail` in place
+    of the `ref.test` and the `ref.cast` of `medium_to_i64`.
 
 `/code-review medium` and `/simplify` run at the end of each wave.
 
