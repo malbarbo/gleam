@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 use super::{
-    compile_wasm, count_ref_calls, run_fail, run_ok, run_ok_i64, run_wasm, wasm_function_names,
-    wasm_local_names, wasm_type_names,
+    compile_wasm, count_ref_calls, run_fail, run_ok, run_ok_i64, run_wasm, run_wasmtime,
+    wasm_function_names, wasm_local_names, wasm_type_names,
 };
 
 #[test]
@@ -1771,17 +1771,9 @@ pub fn main() {
 "#,
         vec![],
     );
-    let path = std::env::temp_dir().join(format!("{}.wasm", super::unique_name("gleam_wasm_test")));
-    std::fs::write(&path, &wasm_bytes).expect("failed to write temp wasm file");
-    let output = std::process::Command::new("wasmtime")
-        .args(["run", "-W", "function-references=y", "-W", "gc=y"])
-        .args(["--invoke", "main"])
-        .arg(&path)
-        .output()
-        .expect("wasmtime not found — install it to run WASM tests");
-    let _ = std::fs::remove_file(&path);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
+    let result = run_wasmtime(&wasm_bytes, &["--invoke".as_ref(), "main".as_ref()]);
+    let stderr = result.stderr;
+    assert!(result.status.success(), "{stderr}");
     assert_eq!(stderr.matches("\"main\"").count(), 1, "{stderr}");
 }
 

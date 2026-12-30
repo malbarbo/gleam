@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
+import numbers.{append, each, flat_map, fold, map, power, random, range}
+
 pub fn main() {
   let operands = operands()
   each(operands, fn(a) {
@@ -84,58 +86,4 @@ fn total(operands: List(Int), result: fn(Int) -> Int) -> Int {
     { total * 1_000_003 + result(operand) }
     % 618_970_019_642_690_137_449_562_111
   })
-}
-
-/// A number of `size` digits of 32 bits.
-fn random(size: Int, seed: Int, number: Int) -> Int {
-  case size {
-    0 -> number
-    _ -> {
-      let seed = { seed * 6_364_136_223_846_793_005 + 1 } % power(64)
-      random(size - 1, seed, number * power(32) + seed / power(32))
-    }
-  }
-}
-
-fn power(bits: Int) -> Int {
-  case bits {
-    0 -> 1
-    _ -> 2 * power(bits - 1)
-  }
-}
-
-fn range(from: Int, to: Int, list: List(Int)) -> List(Int) {
-  case from > to {
-    True -> list
-    False -> range(from, to - 1, [to, ..list])
-  }
-}
-
-fn fold(list: List(a), value: b, f: fn(b, a) -> b) -> b {
-  case list {
-    [] -> value
-    [first, ..rest] -> fold(rest, f(value, first), f)
-  }
-}
-
-fn each(list: List(a), f: fn(a) -> Nil) -> Nil {
-  fold(list, Nil, fn(_, item) { f(item) })
-}
-
-fn map(list: List(a), f: fn(a) -> b) -> List(b) {
-  case list {
-    [] -> []
-    [first, ..rest] -> [f(first), ..map(rest, f)]
-  }
-}
-
-fn append(a: List(a), b: List(a)) -> List(a) {
-  case a {
-    [] -> b
-    [first, ..rest] -> [first, ..append(rest, b)]
-  }
-}
-
-fn flat_map(list: List(a), f: fn(a) -> List(b)) -> List(b) {
-  fold(list, [], fn(all, item) { append(all, f(item)) })
 }

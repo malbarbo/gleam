@@ -13,6 +13,7 @@ cp "$here"/*.gleam "$project/src"
 cd "$project"
 for program in "$here"/*.gleam; do
   name=$(basename "$program" .gleam)
+  [ "$name" != numbers ] || continue
   "$gleam" run --target erlang --no-print-progress --module "$name" 2>&1 |
     sed 's/\x1b\[[0-9]*m//g' | grep -v '^src/' >"$here/$name.txt"
 done

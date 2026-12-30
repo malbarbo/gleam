@@ -6,9 +6,9 @@
 
 use super::{
     MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session, compile,
-    failure_modules, unique_name, wasm_exports, wasm_function_imports,
+    failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
 };
-use crate::config::{WasmFailure, WasmFunction, WasmInt, WasmStackOverflow, WebAssemblyConfig};
+use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
 use crate::webassembly::{Error, Once, Place, Session};
 use pretty_assertions::assert_eq;
 
@@ -117,14 +117,9 @@ fn first_with(
 /// and then a program for each of `mains`, which read it. It also runs them with
 /// an `Int` of any size, which has to print the same.
 fn run(values_module: &str, first_main: &str, mains: &[&str]) -> WasmOutput {
-    let big = WebAssemblyConfig {
-        int: WasmInt::Big,
-        ..config()
-    };
-    let [output, big] =
-        [config(), big].map(|config| run_with(&config, values_module, first_main, mains));
-    assert_eq!(output.stderr, big.stderr, "with int = \"big\"");
-    output
+    run_also_with_big(config(), |config| {
+        run_with(&config, values_module, first_main, mains)
+    })
 }
 
 fn run_with(

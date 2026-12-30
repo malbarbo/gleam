@@ -3,8 +3,10 @@
 
 //! `echo = { module, function }`, see `expression_echo_hook`.
 
-use super::{DYNAMIC, TEST_PACKAGE, WasmOutput, codegen_in, run_wasm_in, run_wasm_node};
-use crate::config::{WasmFailure, WasmFunction, WasmInt, WebAssemblyConfig};
+use super::{
+    DYNAMIC, TEST_PACKAGE, WasmOutput, codegen_in, run_also_with_big, run_wasm_in, run_wasm_node,
+};
+use crate::config::{WasmFailure, WasmFunction, WebAssemblyConfig};
 use crate::webassembly::Error;
 
 fn config() -> WebAssemblyConfig {
@@ -60,13 +62,7 @@ pub fn printed() -> String {
 /// size, which has to print the same.
 #[track_caller]
 fn run_ok(src: &str, debug: &str, other: &str) -> WasmOutput {
-    let big = WebAssemblyConfig {
-        int: WasmInt::Big,
-        ..config()
-    };
-    let output = run_with(src, debug, other, config());
-    assert_eq!(output.stderr, run_with(src, debug, other, big).stderr);
-    output
+    run_also_with_big(config(), |config| run_with(src, debug, other, config))
 }
 
 #[track_caller]

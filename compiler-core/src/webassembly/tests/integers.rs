@@ -17,6 +17,11 @@ fn run(src: &str) -> WasmOutput {
     let deps = vec![
         (TEST_PACKAGE, "dict", DICT),
         (TEST_PACKAGE, "dynamic", DYNAMIC),
+        (
+            TEST_PACKAGE,
+            "numbers",
+            include_str!("integers/numbers.gleam"),
+        ),
     ];
     run_wasm_with_config(src, deps, config())
 }

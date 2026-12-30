@@ -651,6 +651,26 @@ pub fn run_wasm_in(
     run_wasmtime(&compile_wasm_in(package, src, deps, config), &[])
 }
 
+/// Runs a program with `run`, with `config` and also with an `Int` of any size,
+/// which has to print the same. Returns the output of the first one.
+#[track_caller]
+pub fn run_also_with_big(
+    config: WebAssemblyConfig,
+    run: impl Fn(WebAssemblyConfig) -> WasmOutput,
+) -> WasmOutput {
+    let big = run(WebAssemblyConfig {
+        int: WasmInt::Big,
+        ..config.clone()
+    });
+    let output = run(config);
+    assert_eq!(
+        (&output.stderr, output.status),
+        (&big.stderr, big.status),
+        "with int = \"big\""
+    );
+    output
+}
+
 /// Runs the module `wasm` in wasmtime, with the options `options`.
 pub fn run_wasmtime(wasm: &[u8], options: &[&std::ffi::OsStr]) -> WasmOutput {
     let tmp = std::env::temp_dir().join(format!("{}.wasm", unique_name("gleam_wasm_test")));
