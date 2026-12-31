@@ -4,10 +4,10 @@
 //! `check_interrupt = true`, see `interrupt`. The host is the one of `session`,
 //! which asks for a Stop in the third time that a program asks.
 
-use super::session::{VALUES, config, program_with, run_programs, values};
+use super::session::{READ, config, programs_of_values, run_programs};
 use super::{WasmOutput, for_each_operator, indexed_function_names, wasm_function_imports};
 use crate::config::{WasmInt, WebAssemblyConfig};
-use crate::webassembly::{Place, Session};
+use itertools::Itertools;
 use pretty_assertions::assert_eq;
 
 /// The value that the first program computes, with a function that does not
@@ -80,29 +80,11 @@ fn count(n: Int) -> Int {
 "#;
 
 fn programs(config: &WebAssemblyConfig, bodies: &[&str]) -> Vec<Vec<u8>> {
-    let once = values();
-    let computed = std::slice::from_ref(&once);
-    let first = Session {
-        place: Place::First,
-        shared: &[],
-        computes: Some(&once),
-    };
-    let later = Session {
-        place: Place::Later { computed },
-        shared: &[],
-        computes: None,
-    };
     let mains = bodies
         .iter()
-        .map(|body| (format!("{HELPERS}\npub fn main() {{ {body} }}"), &later));
-    let main = "import values pub fn main() { values.values() }";
-    std::iter::once((main.to_string(), &first))
-        .chain(mains)
-        .map(|(main, session)| {
-            program_with(config, (VALUES, VALUES_SOURCE), &main, session)
-                .expect("wasm codegen failed")
-        })
-        .collect()
+        .map(|body| format!("{HELPERS}\npub fn main() {{ {body} }}"))
+        .collect_vec();
+    programs_of_values(config, VALUES_SOURCE, READ, &mains)
 }
 
 fn checks() -> WebAssemblyConfig {

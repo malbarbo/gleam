@@ -508,8 +508,7 @@ impl<'a> Generator<'a> {
         name: &EcoString,
         type_: &Arc<Type>,
     ) {
-        let function = self.function_named(module, name, type_);
-        self.push_closure_of(instructions, function, type_);
+        self.push_closure_of(instructions, StaticTarget::Function { module, name }, type_);
     }
 
     /// The value of the constructor `name`, which is a closure when it has
@@ -521,8 +520,7 @@ impl<'a> Generator<'a> {
         type_: &Arc<Type>,
     ) {
         if type_.fn_types().is_some() {
-            let function = self.function_constructor_named(name, type_);
-            self.push_closure_of(instructions, function, type_);
+            self.push_closure_of(instructions, StaticTarget::Constructor(name), type_);
         } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
             let _ = instructions.i32_const(Self::enum_value_index(&values, name) as i32);
         } else {

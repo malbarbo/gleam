@@ -4,9 +4,16 @@
 //! The programs of a session, which run one after the other in the same host,
 //! such as the inputs of a REPL. Each one is a module of its own, with the code
 //! of all that it reaches, and what goes from one to the next is the value of
-//! the functions that a session computes once, see `Once`. The functions of
-//! `Session::shared` are generated only in the first one, and the others call
-//! them there.
+//! the functions that a session computes once, see `Once`, and the global of
+//! `global_get` and `global_set`. The functions of `Session::shared` are
+//! generated only in the first one, and the others call them there.
+//!
+//! `==` takes functions by reference, so a program that leaves values for the
+//! later ones also gives them the closures of the functions of the modules and
+//! of the constructors, and they use these in place of their own, see
+//! `closure_of_target`. The first program gives its own only if it sets the
+//! global, so a shared function must not return nor keep the closure of such a
+//! function.
 //!
 //! The programs share one linear memory, which the first one defines, with the
 //! stack pointer and the data of the functions in Rust. Each program has a copy
@@ -16,9 +23,9 @@
 //! left what it was using, so an address is not valid in a later program.
 //!
 //! A program of a session exports only `run`, which calls its `main`, the value
-//! that it computes, and the memory, and the first one exports the stack pointer,
-//! the shared functions and the tag of a failure too. It imports what the earlier
-//! programs export from the module `repl`.
+//! that it computes, the closures, and the memory, and the first one exports the
+//! stack pointer, the shared functions, the global and the tag of a failure too.
+//! It imports what the earlier programs export from the module `repl`.
 
 use super::*;
 
@@ -31,6 +38,9 @@ const FAILURE_TAG: &str = "failure";
 /// The stack pointer of the functions in Rust, which has no dot either.
 pub(super) const STACK_POINTER: &str = "stack_pointer";
 
+/// The global of `global_get` and `global_set`, which has no dot either.
+const STATE: &str = "state";
+
 /// How a program is linked to the programs that ran before it in the same
 /// session. It needs `failure = "exception"`, and `stack_overflow = "trap"`, as
 /// each program would count the depth of its own calls.
@@ -39,8 +49,7 @@ pub struct Session<'a> {
     pub place: Place<'a>,
     /// Public functions that the first program exports and the others import.
     /// The list and the configuration are the same in every program. Each one
-    /// has a body in Gleam and no type variables. It runs in the first program,
-    /// with the global of that one.
+    /// has a body in Gleam and no type variables. It runs in the first program.
     pub shared: &'a [WasmFunction],
     /// The function that this program computes, if any, whose value it exports.
     /// The value is null until the program calls the function.
@@ -50,38 +59,22 @@ pub struct Session<'a> {
 /// Which program of the session it is.
 #[derive(Debug, Clone, Copy)]
 pub enum Place<'a> {
-    /// It has what all the programs use: the memory, the shared functions, and
-    /// the tag of the exception of a failure, so each one catches the failures of
-    /// the closures that another one made.
+    /// It has what all the programs use: the memory, the shared functions, the
+    /// global, and the tag of the exception of a failure, so each one catches the
+    /// failures of the closures that another one made.
     First,
     Later {
-        /// The functions that earlier programs computed.
-        computed: &'a [Once],
+        /// `Generated::exports` of the earlier programs that ended well.
+        exported: &'a HashSet<EcoString>,
     },
 }
 
 impl<'a> Session<'a> {
-    /// The names of the exports of the program that a later one can import from
-    /// the module `repl`.
-    pub fn exports(&self) -> Vec<EcoString> {
-        let mut names = vec![];
-        if matches!(self.place, Place::First) {
-            names.extend([MEMORY_EXPORT, STACK_POINTER, FAILURE_TAG].map(EcoString::from));
-            names.extend(
-                self.shared
-                    .iter()
-                    .map(|shared| export_name(&shared.module, &shared.function)),
-            );
-        }
-        names.extend(self.computes.map(Once::name));
-        names
-    }
-
-    /// The functions that earlier programs computed.
-    fn computed(&self) -> &'a [Once] {
+    /// Whether an earlier program exports `name`.
+    fn has_exported(&self, name: &EcoString) -> bool {
         match self.place {
-            Place::First => &[],
-            Place::Later { computed } => computed,
+            Place::First => false,
+            Place::Later { exported } => exported.contains(name),
         }
     }
 
@@ -116,9 +109,8 @@ impl<'a> Session<'a> {
                     location: definition.location,
                 });
             }
-            let mut computed = self.computes.into_iter().chain(self.computed());
             if self.shared.iter().take(index).any(|other| other == shared)
-                || computed.any(|once| once.is(module, function))
+                || self.computes.is_some_and(|once| once.is(module, function))
             {
                 return Err(Error::RepeatedSharedFunction {
                     module: module.clone(),
@@ -137,9 +129,10 @@ fn export_name(module: &EcoString, function: &EcoString) -> EcoString {
 }
 
 /// A public function without arguments whose value is computed once in a
-/// session. When its type has variables, only the value with the variables left
-/// open is, and the function is generated for the other types as any other.
-/// The value has to be a reference that is never null, such as a tuple.
+/// session. When its type has variables, it is computed once for each type: the
+/// program that computes it has the value with the variables left open, and the
+/// first one that reads it at another type computes that one. The value has to be
+/// a reference that is never null, such as a tuple.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Once {
     pub module: EcoString,
@@ -173,10 +166,130 @@ impl<'a> Generator<'a> {
         for WasmFunction { module, function } in *shared {
             let type_ = function_type(self.program.function(module, function));
             let id = self.function_named(module, function, &type_);
-            let _ = self
-                .wasm_module
-                .exports
-                .add(&export_name(module, function), id);
+            self.export_to_session(export_name(module, function), id);
+        }
+    }
+
+    /// Exports `item` to the later programs of the session.
+    fn export_to_session(&mut self, name: EcoString, item: impl Into<walrus::ExportItem>) {
+        let _ = self.wasm_module.exports.add(&name, item);
+        self.session_exports.push(name);
+    }
+
+    /// Exports, in the first program of a session, what every one has.
+    pub(super) fn generate_session_state(&mut self) {
+        if let Some(Session {
+            place: Place::First,
+            ..
+        }) = self.session
+        {
+            self.session_exports
+                .extend([MEMORY_EXPORT, STACK_POINTER].map(EcoString::from));
+            let _ = self.state_global();
+        }
+    }
+
+    /// The global of `global_get` and `global_set`, whose type is the reference
+    /// `type_id` or null. A session has a single one, of its first program.
+    pub(super) fn add_state_global(&mut self, type_id: TypeId) -> GlobalId {
+        if let Some(Session {
+            place: Place::Later { .. },
+            ..
+        }) = self.session
+        {
+            return self.import_from_session(STATE, val_type_ref_nullable(type_id), true);
+        }
+        let global = self.add_global(
+            "_global",
+            val_type_ref_nullable(type_id),
+            const_expr_ref_null(type_id),
+            true,
+        );
+        if self.session.is_some() {
+            self.export_to_session(STATE.into(), global);
+        }
+        global
+    }
+
+    fn import_from_session(&mut self, name: &str, val_type: ValType, mutable: bool) -> GlobalId {
+        let (global, _) =
+            self.wasm_module
+                .add_import_global(SESSION_MODULE, name, val_type, mutable, false);
+        global
+    }
+
+    /// The closure of the function `target` used with type `type_`. In a session
+    /// it is the one of the first program that gave it to the later ones.
+    pub(super) fn closure_of_target(
+        &mut self,
+        target: StaticTarget<'_>,
+        type_: &Arc<Type>,
+    ) -> GlobalId {
+        let function = self.function_static_target(target, type_);
+        let Some(session) = self.session else {
+            return self.closure_of(function, type_);
+        };
+        let name = self.closure_name(target, function, type_);
+        if let Some(global) = self.session_closures.get(&name) {
+            return *global;
+        }
+        let global = if session.has_exported(&name) {
+            let val_type = self.val_type(type_);
+            self.import_from_session(&name, val_type, false)
+        } else {
+            self.closure_of(function, type_)
+        };
+        let _ = self.session_closures.insert(name, global);
+        global
+    }
+
+    /// The name of the closure of `target`, whose function is `function`, used
+    /// with type `type_`: the same in every program of the session, and of no
+    /// other function. The space keeps it apart from the other exports.
+    fn closure_name(
+        &self,
+        target: StaticTarget<'_>,
+        function: FunctionId,
+        type_: &Arc<Type>,
+    ) -> EcoString {
+        let type_name = qualified_type_name(type_);
+        match target {
+            StaticTarget::Function { module, name } => {
+                if self
+                    .program
+                    .function(module, name)
+                    .external_webassembly
+                    .is_none()
+                {
+                    return ecow::eco_format!("fn {module}.{name}: {type_name}");
+                }
+                // Two externals of one builtin have the same function.
+                let name = self.wasm_module.funcs.get(function).name.as_deref();
+                let name = name.expect("the name of an external function");
+                ecow::eco_format!("external {name}: {type_name}")
+            }
+            // The type has the module, and a constructor is one in it.
+            StaticTarget::Constructor(name) => {
+                ecow::eco_format!("constructor {name}: {type_name}")
+            }
+        }
+    }
+
+    /// Gives the closures of the program to the later ones, when it can leave
+    /// them a value with one: when it computes a value of the session or sets
+    /// the global.
+    pub(super) fn generate_session_closures(&mut self) {
+        if self.session.is_none() || !self.leaves_values {
+            return;
+        }
+        for (name, global) in std::mem::take(&mut self.session_closures) {
+            let is_local = matches!(
+                self.wasm_module.globals.get(global).kind,
+                walrus::GlobalKind::Local(_)
+            );
+            if is_local {
+                self.export_to_session(name, global);
+            }
         }
     }
 
@@ -236,13 +349,20 @@ impl<'a> Generator<'a> {
         name: &EcoString,
     ) -> Option<FunctionId> {
         let session = self.session?;
-        let is_function = |once: &&Once| once.is(module, function_name(function));
-        let computes = session.computes.filter(is_function);
-        let once = computes.or_else(|| session.computed().iter().find(is_function))?;
-        if qualified_type_name(type_) != qualified_type_name(&open_type(function)) {
+        let open = export_name(module, function_name(function));
+        let computes = session
+            .computes
+            .is_some_and(|once| once.is(module, function_name(function)));
+        if !computes && !session.has_exported(&open) {
             return None;
         }
         let (_, result) = type_.fn_types().expect("function type");
+        let is_open = qualified_type_name(type_) == qualified_type_name(&open_type(function));
+        let export = if is_open {
+            open
+        } else {
+            mangle(&open, &result)
+        };
         let val_type = self.val_type(&result);
         let ValType::Ref(RefType {
             nullable: false,
@@ -251,23 +371,40 @@ impl<'a> Generator<'a> {
         else {
             self.record_error(|_| Error::WrongOnceFunction {
                 module: module.clone(),
-                function: once.function.clone(),
+                function: function_name(function).clone(),
                 location: function.location,
             });
             return None;
         };
         let id = self.allocate_placeholder_function(name, &[], &[val_type]);
         self.register_function(name, id);
-        let code = if computes.is_some() {
-            self.code_compute_once(function, module, type_, name, once, type_id)
+        let global = self.once_global(export, type_id);
+        let code = if is_open && !computes {
+            self.code_read_once(name, global, type_id)
         } else {
-            self.code_read_once(name, once, type_id)
+            self.code_compute_once(function, module, type_, name, global, type_id)
         };
         replace_function_body(&mut self.wasm_module, id, code);
         Some(id)
     }
 
-    /// The function that computes the value of `once` in the first call. A
+    /// The global with the value `export` of a function that is computed once,
+    /// which is the one of an earlier program, if any has it. It is null until a
+    /// program calls the function.
+    fn once_global(&mut self, export: EcoString, type_id: TypeId) -> GlobalId {
+        let val_type = val_type_ref_nullable(type_id);
+        if self
+            .session
+            .is_some_and(|session| session.has_exported(&export))
+        {
+            return self.import_from_session(&export, val_type, true);
+        }
+        let global = self.add_global(&export, val_type, const_expr_ref_null(type_id), true);
+        self.export_to_session(export, global);
+        global
+    }
+
+    /// The function that computes the value of `global` in the first call. A
     /// failure leaves it null, so the next call computes it again.
     fn code_compute_once(
         &mut self,
@@ -275,9 +412,10 @@ impl<'a> Generator<'a> {
         module: &EcoString,
         type_: &Arc<Type>,
         name: &EcoString,
-        once: &Once,
+        global: GlobalId,
         type_id: TypeId,
     ) -> FunctionId {
+        self.leaves_values = true;
         let specialization = self.specializations.allocate();
         let compute = self.code_instance(
             function,
@@ -287,10 +425,6 @@ impl<'a> Generator<'a> {
             specialization,
             HashMap::new(),
         );
-        let export = once.name();
-        let null = const_expr_ref_null(type_id);
-        let global = self.add_global(&export, val_type_ref_nullable(type_id), null, true);
-        let _ = self.wasm_module.exports.add(&export, global);
         let mut code = Function::new(self, name, &[], &[val_type_ref(type_id)]);
         let _ = code
             .extend_instructions(self)
@@ -303,16 +437,14 @@ impl<'a> Generator<'a> {
         code.finish(self)
     }
 
-    /// The function that reads the value of `once`, which an earlier program
+    /// The function that reads the value of `global`, which an earlier program
     /// computed.
-    fn code_read_once(&mut self, name: &EcoString, once: &Once, type_id: TypeId) -> FunctionId {
-        let (global, _) = self.wasm_module.add_import_global(
-            SESSION_MODULE,
-            &once.name(),
-            val_type_ref_nullable(type_id),
-            true,
-            false,
-        );
+    fn code_read_once(
+        &mut self,
+        name: &EcoString,
+        global: GlobalId,
+        type_id: TypeId,
+    ) -> FunctionId {
         let mut code = Function::new(self, name, &[], &[val_type_ref(type_id)]);
         let _ = code.extend_instructions(self).global_as_non_null(global);
         code.finish(self)
@@ -325,7 +457,7 @@ impl<'a> Generator<'a> {
             None => self.wasm_module.tags.add(type_),
             Some(Place::First) => {
                 let tag = self.wasm_module.tags.add(type_);
-                let _ = self.wasm_module.exports.add(FAILURE_TAG, tag);
+                self.export_to_session(FAILURE_TAG.into(), tag);
                 tag
             }
             Some(Place::Later { .. }) => {

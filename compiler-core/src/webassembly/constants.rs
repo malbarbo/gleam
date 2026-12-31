@@ -18,6 +18,17 @@ pub(super) enum WasmConst {
     },
 }
 
+/// What the constant `constant` with type `type_` names, when it is a function.
+/// A function constant is an alias of the function, so a generic one is
+/// specialized by each use.
+fn constant_closure_target<'c>(
+    constant: &'c TypedConstant,
+    type_: &Arc<Type>,
+) -> Option<StaticTarget<'c>> {
+    let _ = type_.fn_types()?;
+    constant_target(constant)
+}
+
 impl<'a> Generator<'a> {
     pub(super) fn register_constants(&mut self) {
         for module_constant in &self.program.module.definitions.constants {
@@ -201,10 +212,9 @@ impl<'a> Generator<'a> {
     /// one of its closure.
     fn closure_constant(&mut self, module_constant: &TypedModuleConstant) -> GlobalId {
         let type_ = &module_constant.type_;
-        let function = self
-            .constant_function(&module_constant.value, type_)
+        let target = constant_closure_target(&module_constant.value, type_)
             .expect("function constant to name a function");
-        self.closure_of(function, type_)
+        self.closure_of_target(target, type_)
     }
 
     /// The global of `module_constant`, whose value is the constructor `name`
@@ -284,8 +294,8 @@ impl<'a> Generator<'a> {
                 ..
             } => {
                 let name = record_constant_name(name, record_constructor.as_deref());
-                if let Some(function) = self.constant_function(const_, type_) {
-                    self.push_closure_of(instructions, function, type_);
+                if let Some(target) = constant_closure_target(const_, type_) {
+                    self.push_closure_of(instructions, target, type_);
                 } else if let Some((CustomType::Enum { values }, _)) = self.custom_type(type_) {
                     let value = Self::enum_value_index(&values, name);
                     let _ = instructions.i32_const(value as i32);
@@ -306,8 +316,8 @@ impl<'a> Generator<'a> {
                 constructor,
                 ..
             } => {
-                if let Some(function) = self.constant_function(const_, type_) {
-                    self.push_closure_of(instructions, function, type_);
+                if let Some(target) = constant_closure_target(const_, type_) {
+                    self.push_closure_of(instructions, target, type_);
                     return;
                 }
                 match constructor
@@ -367,19 +377,6 @@ impl<'a> Generator<'a> {
                 panic!("invalid constants should not reach code generation")
             }
         }
-    }
-
-    /// The function that the constant `constant` names, with type `type_`. A
-    /// function constant is an alias of the function, so a generic one is
-    /// specialized by each use.
-    fn constant_function(
-        &mut self,
-        constant: &TypedConstant,
-        type_: &Arc<Type>,
-    ) -> Option<FunctionId> {
-        let _ = type_.fn_types()?;
-        let target = constant_target(constant)?;
-        Some(self.function_static_target(target, type_))
     }
 
     /// Pushes the value of the constant `name` of the module `module`, whose

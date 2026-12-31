@@ -458,7 +458,7 @@ pub fn module(
     runtime: &[RuntimeModule],
     config: &WebAssemblyConfig,
     session: Option<&Session<'_>>,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Generated, Error> {
     let assert_function = match &config.assert {
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
@@ -520,13 +520,26 @@ pub fn module(
     let javascript_host =
         config.string == WasmString::JsString || program.declares_host_functions();
     match Generator::new(&program, config, session, javascript_host).compile()? {
-        Some(wasm) => Ok(wasm),
+        Some(generated) => Ok(generated),
         // None of the functions of the host that the program declares is
         // called, so it is generated again without the host.
         None => Ok(Generator::new(&program, config, session, false)
             .compile()?
             .expect("a program without the host")),
     }
+}
+
+/// A program that `module` generated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Generated {
+    pub wasm: Vec<u8>,
+    /// The names of the exports that a later program of the session can import
+    /// from the module `repl`.
+    pub exports: Vec<EcoString>,
+    /// Whether the program computes a value of the session or sets the global, so
+    /// a later program can call its code, even without an export or after it
+    /// fails.
+    pub leaves_values: bool,
 }
 
 /// The machine `Int` of a program whose `Int` is `int`, see `ints`.
@@ -583,6 +596,13 @@ struct Generator<'a> {
     failures: Failures,
     /// The global of `global_get` and `global_set`, see `global`.
     state_global: Option<GlobalId>,
+    /// The names of what the program exports to the later ones of its session.
+    session_exports: Vec<EcoString>,
+    /// The closures of `closure_of_target` in a session, by name.
+    session_closures: IndexMap<EcoString, GlobalId>,
+    /// Whether the program can leave a value to the later ones of its session,
+    /// see `generate_session_closures`.
+    leaves_values: bool,
     /// With `stack_overflow = "fail"`, see `stack`.
     stack_depth: Option<stack::StackDepth>,
     /// With `check_interrupt`, see `interrupt`.
@@ -665,6 +685,9 @@ impl<'a> Generator<'a> {
             context: FunctionContext::outside(&program.module.name),
             failures: Failures::default(),
             state_global: None,
+            session_exports: vec![],
+            session_closures: IndexMap::new(),
+            leaves_values: false,
             stack_depth: None,
             interrupt_check: None,
             lines: call_lines.then(lines::LineRecords::default),
@@ -687,7 +710,7 @@ impl<'a> Generator<'a> {
     /// The WebAssembly module, or `None` when it was generated for a
     /// JavaScript host, guessed from the functions of the host that the
     /// program declares, but the program does not call any.
-    fn compile(mut self) -> Result<Option<Vec<u8>>, Error> {
+    fn compile(mut self) -> Result<Option<Generated>, Error> {
         let start = self.generate()?;
         if self.javascript_host
             && !matches!(self.base.string, StringType::Js(_))
@@ -705,7 +728,11 @@ impl<'a> Generator<'a> {
             .linker
             .link(&mut self.wasm_module, self.session.map(|s| s.place));
         liveness::clear_dead_locals(&mut self.wasm_module);
-        Ok(Some(link::emit(&mut self.wasm_module, link)))
+        Ok(Some(Generated {
+            wasm: link::emit(&mut self.wasm_module, link),
+            exports: self.session_exports,
+            leaves_values: self.leaves_values,
+        }))
     }
 
     fn generate(&mut self) -> Result<FunctionId, Error> {
@@ -722,11 +749,13 @@ impl<'a> Generator<'a> {
         self.export_enum_values();
         self.register_constants();
         self.generate_functions();
+        self.generate_session_state();
         self.generate_shared_functions();
         self.generate_computed_value();
         let constants = self.code_constants();
         self.generate_command_start();
         let start = self.code_start(constants);
+        self.generate_session_closures();
         // The constants that the functions read are created with them, before
         // the function of the constants, see `code_constants`.
         assert!(

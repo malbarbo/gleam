@@ -9,8 +9,9 @@ use super::{
     failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
 };
 use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
-use crate::webassembly::{Error, Once, Place, Session};
+use crate::webassembly::{Error, Generated, Once, Place, Session};
 use pretty_assertions::assert_eq;
+use std::collections::HashSet;
 
 /// Runs the programs in order. A program that ends with an exit code other
 /// than 0 publishes nothing, and the next one runs. A write to the descriptor 9
@@ -58,9 +59,9 @@ for (const path of process.argv.slice(2)) {
 }
 "#;
 
-pub(super) const VALUES: &str = "values";
+const VALUES: &str = "values";
 
-pub(super) fn values() -> Once {
+fn values() -> Once {
     Once {
         module: VALUES.into(),
         function: "values".into(),
@@ -76,17 +77,17 @@ pub(super) fn config() -> WebAssemblyConfig {
 
 /// The program with the main module `main`, which can import the module `name`
 /// with the source `source`.
-fn program(module: (&str, &str), main: &str, session: &Session<'_>) -> Result<Vec<u8>, Error> {
+fn program(module: (&str, &str), main: &str, session: &Session<'_>) -> Result<Generated, Error> {
     program_with(&config(), module, main, session)
 }
 
 /// Like `program`, with the configuration `config`.
-pub(super) fn program_with(
+fn program_with(
     config: &WebAssemblyConfig,
     (name, source): (&str, &str),
     main: &str,
     session: &Session<'_>,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Generated, Error> {
     let mut deps = failure_modules();
     deps.push((TEST_PACKAGE, name, source));
     let lines = all_line_numbers(main, &deps);
@@ -95,7 +96,7 @@ pub(super) fn program_with(
 }
 
 /// The first program of a session, which computes `values`.
-fn first(values_module: &str, main: &str) -> Result<Vec<u8>, Error> {
+fn first(values_module: &str, main: &str) -> Result<Generated, Error> {
     first_with(&config(), values_module, main)
 }
 
@@ -104,7 +105,7 @@ fn first_with(
     config: &WebAssemblyConfig,
     values_module: &str,
     main: &str,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Generated, Error> {
     let session = Session {
         place: Place::First,
         shared: &[],
@@ -128,21 +129,45 @@ fn run_with(
     first_main: &str,
     mains: &[&str],
 ) -> WasmOutput {
-    let session = Session {
-        place: Place::Later {
-            computed: &[values()],
-        },
-        shared: &[],
-        computes: None,
-    };
-    let programs = std::iter::once(first_with(config, values_module, first_main))
-        .chain(
-            mains
-                .iter()
-                .map(|main| program_with(config, (VALUES, values_module), main, &session)),
-        )
-        .map(|wasm| wasm.expect("wasm codegen failed"));
-    run_programs(programs)
+    run_programs(programs_of_values(config, values_module, first_main, mains))
+}
+
+/// The programs of `run`.
+pub(super) fn programs_of_values(
+    config: &WebAssemblyConfig,
+    values_module: &str,
+    first_main: &str,
+    mains: &[impl AsRef<str>],
+) -> Vec<Vec<u8>> {
+    let first = first_with(config, values_module, first_main).expect("wasm codegen failed");
+    programs_after(first, mains, |main, place| {
+        let session = Session {
+            place,
+            shared: &[],
+            computes: None,
+        };
+        program_with(config, (VALUES, values_module), main, &session)
+    })
+}
+
+/// The program `first` and one for each of `mains`, which `generate` gives. Each
+/// one can import what the ones before it export.
+fn programs_after(
+    first: Generated,
+    mains: &[impl AsRef<str>],
+    generate: impl Fn(&str, Place<'_>) -> Result<Generated, Error>,
+) -> Vec<Vec<u8>> {
+    let mut exported = HashSet::from_iter(first.exports);
+    let mut programs = vec![first.wasm];
+    for main in mains {
+        let place = Place::Later {
+            exported: &exported,
+        };
+        let program = generate(main.as_ref(), place).expect("wasm codegen failed");
+        exported.extend(program.exports);
+        programs.push(program.wasm);
+    }
+    programs
 }
 
 /// Runs the programs in order.
@@ -166,7 +191,7 @@ pub(super) fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmO
     output.into()
 }
 
-const READ: &str = "import values pub fn main() { values.values() }";
+pub(super) const READ: &str = "import values pub fn main() { values.values() }";
 
 #[test]
 fn value_of_each_kind_of_type() {
@@ -301,8 +326,7 @@ pub fn main() {
     assert_eq!(output.stderr.matches("computed").count(), 2);
 }
 
-/// The value with the type left open is read, and each other type evaluates
-/// the body again.
+/// The value is computed once for each type, by the first program that reads it.
 #[test]
 fn value_with_an_open_type() {
     let values = r#"pub fn values() { echo "computed" #(1, [], fn(x) { x }) }"#;
@@ -329,9 +353,9 @@ pub fn main() {
   assert [strings().2("a"), ..strings().1] == ["a"]
 }
 "#;
-    let output = run(values, READ, &[types]);
+    let output = run(values, READ, &[types, types]);
     assert!(output.status.success(), "{}", output.stderr);
-    assert_eq!(output.stderr.matches("computed").count(), 5);
+    assert_eq!(output.stderr.matches("computed").count(), 3);
 }
 
 #[test]
@@ -346,7 +370,8 @@ pub fn memory() { [] }
 pub fn main() { Nil }
 "#,
     )
-    .expect("wasm codegen failed");
+    .expect("wasm codegen failed")
+    .wasm;
     let mut names: Vec<_> = wasm_exports(&wasm)
         .into_iter()
         .map(|(name, ..)| name)
@@ -354,7 +379,14 @@ pub fn main() { Nil }
     names.sort();
     assert_eq!(
         names,
-        ["failure", "memory", "run", "stack_pointer", "values.values"]
+        [
+            "failure",
+            "memory",
+            "run",
+            "stack_pointer",
+            "state",
+            "values.values"
+        ]
     );
     let modules: Vec<_> = wasm_function_imports(&wasm)
         .into_iter()
@@ -371,7 +403,9 @@ fn exports_of_each_place() {
         module: SHARED.into(),
         function: "once".into(),
     };
-    let later = Place::Later { computed: &[] };
+    let later = Place::Later {
+        exported: &HashSet::new(),
+    };
     for (place, computes, expected) in [
         (
             Place::First,
@@ -380,6 +414,7 @@ fn exports_of_each_place() {
                 "memory",
                 "stack_pointer",
                 "failure",
+                "state",
                 "shared.one",
                 "shared.two",
                 "shared.once",
@@ -392,6 +427,7 @@ fn exports_of_each_place() {
                 "memory",
                 "stack_pointer",
                 "failure",
+                "state",
                 "shared.one",
                 "shared.two",
             ],
@@ -404,9 +440,12 @@ fn exports_of_each_place() {
             shared: &functions,
             computes,
         };
-        assert_eq!(session.exports(), expected);
-        let wasm =
-            program((SHARED, deps), "pub fn main() { 1 }", &session).expect("wasm codegen failed");
+        let Generated {
+            wasm,
+            mut exports,
+            leaves_values,
+        } = program((SHARED, deps), "pub fn main() { 1 }", &session).expect("wasm codegen failed");
+        assert_eq!(leaves_values, computes.is_some());
         let mut names: Vec<_> = wasm_exports(&wasm)
             .into_iter()
             .map(|(name, ..)| name)
@@ -418,6 +457,8 @@ fn exports_of_each_place() {
         let mut expected = expected.to_vec();
         expected.sort();
         assert_eq!(names, expected);
+        exports.sort();
+        assert_eq!(exports, expected);
     }
 }
 
@@ -491,18 +532,16 @@ fn shared(functions: &[&str]) -> Vec<WasmFunction> {
 /// The `main` of the first one does nothing, and does not import the module.
 fn sharing(shared_module: &str, functions: &[&str], mains: &[&str]) -> Vec<Vec<u8>> {
     let functions = shared(functions);
-    let session = |place| Session {
-        place,
-        shared: &functions,
-        computes: None,
+    let generate = |main: &str, place: Place<'_>| {
+        let session = Session {
+            place,
+            shared: &functions,
+            computes: None,
+        };
+        program((SHARED, shared_module), main, &session)
     };
-    let later = session(Place::Later { computed: &[] });
-    std::iter::once(("pub fn main() { Nil }", session(Place::First)))
-        .chain(mains.iter().map(|main| (*main, later)))
-        .map(|(main, session)| {
-            program((SHARED, shared_module), main, &session).expect("wasm codegen failed")
-        })
-        .collect()
+    let first = generate("pub fn main() { Nil }", Place::First).expect("wasm codegen failed");
+    programs_after(first, mains, generate)
 }
 
 /// The names of the functions of `wasm` that are of the module `shared`.
@@ -867,4 +906,154 @@ pub fn main() {
     let output = run_programs(with_memory(&["grow"], &[main, main]));
     assert_success(&output);
     assert_eq!(output.stdout, "okok");
+}
+
+/// The module of `values` in the tests of the equality of functions.
+const FUNCTIONS: &str = r#"
+pub type W { W(Int) }
+pub type P(a) { P(value: a) }
+
+@external(webassembly, "builtins", "inspect")
+pub fn show(value: a) -> String
+@external(webassembly, "builtins", "inspect")
+pub fn show_again(value: a) -> String
+
+pub fn inc(x: Int) { x + 1 }
+pub fn dec(x: Int) { x - 1 }
+pub fn id(x: a) -> a { x }
+pub fn make() { fn(x: Int) { x } }
+pub const constant = #(inc, W)
+"#;
+
+fn functions(values: &str) -> String {
+    format!("{FUNCTIONS} pub fn values() {{ {values} }}")
+}
+
+/// The function of a module, a constructor and an external are the same in
+/// every program, and each evaluation of an `fn` is another function.
+#[test]
+fn functions_are_equal_between_programs() {
+    let values = functions("#(inc, dec, W, P, id, show, make(), #(id, 1), constant, [inc])");
+    let main = r#"
+import values.{type P, P, W, constant, dec, id, inc, make, show, show_again}
+
+const local = inc
+
+fn equal(a: a, b: a) { a == b }
+
+pub fn main() {
+  let #(f_inc, f_dec, w, p, f_id, f_show, made, #(id_again, _), pair, list) =
+    values.values()
+  assert equal(f_inc, inc) && equal(f_inc, local) && equal(list, [inc])
+  assert equal(pair, constant) && equal(pair, #(inc, W))
+  assert equal(f_dec, dec) && !equal(f_inc, dec) && !equal(f_dec, inc)
+  assert equal(w, W) && !equal(w, fn(x) { W(x) })
+  let p: fn(Int) -> P(Int) = p
+  assert equal(p, P)
+  let f_id: fn(Int) -> Int = f_id
+  assert equal(f_id, id) && !equal(f_id, inc)
+  let id_again: fn(String) -> String = id_again
+  assert equal(id_again, id)
+  let f_show: fn(Int) -> String = f_show
+  assert equal(f_show, show) && equal(f_show, show_again)
+  assert equal(made, made) && !equal(made, make())
+  assert f_inc(1) == 2 && w(1) == W(1) && p(1) == P(1) && f_show(1) == "1"
+}
+"#;
+    let output = run(&values, READ, &[main, main]);
+    assert_success(&output);
+}
+
+/// The value of `let k = fn(x) { x }` at one type is the same in every program.
+#[test]
+fn function_with_an_open_type_is_equal_to_itself() {
+    let main = r#"
+import values
+
+@external(webassembly, "builtins", "Dynamic")
+type Dynamic
+@external(webassembly, "builtins", "global_get")
+fn global_get() -> Dynamic
+@external(webassembly, "builtins", "global_set")
+fn global_set(value: Dynamic) -> Nil
+@external(webassembly, "builtins", "dynamic_cast")
+fn cast(value: a) -> Dynamic
+
+fn int() -> fn(Int) -> Int { values.values().0 }
+fn string() -> fn(String) -> String { values.values().0 }
+
+pub fn main() {
+  assert int() == int() && string() == string()
+"#;
+    let set = format!("{main} global_set(cast(int())) }}");
+    let get = format!("{main} assert global_get() == cast(int()) }}");
+    let output = run("pub fn values() { #(fn(x) { x }) }", READ, &[&set, &get]);
+    assert_success(&output);
+}
+
+/// The global is one for the session, also for a closure of an earlier program,
+/// and a program that sets it gives its closures.
+#[test]
+fn programs_share_the_global() {
+    let values = r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+@external(webassembly, "builtins", "global_get")
+pub fn get() -> Dynamic
+@external(webassembly, "builtins", "global_set")
+fn global_set(value: Dynamic) -> Nil
+@external(webassembly, "builtins", "dynamic_cast")
+pub fn cast(value: a) -> Dynamic
+
+pub fn set(value: Dynamic) -> Nil { global_set(value) }
+pub fn inc(x: Int) { x + 1 }
+pub fn values() { #(set, get) }
+"#;
+    let set = "import values pub fn main() { values.set(values.cast(values.inc)) }";
+    let get = r#"
+import values
+
+pub fn main() {
+  assert values.get() == values.cast(values.inc)
+  let #(set, get) = values.values()
+  set(values.cast(1))
+  assert values.get() == values.cast(1)
+  values.set(values.cast(2))
+  assert get() == values.cast(2)
+}
+"#;
+    let output = run(values, READ, &[set, get]);
+    assert_success(&output);
+}
+
+/// Only a program that can leave a closure to the later ones exports it, and
+/// only when no other one did.
+#[test]
+fn closures_that_a_program_exports() {
+    let functions = functions("#(inc)");
+    let main = "import values fn call(f: fn(Int) -> Int) { [f] }
+        pub fn main() { call(values.inc) call(values.dec) }";
+    let first = first(&functions, READ).expect("wasm codegen failed");
+    let inc = "fn values.inc: fn(Int) -> Int";
+    assert!(first.exports.iter().any(|name| name == inc));
+    let exported = HashSet::from_iter(first.exports);
+    let once = Once {
+        module: VALUES.into(),
+        function: "again".into(),
+    };
+    let module = format!("{functions} pub fn again() {{ #(inc, dec) }}");
+    let generate = |computes| {
+        let session = Session {
+            place: Place::Later {
+                exported: &exported,
+            },
+            shared: &[],
+            computes,
+        };
+        program((VALUES, &module), main, &session).expect("wasm codegen failed")
+    };
+    assert_eq!(generate(None).exports, [""; 0]);
+    let mut exports = generate(Some(&once)).exports;
+    exports.sort();
+    assert_eq!(exports, ["fn values.dec: fn(Int) -> Int", "values.again"]);
 }

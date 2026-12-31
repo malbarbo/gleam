@@ -463,7 +463,7 @@ impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
     ) -> Result<()> {
         let name = format!("{}.wasm", module.name);
         let path = self.output_directory.join(&name);
-        let output = webassembly::module(
+        let generated = webassembly::module(
             &module.ast,
             all_modules,
             all_line_numbers,
@@ -484,7 +484,7 @@ impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
             }
         })?;
         tracing::debug!(name = ?name, "Generated WebAssembly module");
-        writer.write_bytes(&path, &output)?;
+        writer.write_bytes(&path, &generated.wasm)?;
 
         if self.config.opt_level.is_enabled() {
             self.run_wasm_opt(writer, &path)?;

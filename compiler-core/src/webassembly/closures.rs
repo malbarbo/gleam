@@ -120,14 +120,14 @@ impl<'a> Generator<'a> {
         self.closure_global(code, &closure)
     }
 
-    /// Pushes the closure of `closure_of`.
+    /// Pushes the closure of the function `target` used with type `type_`.
     pub(super) fn push_closure_of(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
-        function: FunctionId,
+        target: StaticTarget<'_>,
         type_: &Arc<Type>,
     ) {
-        let closure = self.closure_of(function, type_);
+        let closure = self.closure_of_target(target, type_);
         let _ = instructions.global_get(closure);
     }
 
