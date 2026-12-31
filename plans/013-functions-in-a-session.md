@@ -18,19 +18,29 @@ the export side in a copy. It found that only a `let` has to publish, the cases 
 the dict, the set, the file of the user and the `assert`, and that a time of CPU
 is too noisy for the limit of the cost.
 
-In a program, a function without captures that is used as a value has one
-closure, and `==` and the hash take closures by reference, so `add == add` is
-`True`. In a session, such as `sgleam repl`, each input is a program with closures of its
-own, so a function that an earlier input kept is not equal to itself:
+The user then chose, on the same day, that each evaluation of an `fn` makes a new
+function, as on JavaScript, and that the state of `gleam/wasm/global` is one for
+the session. The design changed for it after the review: an `fn` no longer has a
+name, and a value of a session is computed once for each type. A prototype of these
+two, without the import and the export, ran in a copy.
+
+In a program, a function of a module that is used as a value has one closure, and
+`==` and the hash take closures by reference, so `add == add` is `True`. In a
+session, such as `sgleam repl`, each input is a program with closures of its own,
+so a function that an earlier input kept is not equal to itself:
 
 ```gleam
 let f = add
 f == add // False
 ```
 
-This plan makes the programs of a session share the closure of a function, so
-`==` gives in a session what it gives in one program. It changes this compiler
-and the REPL of sgleam (`engine/src/webassembly/repl.rs` there).
+An `fn` is the other way around: one without captures has a single closure too, so
+two evaluations of it are equal, which they are not on JavaScript nor on Erlang.
+
+This plan gives one rule to both. A function with a name, of a module or a
+constructor, is one in the whole session. Each evaluation of an `fn` makes a new
+function. It changes this compiler and the REPL of sgleam
+(`engine/src/webassembly/repl.rs` there).
 
 ## What happens today
 
@@ -52,13 +62,25 @@ earlier input.
 | `i == id`, with `id` generic and `i: fn(Int) -> Int` | True | False | True |
 | `a == k`, after `let k = fn(x) { x }` and `let a: fn(Int) -> Int = k` | True | False | True |
 | `w == W`, after `let w = W`, a constructor | False | False | True |
-| `q == p()`, after `let q = p()`, where `p` returns an `fn` without captures | False | False | True |
+| `q == p()`, after `let q = p()`, where `p` returns an `fn` without captures | False | False | False |
 | `old == add`, after `add` was defined again | False | False | False |
 | `g == h`, after `let h = g` | True | True | True |
 
-In one program, `W == W` and `p() == p()` are already `True`, and two `fn`s
-written in two places, or two closures with captures, are different. This does
-not change.
+In one program, run on 2026-12-31 with gleam 1.19.2 for JavaScript and Erlang:
+
+| Comparison | JavaScript | Erlang | today | with this plan |
+|---|---|---|---|---|
+| `inc == inc` | True | True | True | True |
+| `f == f`, after `let f = p(inc)` | True | True | True | True |
+| `p(inc) == p(inc)`, where `p` returns an `fn` without captures | False | False | True | False |
+| `p(inc) == p(dec)`, with the same `p` | False | False | False | False |
+| `q(inc) == q(inc)`, where `q` returns an `fn` with captures | False | False | False | False |
+| two equal `fn`s in two places | False | False | False | False |
+| `W == W`, a constructor | False | False | True | True |
+
+`p(inc) == p(inc)` and `p(inc) == p(dec)` differ today only because `p` is
+specialized by the code of its argument, which should not show. A constructor has a
+name, as a function of a module, so it stays equal to itself.
 
 The mock of `sgleam/random` compares its items with `==`, so one made in an
 input refuses a right call of another input when the items have functions.
@@ -66,59 +88,53 @@ input refuses a right call of another input when the items have functions.
 ## Design
 
 A closure that programs share has a **name** that is the same in every program
-of the session, and that two functions that behave in different ways never
-have. A program that computes a `let` publishes its closures under their names,
-and the later programs import them.
+of the session, and that two functions never share. A program that computes a
+`let` publishes its closures under their names, and the later programs import
+them.
 
-1. **The name.** Each one has a module, always written, and the qualified name of
-   the type that the function is used with, as a generic function has one closure
-   for each type.
-   - A function of a module, or a constructor: its module and its name.
-   - An `fn` without captures, or a local function without them: the module, the
-     name and the type of the module function that it is in, and its location. A
-     generic function has one code for each type, and its variables may not be in
-     the type of the `fn`: with `fn g(_: a) { fn() { .. } }`, `g(1)` and `g("s")`
-     are two functions of one type. `FunctionContext` gets this name, as the
-     counter of `SpecializationId` differs between programs.
-   - An external: the builtin, or the module and the function of the host, that it
-     resolves to, as two externals of one builtin have one closure.
-
-   A definition of the REPL is in a module of its own, and the number of an input
-   is spent before it runs, so a function defined again has another name. The names
-   go to the module `repl` with a prefix of their own.
-2. **One closure for each name.** An `fn` in a function specialized by the code of
-   its arguments has a code for each specialization, but it has no captures, so
-   all of them do the same. `closures.globals` finds the closure of a visible
-   function by its name and not by its code. This also changes a program without a
-   session: with `fn p(f) { let _ = f(1) fn(x) { x } }`, `p(inc) == p(dec)` is
-   `False` today, and becomes `True`, as it is without the specialization, which
-   the header of `specialization.rs` promises.
-3. **What has no name.** The closures that the compiler makes for itself
+1. **The name.** The module, always written, the function or the constructor, and
+   the qualified name of the type that it is used with, as a generic function has
+   one closure for each type. For an external, the builtin, or the module and the
+   function of the host, that it resolves to, as two externals of one builtin have
+   one closure. A definition of the REPL is in a module of its own, and the number
+   of an input is spent before it runs, so a function defined again has another
+   name. The names go to the module `repl` with a prefix of their own.
+2. **An `fn` has no name.** Each evaluation makes a closure with `struct.new`, also
+   without captures. A local function that is used as a value has the closure that
+   its definition makes, as one with captures has today, so `f == f` is `True`. The
+   code of the `fn` is still known, so the specialization and the direct calls do
+   not change.
+3. **A value is computed once for each type.** `let k = fn(x) { x }` has an open
+   type, and today only the value with the type left open is kept: each read at
+   another type computes it again. With item 2, `k` at `Int` would not be equal to
+   itself. So `function_computed_once` keeps the value of each type, under the name
+   of `Once` with the type, and a program that computes one publishes it.
+4. **What else has no name.** The closures that the compiler makes for itself
    (`dynamic.rs`, `host.rs` and `start.rs`), and the functions of the runtime. The
    visible ones come from `expressions.rs`, `constants.rs` and
    `local_functions.rs`. When both use one function, the closure gets its name when
    the visible use asks for it.
-4. **The import and the export.** If an earlier program published the name, the
+5. **The import and the export.** If an earlier program published the name, the
    global is an import, one for each name, immutable and not null. If not, the
    program defines it as today, and exports it when it computes a value of the
-   session (`Session::computes`) or reaches `global_set`, as nothing else of a
+   session, of any type, or reaches `global_set`, as nothing else of a
    program reaches a later one. The code of an imported function is still
    generated, as the direct calls and the specialization use it, and what nothing
    calls goes away in `gc::run`. Only the adapter is not made; `insert_returned`,
    which `function_closure_adapter` calls, has to stay.
-5. **The state of `gleam/wasm/global`.** An imported closure runs in the program
+6. **The state of `gleam/wasm/global`.** An imported closure runs in the program
    that made it, and each program has its own `_global`. A call through the
    closure would then see another state than a direct call. The first program
    exports `_global` and the others import it, as the stack pointer. So
    `global.set` of an input is seen by the next ones, which it is not today.
-6. **What `module` returns.** The names that a program exports are known only after
+7. **What `module` returns.** The names that a program exports are known only after
    the generation, so `module` returns them with the bytes. `Place::Later`
    receives the ones that the earlier programs published.
-7. **sgleam.** `Generator` keeps the published names, as it keeps `computed`, and
+8. **sgleam.** `Generator` keeps the published names, as it keeps `computed`, and
    adds the ones of a program after it ends well. srepl can also have the names of
    a program that returned and was interrupted. The next program publishes them
    again, which srepl allows.
-8. **The shared functions** run in the first program, which publishes no closure.
+9. **The shared functions** run in the first program, which publishes no closure.
    So a shared function can not hand a function value to another program, nor keep
    one. None of sgleam does, and the header of `webassembly/session.rs` says it.
 
@@ -128,13 +144,21 @@ written for this target can do it.
 
 ## What it costs
 
-Nothing for an input that is not a `let`, except an import for each function that
-an earlier `let` published and that it uses as a value. A `let` gets an export for
-each function that it uses as a value, and it already stays loaded with its lines,
-as it exports its value.
+A `let` gets an export for each named function that it uses as a value, and the
+later inputs an import for each of those that they use. A `let` already stays
+loaded with its lines, as it exports its value. An input that is the first to read
+an open value at a type exports it, so it stays loaded too, which it does not
+today.
 
-A copy that only exported, in a release build, gave 20 to 100 bytes more in a
-usual input and 604 in one with an image. In sessions of 20 and 320 inputs, the
+An `fn` without captures that is used as a value allocates. The least CPU time of
+5 runs of sgleam, in a release build without LTO on a loaded machine, with the
+start of the program, before and with the prototype: 5,000,000 evaluations of an
+`fn` that is kept, 0.40 and 0.48 s, about 17 ns each; `list.map`, `list.filter`
+and `list.fold` of 20 numbers, 30,000 times, 0.22 and 0.22 s; `list.sort` of 50
+numbers, 5,000 times, 0.20 and 0.17 s, which is noise.
+
+A copy that only exported the closures, in a release build, gave 20 to 100 bytes
+more in a usual input and 604 in one with an image. In sessions of 20 and 320 inputs, the
 memory changed less than its noise. The CPU of `i + 1`, which exports nothing,
 went from 4.2 to 3.5 ms between two builds, so the time says nothing about a cost
 of 10%. The import and the page were not measured.
@@ -147,6 +171,10 @@ grows more than 10%, the work stops and the numbers go to the user.
 
 ## Options
 
+- **One closure for each place of an `fn`.** The reviewed draft gave it a name,
+  with its place, its type, and the function that it is in and its type. `==` would
+  differ from JavaScript and Erlang, and a mistake in the name would call the wrong
+  code.
 - **An import from the first program that used the function** (chosen). It is the
   mechanism of `Once`, it costs nothing in a program without a session, and `==`
   is still one instruction.
@@ -165,31 +193,29 @@ grows more than 10%, the work stops and the numbers go to the user.
   programs is two functions, so it solves nothing.
 - **An error for `==` of functions of two programs.** The type says only that it
   is a function, and not where it was made, so the compiler can not refuse it, and
-  the program would have to carry the identity of the second option to fail.
+  the program would have to carry the identity in each closure to fail.
 
 ## Steps
 
-1. Tests of the compiler with two programs, seen failing: the table above, a
-   closure in a constant, names that must differ (two types, two locations, `g(1)`
-   and `g("s")`, a function defined again), two externals of one builtin, and
-   `global.set` followed by `global.get` through a closure. One program:
-   `p(inc) == p(dec)`.
-2. The name of a closure, and one closure for each name.
-3. The state of `gleam/wasm/global` in the first program.
-4. What `module` returns, the export and the import.
-5. sgleam: the published names, the tests of the table in
+1. Tests of the compiler, seen failing. Two programs: the table of the session, a
+   closure in a constant, names that must differ (two types, a function defined
+   again), two externals of one builtin, `global.set` followed by `global.get`
+   through a closure, and an open value read at one type by two programs. One
+   program: the second table.
+2. A new closure for each evaluation of an `fn`. Two tests change with the rule:
+   `function_values_are_shared_singletons`, and `value_with_an_open_type` in step 3,
+   which counts 3 computations and not 5. The other 863 pass with the prototype.
+3. The value of a session for each type.
+4. The name of a closure, and the state of `gleam/wasm/global` in the first program.
+5. What `module` returns, the export and the import.
+6. sgleam: the published names, the tests of the table in
    `engine/tests/webassembly_repl.rs`, a program that fails after it used a
    function, and one session in `cli/tests/cli.rs`, which `make test-wasm-cli` also
    runs on the engine of the page.
-6. The measurements.
-7. The item "A function is not equal to itself in two programs of a session" of
+7. The measurements.
+8. The item "A function is not equal to itself in two programs of a session" of
    `PENDING.md`, and the headers of `webassembly/session.rs`,
    `webassembly/closures.rs` and `webassembly/global.rs`.
 
 The compiler is pushed before sgleam, whose `Cargo.lock` names its commit. srepl
 and swasm do not change.
-
-## Decisions for the user
-
-- The state of `gleam/wasm/global` goes from an input to the next (item 5).
-- `p(inc) == p(dec)` changes also in a program without a session (item 2).
