@@ -424,7 +424,10 @@ impl Checks<'_> {
                         type_: type_.clone(),
                     });
                 }
-                variant => self.literal(variant),
+                variant @ (ValueConstructorVariant::LocalVariable { .. }
+                | ValueConstructorVariant::ModuleConstant { .. }
+                | ValueConstructorVariant::ModuleFn { .. }
+                | ValueConstructorVariant::Record { .. }) => self.literal(variant),
             },
             Constant::Tuple { elements, .. } => {
                 for element in elements {
