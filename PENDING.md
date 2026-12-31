@@ -84,11 +84,6 @@ What is open, one line each, with where its detail lives.
   representation could do.
 - **The product of large numbers is quadratic**: 7 times the time of Erlang
   with 10000 bits, by `benchmark/webassembly/large/`. Karatsuba would be a plan.
-- **A Stop waits for the runtime with `int = "big"`**: `check_interrupt` does not
-  count its functions, so the text or the parse of a number near the limit of
-  4194240 bits runs to the end, from 4 to 24 s (`plans/done/012`).
-- **sgleam with `int = "big"`**: a plan of its own, after measuring WAMR, which
-  may be slow on `i31ref`.
 
 ## Bugs
 

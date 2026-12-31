@@ -41,6 +41,19 @@ fn to_base_string(value: Int, base: Int) -> String
 @external(webassembly, "builtins", "int_parse")
 fn parse(text: String, base: Int) -> Result(Int, Nil)
 
+@external(webassembly, "builtins", "hash")
+fn hash(value: a) -> Int
+
+@external(webassembly, "builtins", "int_to_float")
+fn to_float(value: Int) -> Float
+
+/// Calls `run` twice with a number whose shift asks once.
+fn reads_a_large_one(run: fn(Int) -> a) -> a {
+  let x = shift(1, 64_000)
+  let _ = run(x)
+  run(x)
+}
+
 /// 2 to the `n` digits.
 fn sevens(n: Int) -> String {
   case n {
@@ -149,8 +162,8 @@ fn assert_each_stops(config: &WebAssemblyConfig, calls: &[&str]) {
 }
 
 /// Each operation of the first ones asks by itself, in its passes over the
-/// digits. The sum and the last text ask once, after one or two shifts, which do
-/// too.
+/// digits. The other ones ask once in each call, after one or two shifts, which
+/// do too.
 #[test]
 fn an_operation_of_large_numbers_asks() {
     let config = WebAssemblyConfig {
@@ -168,6 +181,13 @@ fn an_operation_of_large_numbers_asks() {
             "parse(sevens(12), 10)",
             "shift(1, 64_000) + shift(1, 64_000)",
             "to_base_string(shift(shift(1, 64_000), 1), 16)",
+            "reads_a_large_one(fn(x) { x % 7 })",
+            "reads_a_large_one(fn(x) { x < x })",
+            // Not of `x` and itself, which is equal without a look at the digits.
+            "shift(1, 64_000) == shift(1, 64_000)",
+            "reads_a_large_one(hash)",
+            "reads_a_large_one(to_float)",
+            "reads_a_large_one(fn(x) { <<x:64_000>> })",
         ],
     );
 }

@@ -52,11 +52,15 @@ impl Generator<'_> {
     }
 
     /// `(Int) -> Nil`: counts as many functions as the argument, which is not
-    /// negative and fits in 31 bits.
+    /// negative and fits in 31 bits. It does nothing without `check_interrupt`.
     pub(super) fn code_interrupt_count(&mut self) -> FunctionId {
-        let InterruptCheck { left, check } = self.interrupt_check();
         let count = self.wasm_local(self.base.int.val_type());
         let mut function = Function::new(self, "_interrupt_count", &[count], &[ValType::I32]);
+        if !self.config.check_interrupt {
+            let _ = function.extend_instructions(self).nil_const();
+            return function.finish(self);
+        }
+        let InterruptCheck { left, check } = self.interrupt_check();
         let _ = function
             .extend_instructions(self)
             .global_get(left)

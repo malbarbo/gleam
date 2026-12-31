@@ -306,7 +306,8 @@ impl<'a> Generator<'a> {
                 .ref_cast_non_null(HeapType::Concrete(big));
             return true;
         }
-        // Its argument is a variable, so it does not have to be computed.
+        // Without the call of an empty function in each pass. The argument is a
+        // number of digits, which has no effect.
         if builtin == B::InterruptCount && !self.config.check_interrupt {
             let _ = instructions.nil_const();
             return true;

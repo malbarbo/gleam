@@ -118,8 +118,9 @@ fn leading_zeros(value: Int) -> Int
 
 /// Counts as the start of `count` functions of the program, which asks for a
 /// Stop from time to time, see `interrupt.rs`. An operation counts the digits of
-/// its result, and one with a loop of passes over the digits, which can take
-/// seconds, also counts them in each pass.
+/// its result, in `normal`, and one with a loop of passes over the digits, which
+/// can take seconds, counts them in each pass. A pass over an operand counts by
+/// itself when the result can be small.
 @external(webassembly, "builtins", "interrupt_count")
 fn interrupt_count(count: Int) -> Nil
 
@@ -168,10 +169,15 @@ pub fn integer_compare(a: Integer, b: Integer) -> Int {
 pub fn integer_hash(value: Integer) -> Int {
   case big(value) {
     Medium(value) -> value
-    Large(negative: True, digits:) ->
-      hash_digits(digits, digits_size(digits), 1)
-    Large(negative: False, digits:) ->
-      hash_digits(digits, digits_size(digits), 0)
+    Large(negative:, digits:) -> {
+      let size = digits_size(digits)
+      interrupt_count(size)
+      let sign = case negative {
+        True -> 1
+        False -> 0
+      }
+      hash_digits(digits, size, sign)
+    }
   }
 }
 
@@ -333,6 +339,7 @@ pub fn integer_write(
       case big(value) {
         Medium(value) -> bit_array_write_int(bytes, at, value, size, little)
         Large(negative:, digits:) -> {
+          interrupt_count(digits_size(digits))
           // The last digit has only copies of the sign.
           let digits = resized(digits, digits_size(digits) + 1)
           write_digits(bytes, at, signed(negative, digits), size, little)
@@ -579,7 +586,10 @@ fn compare(a: Int, b: Int) -> Int {
 fn compare_digits(xs: Digits, ys: Digits) -> Int {
   let size = digits_size(xs)
   case compare(size, digits_size(ys)) {
-    0 -> compare_digits_from(xs, ys, size - 1)
+    0 -> {
+      interrupt_count(size)
+      compare_digits_from(xs, ys, size - 1)
+    }
     order -> order
   }
 }
@@ -782,6 +792,7 @@ fn divide_into(quotient: Digits, xs: Digits, ys: Digits) -> Digits {
   case y_size {
     0 -> digits_new(0)
     1 -> {
+      interrupt_count(x_size)
       let rest = digits_new(1)
       let last = divide_by_digit(quotient, xs, digits_get(ys, 0), x_size - 1, 0)
       digits_set(rest, 0, last)
@@ -1046,6 +1057,7 @@ fn loses_bits(digits: Digits, amount: Int) -> Bool {
   let words = amount / 32
   case words < digits_size(digits) {
     True -> {
+      interrupt_count(words)
       let mask = bitwise_shift_left(1, amount % 32) - 1
       bitwise_and(digits_get(digits, words), mask) != 0
       || used(digits, words) > 0
