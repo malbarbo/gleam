@@ -5,7 +5,10 @@
 //! it has to stop, for a host that cannot stop the code by itself, as a browser.
 //! Each function counts when it starts, which is enough, as a function has no
 //! loop and a tail call starts the function again. The functions of the runtime
-//! and the ones that the compiler writes do not count.
+//! and the ones that the compiler writes do not count, but for the operations of
+//! large numbers, where one call can take seconds: they count the digits that they
+//! go through, see `interrupt_count` in
+//! `runtime/integer.gleam`.
 //!
 //! The program stops with a trap, which `failure.catch` does not catch.
 
@@ -22,7 +25,8 @@ const CALLS_PER_CHECK: i32 = 1000;
 /// What the functions of the program use to ask for a Stop.
 #[derive(Clone, Copy)]
 pub(super) struct InterruptCheck {
-    /// How many functions can start before the next call of the host.
+    /// How many functions can start before the next call of the host. It is
+    /// above 0 out of the code that counts.
     left: GlobalId,
     /// Asks the host, and traps if the program has to stop.
     check: FunctionId,
@@ -45,6 +49,29 @@ impl Generator<'_> {
             .if_(|then_| {
                 let _ = then_.call(check);
             });
+    }
+
+    /// `(Int) -> Nil`: counts as many functions as the argument, which is not
+    /// negative and fits in 31 bits.
+    pub(super) fn code_interrupt_count(&mut self) -> FunctionId {
+        let InterruptCheck { left, check } = self.interrupt_check();
+        let count = self.wasm_local(self.base.int.val_type());
+        let mut function = Function::new(self, "_interrupt_count", &[count], &[ValType::I32]);
+        let _ = function
+            .extend_instructions(self)
+            .global_get(left)
+            .local_get(count)
+            .int_to_i32()
+            .i32_sub()
+            .global_set(left)
+            .i32_const(0)
+            .global_get(left)
+            .i32_ge_s()
+            .if_(|then_| {
+                let _ = then_.call(check);
+            })
+            .nil_const();
+        function.finish(self)
     }
 
     fn interrupt_check(&mut self) -> InterruptCheck {

@@ -297,6 +297,8 @@ pub(super) enum CompilerBuiltin {
     IntShiftRightUnsigned,
     #[strum(serialize = "int_leading_zeros")]
     IntLeadingZeros,
+    #[strum(serialize = "interrupt_count")]
+    InterruptCount,
     #[strum(serialize = "global_get")]
     GlobalGet,
     #[strum(serialize = "global_set")]
@@ -349,6 +351,7 @@ impl CompilerBuiltin {
                 | CompilerBuiltin::IntLessThanUnsigned
                 | CompilerBuiltin::IntShiftRightUnsigned
                 | CompilerBuiltin::IntLeadingZeros
+                | CompilerBuiltin::InterruptCount
         )
     }
 
@@ -392,6 +395,7 @@ impl CompilerBuiltin {
             B::IntegerChecked => return (vec![BuiltinType::Integer], ext(W::CheckedInteger)),
             B::IntegerTooLarge => return (vec![], ext(W::CheckedInteger)),
             B::DigitsNew => return (vec![int().into()], ext(W::Digits)),
+            B::InterruptCount => return (vec![int().into()], nil().into()),
             B::DigitsSize => return (vec![ext(W::Digits)], int().into()),
             B::DigitsGet => return (vec![ext(W::Digits), int().into()], int().into()),
             B::DigitsSet => {
@@ -698,6 +702,7 @@ impl<'a> Generator<'a> {
             CompilerBuiltin::GlobalGet => self.code_global_get(),
             CompilerBuiltin::GlobalSet => self.code_global_set(),
             CompilerBuiltin::IntegerBig => self.code_integer_big(),
+            CompilerBuiltin::InterruptCount => self.code_interrupt_count(),
             CompilerBuiltin::IntToInteger if self.base.program_int == ProgramInt::Big => {
                 self.function_integer_from_machine()
             }

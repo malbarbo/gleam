@@ -413,6 +413,7 @@ instructions each. Its `Int` has 64 bits.
 | `int_divide_unsigned` / `int_less_than_unsigned` | `fn(Int, Int) -> Int` / `fn(Int, Int) -> Bool` | `div_u`, which traps by 0, and `lt_u` |
 | `int_shift_right_unsigned` | `fn(Int, Int) -> Int` | `shr_u`; the amount is modulo the width |
 | `int_leading_zeros` | `fn(Int) -> Int` | `clz` |
+| `interrupt_count` | `fn(Int) -> Nil` | with `check_interrupt`, counts as the start of so many functions, from 0 to 2^31 - 1; nothing without it |
 
 A function that a program declares with an `Int` receives the nearest one of 64
 bits, but `int_to_i32`, `int_to_i64` and the amounts of the shifts of `I32` and

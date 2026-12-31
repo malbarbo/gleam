@@ -116,6 +116,13 @@ fn shift_right_unsigned(value: Int, amount: Int) -> Int
 @external(webassembly, "builtins", "int_leading_zeros")
 fn leading_zeros(value: Int) -> Int
 
+/// Counts as the start of `count` functions of the program, which asks for a
+/// Stop from time to time, see `interrupt.rs`. An operation counts the digits of
+/// its result, and one with a loop of passes over the digits, which can take
+/// seconds, also counts them in each pass.
+@external(webassembly, "builtins", "interrupt_count")
+fn interrupt_count(count: Int) -> Nil
+
 // -- Functions of the compiler ------------------------------------------------
 
 /// The `Int` nearest to a value that is not small.
@@ -500,6 +507,7 @@ fn low_digits(digits: Digits) -> Int {
 /// The only form of the number of `digits`, which may end with zeros and is not
 /// too large.
 fn normal(negative: Bool, digits: Digits) -> Integer {
+  interrupt_count(digits_size(digits))
   let size = used(digits, digits_size(digits))
   case size <= 2 {
     True -> {
@@ -724,6 +732,7 @@ fn multiply_rows(
 ) -> Nil {
   case at < x_size {
     True -> {
+      interrupt_count(y_size)
       let carry = add_row(product, at, ys, 0, y_size, digits_get(xs, at), 0)
       digits_set(product, at + y_size, carry)
       multiply_rows(product, xs, x_size, ys, y_size, at + 1)
@@ -872,6 +881,7 @@ fn divide_from(
   case at < 0 {
     True -> Nil
     False -> {
+      interrupt_count(size)
       let top = digits_get(xs, at + size)
       let value = bitwise_shift_left(top, 32) + digits_get(xs, at + size - 1)
       let first = digits_get(ys, size - 1)
@@ -1212,6 +1222,7 @@ fn digit_index(count: Int, little: Bool, done: Int) -> Int {
 /// The text of the first `size` digits of `rest`, which it changes, in chunks of
 /// `chunk_length` before `text`. Each pass over the digits gives two chunks.
 fn chunks(rest: Digits, size: Int, text: List(String)) -> List(String) {
+  interrupt_count(size)
   let rests = divide_by_chunk_twice(rest, size - 1, 0, 0)
   let low = inspect(shift_right_unsigned(rests, 32))
   let high = bitwise_and(rests, digit_mask)
@@ -1287,6 +1298,7 @@ fn digit_bits(base: Int) -> Int {
 /// The text of the number of `digits`, which is not 0, in a base from 2 to 36.
 fn large_text(negative: Bool, digits: Digits, base: Int) -> String {
   let size = digits_size(digits)
+  interrupt_count(size)
   let bits = logarithm(base)
   // One more for the rest of the division, and one for the sign.
   let end = size * 32 / bits + 2
@@ -1312,6 +1324,7 @@ fn write_groups(
   size: Int,
   group: Group,
 ) -> Int {
+  interrupt_count(size)
   let rests = divide_twice(rest, group.power, size - 1, 0, 0)
   let low = shift_right_unsigned(rests, 32)
   let high = bitwise_and(rests, digit_mask)
@@ -1467,6 +1480,7 @@ fn parse_groups(
       let low = number_parse_digits(string, middle, next, group.base, 0)
       case high >= 0 && low >= 0 {
         True -> {
+          interrupt_count(size)
           let size = multiply_twice(digits, 0, size, group.power, high, low)
           case size > max_digits {
             True -> False

@@ -159,7 +159,8 @@ impl Instructions<'_, '_> {
             | B::StringJoin
             | B::GlobalGet
             | B::GlobalSet
-            | B::IntegerBig => return false,
+            | B::IntegerBig
+            | B::InterruptCount => return false,
         };
         true
     }
@@ -303,6 +304,11 @@ impl<'a> Generator<'a> {
             let _ = instructions
                 .expression(self, scope, &value.value)
                 .ref_cast_non_null(HeapType::Concrete(big));
+            return true;
+        }
+        // Its argument is a variable, so it does not have to be computed.
+        if builtin == B::InterruptCount && !self.config.check_interrupt {
+            let _ = instructions.nil_const();
             return true;
         }
         let shift = if builtin == B::IntBitwiseShiftLeft {

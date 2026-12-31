@@ -6,7 +6,7 @@
 
 use super::session::{VALUES, config, program_with, run_programs, values};
 use super::{WasmOutput, for_each_operator, indexed_function_names, wasm_function_imports};
-use crate::config::WebAssemblyConfig;
+use crate::config::{WasmInt, WebAssemblyConfig};
 use crate::webassembly::{Place, Session};
 use pretty_assertions::assert_eq;
 
@@ -28,6 +28,29 @@ fn try_(run: fn() -> a) -> Result(a, Nil)
 
 @external(webassembly, "builtins", "io_print")
 fn print(descriptor: Int, text: String) -> Nil
+
+@external(webassembly, "builtins", "int_bitwise_shift_left")
+fn shift(value: Int, amount: Int) -> Int
+
+@external(webassembly, "builtins", "int_to_string")
+fn to_string(value: Int) -> String
+
+@external(webassembly, "builtins", "int_to_base_string")
+fn to_base_string(value: Int, base: Int) -> String
+
+@external(webassembly, "builtins", "int_parse")
+fn parse(text: String, base: Int) -> Result(Int, Nil)
+
+/// 2 to the `n` digits.
+fn sevens(n: Int) -> String {
+  case n {
+    0 -> "7"
+    _ -> {
+      let half = sevens(n - 1)
+      half <> half
+    }
+  }
+}
 
 fn forever(n: Int) -> Int { forever(n + 1) }
 
@@ -78,7 +101,11 @@ fn checks() -> WebAssemblyConfig {
 
 /// Runs a program with each of `bodies`, after a first one.
 fn run(bodies: &[&str]) -> WasmOutput {
-    let output = run_programs(programs(&checks(), bodies));
+    run_with(&checks(), bodies)
+}
+
+fn run_with(config: &WebAssemblyConfig, bodies: &[&str]) -> WasmOutput {
+    let output = run_programs(programs(config, bodies));
     assert!(output.status.success(), "{}", output.stderr);
     output
 }
@@ -94,6 +121,12 @@ fn a_stop_ends_the_program_and_not_the_session() {
         "try_(fn() { forever(0) })",
         "try_(fn() { failure.catch(values.values().0) })",
     ];
+    assert_each_stops(&checks(), &calls);
+}
+
+/// Runs a program for each of `calls`, which has to stop inside it, and one that
+/// prints after it.
+fn assert_each_stops(config: &WebAssemblyConfig, calls: &[&str]) {
     let bodies: Vec<_> = calls
         .iter()
         .flat_map(|call| {
@@ -103,10 +136,40 @@ fn a_stop_ends_the_program_and_not_the_session() {
             ]
         })
         .collect();
-    let output = run(&bodies.iter().map(String::as_str).collect::<Vec<_>>());
-    let expected: String = calls.map(|call| format!("{call}, after\n")).concat();
+    let output = run_with(
+        config,
+        &bodies.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let expected: String = calls
+        .iter()
+        .map(|call| format!("{call}, after\n"))
+        .collect();
     assert_eq!(output.stdout, expected);
     assert_eq!(output.stderr, "stopped\n".repeat(calls.len()));
+}
+
+/// Each operation of the first ones asks by itself, in its passes over the
+/// digits. The sum and the last text ask once, after one or two shifts, which do
+/// too.
+#[test]
+fn an_operation_of_large_numbers_asks() {
+    let config = WebAssemblyConfig {
+        int: WasmInt::Big,
+        ..checks()
+    };
+    assert_each_stops(
+        &config,
+        &[
+            "shift(1, 20_000) * shift(1, 20_000)",
+            "shift(1, 20_000) / shift(1, 10_000)",
+            "shift(1, 20_000) % shift(1, 10_000)",
+            "to_string(shift(1, 20_000))",
+            "to_base_string(shift(1, 20_000), 7)",
+            "parse(sevens(12), 10)",
+            "shift(1, 64_000) + shift(1, 64_000)",
+            "to_base_string(shift(shift(1, 64_000), 1), 16)",
+        ],
+    );
 }
 
 /// The host answers twice that there is no Stop.
