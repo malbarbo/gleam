@@ -11,7 +11,6 @@ mod typescript;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ast::{Import, *};
 use crate::build::Target;
@@ -35,34 +34,6 @@ const INDENT: isize = 2;
 
 pub const PRELUDE: &str = include_str!("../templates/prelude.mjs");
 pub const PRELUDE_TS_DEF: &str = include_str!("../templates/prelude.d.mts");
-
-static USE_BIGINT: AtomicBool = AtomicBool::new(false);
-
-pub fn is_bigint_enabled() -> bool {
-    USE_BIGINT.load(Ordering::SeqCst)
-}
-
-pub fn set_bigint_enabled(enabled: bool) {
-    USE_BIGINT.store(enabled, Ordering::SeqCst);
-}
-
-/// The text of `echo`. With `bigint` an `Int` is always a `bigint`, so a
-/// `number` with no fraction is a `Float` and has to print with its `.0`.
-fn echo_template(bigint: bool) -> EcoString {
-    const TEMPLATE: &str = std::include_str!("../templates/echo.mjs");
-    const INT_TEST: &str = r#"t === "bigint" || globalThis.Number.isSafeInteger(v)"#;
-    if bigint {
-        TEMPLATE.replacen(INT_TEST, r#"t === "bigint""#, 1).into()
-    } else {
-        TEMPLATE.into()
-    }
-}
-
-#[test]
-fn echo_template_with_bigint_prints_every_number_as_a_float() {
-    assert!(echo_template(false).contains("isSafeInteger"));
-    assert!(!echo_template(true).contains("isSafeInteger"));
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JavaScriptCodegenTarget {
@@ -490,7 +461,7 @@ impl<'a, 'doc> Generator<'a> {
         docvec![
             arena,
             LINE_DOCUMENT,
-            echo_template(is_bigint_enabled()),
+            std::include_str!("../templates/echo.mjs"),
             LINE_DOCUMENT
         ]
     }
