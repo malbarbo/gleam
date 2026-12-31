@@ -872,3 +872,49 @@ fn h(name) {
         result.stderr
     );
 }
+
+/// The value of a generic constant is written in the one that uses it, so what
+/// it names comes before that one.
+#[test]
+fn const_that_uses_another_through_a_generic_one() {
+    let result = run_wasm(
+        r#"
+import thepackage/helpers
+
+const numbers = [2]
+
+const generic = #(numbers, [])
+
+const local: #(List(Int), List(String)) = generic
+
+pub fn main() {
+    assert helpers.table == #([1], [])
+    assert helpers.text == #(#("a"), [])
+    assert local == #([2], [])
+    0
+}
+"#,
+        vec![(
+            "thepackage",
+            "thepackage/helpers",
+            r#"
+const three = [1]
+
+const generic = #(three, [])
+
+pub const table: #(List(Int), List(String)) = generic
+
+const name = #("a")
+
+const names = #(name, [])
+
+pub const text: #(#(String), List(Int)) = names
+"#,
+        )],
+    );
+    assert!(
+        result.status.success(),
+        "WASM execution failed:\n{}",
+        result.stderr
+    );
+}

@@ -463,8 +463,9 @@ impl<'a> Generator<'a> {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);
         // A value with a function in it generates the function, which can be the
-        // first one to use another constant. Only the function reads it, so it
-        // can come after.
+        // first one to use another constant. Only the function reads it, as
+        // `constants_used` gives the ones that a value reads, so it can come
+        // after.
         while !self.consts.is_empty() {
             for const_ in std::mem::take(&mut self.consts) {
                 match const_ {
@@ -488,8 +489,8 @@ impl<'a> Generator<'a> {
     }
 }
 
-/// The constants with a global that `constant` names, by module and name, see
-/// `has_global`.
+/// The constants with a global that the value of `constant` reads, by module and
+/// name, see `has_global`.
 fn constants_used(constant: &TypedConstant) -> Vec<(EcoString, EcoString)> {
     let mut used = ConstantsUsed(Vec::new());
     used.visit_typed_constant(constant);
@@ -515,9 +516,13 @@ impl<'ast> Visit<'ast> for ConstantsUsed {
         }) = constructor
             .as_deref()
             .map(|constructor| &constructor.variant)
-            && Generator::has_global(literal)
         {
-            self.0.push((module.clone(), name.clone()));
+            if Generator::has_global(literal) {
+                self.0.push((module.clone(), name.clone()));
+            } else {
+                // Its value is written in the one of `constant`.
+                self.visit_typed_constant(literal);
+            }
         }
     }
 
