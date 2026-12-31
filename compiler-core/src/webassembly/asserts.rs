@@ -15,7 +15,7 @@ use vec1::vec1;
 
 use super::*;
 use crate::{
-    ast::{FunctionLiteralKind, Import, Module, TypedAssert, TypedDefinitions},
+    ast::{BitArrayOption, FunctionLiteralKind, Import, Module, TypedAssert, TypedDefinitions},
     type_::expression::Purity,
 };
 
@@ -230,9 +230,14 @@ fn expr(expression: &mut TypedExpr, wrap: &mut Wrap<'_>) {
             }
         }
         TypedExpr::BitArray { segments, .. } => {
-            segments
-                .iter_mut()
-                .for_each(|segment| go(&mut segment.value));
+            for segment in segments {
+                go(&mut segment.value);
+                for option in &mut segment.options {
+                    if let BitArrayOption::Size { value, .. } = option {
+                        go(value);
+                    }
+                }
+            }
         }
         TypedExpr::RecordUpdate {
             updated_record,

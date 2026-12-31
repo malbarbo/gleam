@@ -122,6 +122,29 @@ pub fn main() {
     );
 }
 
+/// An `assert` in the size of a segment of a bit array is wrapped too.
+#[test]
+fn assert_in_the_size_of_a_segment() {
+    run_ok(
+        r#"
+import my/check
+
+pub fn main() {
+  let bits = <<1:size({
+    assert 1 == 2
+    8
+  })>>
+  assert bits == <<1>>
+  case check.state() {
+    #(101, _) -> Nil
+    _ -> panic
+  }
+}
+"#,
+        vec![],
+    );
+}
+
 /// The `assert`s inside a block, an anonymous function and a `case` are
 /// wrapped too, and the failure has the line and the function of the source,
 /// which `run` takes too.
