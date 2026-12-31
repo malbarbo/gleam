@@ -397,21 +397,22 @@ impl<'a, Executor: CommandExecutor> WebAssembly<'a, Executor> {
             self.types_module(writer, module)?;
         }
         if programs {
-            self.programs(writer, modules, dependencies)?;
+            self.programs(writer, modules, dependencies.iter())?;
         }
         self.write_prelude(writer)
     }
 
     /// Generates a WebAssembly module for each one of `modules`, a whole
     /// program, with the modules it imports from other packages in
-    /// `dependencies`.
-    pub fn programs(
+    /// `dependencies`. The last one of two with the same name is the one that
+    /// the program has.
+    pub fn programs<'m>(
         &self,
         writer: &impl FileSystemWriter,
-        modules: &[Module],
-        dependencies: &[Module],
+        modules: &'m [Module],
+        dependencies: impl Iterator<Item = &'m Module> + Clone,
     ) -> Result<()> {
-        let all = || dependencies.iter().chain(modules);
+        let all = || dependencies.clone().chain(modules);
         let all_modules: HashMap<_, _> = all().map(|m| (m.name.clone(), &m.ast)).collect();
         let all_line_numbers: HashMap<_, _> = all()
             .map(|m| (m.name.clone(), LineNumbers::new(&m.code)))

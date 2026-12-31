@@ -280,7 +280,7 @@ where
         crate::codegen::WebAssembly::new(&out, config, &self.io, self.subprocess_stdio).programs(
             &self.io,
             std::slice::from_ref(module),
-            &self.webassembly_dependencies,
+            self.webassembly_dependencies.iter(),
         )
     }
 
