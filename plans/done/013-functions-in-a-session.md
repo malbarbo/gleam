@@ -5,7 +5,7 @@
 
 # One closure for each function in a session
 
-Status: in progress, from 503f7e127
+Status: done, on 2026-12-31, last commit 1b35d0f89, and de23f45c0 in sgleam
 
 The user approved it on 2026-12-31.
 
@@ -221,3 +221,41 @@ grows more than 10%, the work stops and the numbers go to the user.
 
 The compiler is pushed before sgleam, whose `Cargo.lock` names its commit. srepl
 and swasm do not change.
+
+## What landed
+
+The design, with these differences:
+
+- The name of an external is the module and the function of its declaration, and
+  whether it is of the runtime, and not the function that it resolves to. The name
+  of the resolved one is missing for a function of the environment, and
+  `string.inspect` with a hook shares it with `int.to_string`.
+- `module` returns `Generated`, with the bytes, the names of the exports, and
+  `leaves_values`: whether a later program can call the code of this one. sgleam
+  keeps the lines of these programs for a stack overflow. `Place::Later` receives the
+  names, which replace the list of the computed functions too.
+- A program that sets the global also exports it as `state_setter`. A later program
+  that reads a value of the session can then call the function that sets it, so it
+  publishes its closures.
+- The first program publishes its closures too, so a shared function can return one.
+- The value at one type can be null in a program that published it, as a program can
+  end without the read. So each program that reads it can also compute it.
+
+The benchmark `session` of sgleam, with 160 inputs of each kind, the least of 6 runs
+on a fixed core, in millions of instructions, before and after:
+
+| Inputs | Before | After | Bytes before | Bytes after |
+|---|---|---|---|---|
+| no function | 4327 | 4331 | 9497 | 9497 |
+| two functions of a module | 4659 | 4600 | 10560 | 10560 |
+| an `fn` in an expression | 4762 | 4794 | 11065 | 11023 |
+| an `fn` in a `let` | 5636 | 5590 | 13536 | 13490 |
+| two functions of a module in a `let` | 5562 | 4966 | 13161 | 8231 |
+
+The resident memory, about 100 MB, changed less than 3%. The measurement was made
+before the corrections of the review, and not on the page. The code review found
+three bugs, each with a test now: the two of the names of the externals, and the one of
+the closure that sets the global.
+
+Left out, in `PENDING.md`: a program that reads a value with an open type stays
+loaded also when no function can be in it.

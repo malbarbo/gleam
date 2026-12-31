@@ -107,12 +107,10 @@ What is open, one line each, with where its detail lives.
   (`externals.rs`), in every module but the runtime, the hook's own module
   and its imports included. Read in the code, not run.
 
-- **A function is not equal to itself in two programs of a session**: in `sgleam
-  repl`, with `fn add(a: Int, b: Int) { a + b }` and `let f = add`, the input
-  `f == add` gives `False`, and the same with `int.add`. `==` compares the
-  closures by reference, and each program has its own singleton of a function
-  (`closure_global` of `webassembly/closures.rs`). JavaScript gives `True`, and
-  so does WebAssembly in one program.
+- **A program of a session that reads an open value stays loaded**: after
+  `let xs = []`, each `[1, ..xs]` in `sgleam repl` says that it leaves values
+  (`code_compute_once` of `webassembly/session.rs`), and sgleam keeps its bytes. A
+  value with no function in its type leaves nothing, and there is no check for it.
 
 ## Checks
 
