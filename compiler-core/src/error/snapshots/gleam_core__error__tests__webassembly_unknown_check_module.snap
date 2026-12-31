@@ -1,0 +1,8 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Unknown module of checks
+
+The `check` option of the `[webassembly]` section of `gleam.toml` names the
+module `my/mod`, but the program has no module with this name.

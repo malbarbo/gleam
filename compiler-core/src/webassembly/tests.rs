@@ -873,6 +873,7 @@ mod bit_arrays;
 mod bools;
 mod captures;
 mod case_;
+mod checks;
 mod closures;
 mod consts;
 mod custom_types;

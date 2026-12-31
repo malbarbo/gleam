@@ -661,6 +661,12 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         (
+            "unknown_check_module",
+            Error::UnknownCheckModule {
+                module: module.clone(),
+            },
+        ),
+        (
             "hook_function_without_webassembly",
             Error::HookFunctionWithoutWebAssembly {
                 option: "inspect".into(),

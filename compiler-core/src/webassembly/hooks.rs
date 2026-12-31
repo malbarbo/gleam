@@ -25,9 +25,9 @@ pub(super) struct HookFunctions {
     pub(super) inspect: Option<HookFunction>,
     /// The function that `_start` calls with `main`, see `generate_command_start`.
     pub(super) start: Option<HookFunction>,
-    /// The modules of the functions of `assert`, `echo` and `inspect`, and
-    /// the modules that these import, directly or not. An `assert` or an
-    /// `echo` in one of them runs without its function, which it could call
+    /// The modules of the functions of `assert`, `check`, `echo` and `inspect`,
+    /// and the modules that these import, directly or not. An `assert`, a check
+    /// or an `echo` in one of them runs without its function, which it could call
     /// again without end, directly or through another of these functions.
     pub(super) hook_imports: HashSet<EcoString>,
 }
@@ -56,10 +56,13 @@ impl HookFunctions {
             &start_function_type(),
         )?;
         // The function of `assert` is checked before, see `assert_function`.
+        // Nor is the module of the functions of `check`, see `check_functions`.
         let hook_modules = [&config.assert, &config.echo, &config.inspect]
             .into_iter()
             .flatten()
-            .map(|function| find_module(all_modules, &function.module))
+            .map(|function| &function.module)
+            .chain(config.check.as_ref().map(|check| &check.run))
+            .map(|module| find_module(all_modules, module))
             .collect();
         let hook_imports = imported_modules(hook_modules, all_modules)
             .into_iter()
@@ -178,7 +181,7 @@ pub(super) fn hook_function<'a>(
         });
     }
     let type_ = function_type(function);
-    if !same_hook_type(&type_, expected) {
+    if !same_hook_type(&type_, expected, &mut vec![]) {
         let names = &find_module(all_modules, &hook.module).names;
         return Err(Error::WrongHookFunctionSignature {
             option: option.into(),
@@ -205,14 +208,35 @@ pub(super) fn public_function<'a>(
         .find(|f| function_name(f) == &function.function && f.publicity.is_importable())
 }
 
-/// Returns `true` if `got` is `expected`, where a type variable of
-/// `expected` in a function type matches only a type variable, `false`
-/// otherwise. `same_as` would take any type for a type variable.
-fn same_hook_type(got: &Arc<Type>, expected: &Arc<Type>) -> bool {
+/// Returns `true` if `got` is `expected`, where each type variable of one is
+/// always the same type variable of the other, `false` otherwise. `pairs` has
+/// the ones already seen. `same_as` would take any type for a type variable.
+fn same_hook_type(got: &Arc<Type>, expected: &Arc<Type>, pairs: &mut Vec<(u64, u64)>) -> bool {
     let got = type_::collapse_links(got.clone());
     let expected = type_::collapse_links(expected.clone());
+    let mut all_same = |got: &[Arc<Type>], expected: &[Arc<Type>]| {
+        got.len() == expected.len()
+            && got
+                .iter()
+                .zip(expected)
+                .all(|(one, other)| same_hook_type(one, other, pairs))
+    };
     match (&*got, &*expected) {
-        (Type::Var { .. }, Type::Var { .. }) => true,
+        (Type::Var { type_ }, Type::Var { type_: other }) => {
+            let (Some(got), Some(expected)) = (variable_id(type_), variable_id(other)) else {
+                return false;
+            };
+            let seen = pairs
+                .iter()
+                .find(|(one, other)| *one == got || *other == expected);
+            match seen {
+                Some(pair) => *pair == (got, expected),
+                None => {
+                    pairs.push((got, expected));
+                    true
+                }
+            }
+        }
         (
             Type::Fn { arguments, return_ },
             Type::Fn {
@@ -220,13 +244,41 @@ fn same_hook_type(got: &Arc<Type>, expected: &Arc<Type>) -> bool {
                 return_: expected_return,
             },
         ) => {
-            arguments.len() == expected_arguments.len()
-                && arguments
-                    .iter()
-                    .zip(expected_arguments)
-                    .all(|(one, other)| same_hook_type(one, other))
-                && same_hook_type(return_, expected_return)
+            all_same(arguments, expected_arguments)
+                && same_hook_type(return_, expected_return, pairs)
         }
-        _ => got.same_as(&expected),
+        (
+            Type::Tuple { elements },
+            Type::Tuple {
+                elements: expected_elements,
+            },
+        ) => all_same(elements, expected_elements),
+        (
+            Type::Named {
+                module,
+                name,
+                arguments,
+                ..
+            },
+            Type::Named {
+                module: expected_module,
+                name: expected_name,
+                arguments: expected_arguments,
+                ..
+            },
+        ) => {
+            module == expected_module
+                && name == expected_name
+                && all_same(arguments, expected_arguments)
+        }
+        _ => false,
+    }
+}
+
+/// The id of a type variable, which has none when it is another type.
+fn variable_id(variable: &RefCell<TypeVar>) -> Option<u64> {
+    match &*variable.borrow() {
+        TypeVar::Unbound { id } | TypeVar::Generic { id } => Some(*id),
+        TypeVar::Link { .. } => None,
     }
 }

@@ -1,0 +1,7 @@
+---
+source: compiler-core/src/webassembly/tests/checks.rs
+expression: failure
+---
+"
+assert at src/my/mod.gleam:5
+  different

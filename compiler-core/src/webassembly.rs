@@ -13,6 +13,7 @@ mod bit_array_patterns;
 mod builtins;
 mod captures;
 mod case;
+mod checks;
 mod closures;
 mod constants;
 mod constructors;
@@ -82,6 +83,7 @@ use asserts::assert_function;
 use bit_array::*;
 use builtins::*;
 use captures::{Capture, Variables};
+use checks::check_functions;
 use closures::*;
 use constants::*;
 use constructors::*;
@@ -346,6 +348,10 @@ pub enum Error {
         module: EcoString,
         function: EcoString,
     },
+    /// The `module` of `check = { module, run }` is not in the program.
+    UnknownCheckModule {
+        module: EcoString,
+    },
     /// The function of `option = { module, function }`, at `location` in
     /// `module`, has no implementation for WebAssembly.
     HookFunctionWithoutWebAssembly {
@@ -409,6 +415,7 @@ impl Error {
             | Error::SessionWithStackOverflowFail
             | Error::UnknownSharedFunction { .. }
             | Error::RepeatedSharedFunction { .. }
+            | Error::UnknownCheckModule { .. }
             | Error::UnknownHookFunction { .. } => None,
         }
     }
@@ -456,32 +463,50 @@ pub fn module(
         Some(assert) => Some(assert_function(assert, all_modules, config.failure)?),
         None => None,
     };
+    let check_functions = match &config.check {
+        Some(check) => Some(check_functions(check, all_modules)?),
+        None => None,
+    };
     match session {
         Some(session) => session.check(config, all_modules)?,
         None => check_export_names(module)?,
     }
     let shared = session.map_or(&[][..], |session| session.shared);
     let hooks = HookFunctions::new(config, all_modules)?;
-    // The `assert`s of the package of the program, but not those of
-    // `hook_imports`.
-    let wrapped: Vec<TypedModule> = match &assert_function {
-        Some(function) => program_modules(module, &hooks, shared, all_modules)
+    // The checks and the `assert`s of the package of the program, but not those
+    // of `hook_imports`.
+    let changes = |name: &EcoString| {
+        !hooks.hook_imports.contains(name)
+            && config
+                .check
+                .as_ref()
+                .is_none_or(|check| check.module != *name)
+            && all_modules
+                .get(name)
+                .is_some_and(|m| m.type_info.package == module.type_info.package)
+    };
+    let rewritten: Vec<TypedModule> = if check_functions.is_none() && assert_function.is_none() {
+        vec![]
+    } else {
+        program_modules(module, &hooks, shared, all_modules)
             .into_iter()
-            .filter(|m| {
-                m.type_info.package == module.type_info.package
-                    && !hooks.hook_imports.contains(&m.name)
-            })
+            .filter(|m| changes(&m.name))
             .filter_map(|m| {
                 let lines = all_line_numbers.get(&m.name)?;
-                let mut wrapped = rewrite::clone_module(m);
-                asserts::wrap_asserts(&mut wrapped, function, lines).then_some(wrapped)
+                let mut rewritten = rewrite::clone_module(m);
+                let checks = check_functions.as_ref().is_some_and(|functions| {
+                    checks::rewrite_checks(&mut rewritten, functions, lines, &changes)
+                });
+                let asserts = assert_function
+                    .as_ref()
+                    .is_some_and(|function| asserts::wrap_asserts(&mut rewritten, function, lines));
+                (checks || asserts).then_some(rewritten)
             })
-            .collect(),
-        None => vec![],
+            .collect()
     };
     let mut all_modules: HashMap<EcoString, &TypedModule> = all_modules.clone();
-    for wrapped_module in &wrapped {
-        let _ = all_modules.insert(wrapped_module.name.clone(), wrapped_module);
+    for module in &rewritten {
+        let _ = all_modules.insert(module.name.clone(), module);
     }
     let program = Program::new(
         &module.name,

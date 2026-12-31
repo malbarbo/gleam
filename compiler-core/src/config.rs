@@ -818,6 +818,12 @@ pub struct WebAssemblyConfig {
     /// imports, directly or not, or in one of these modules, runs without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assert: Option<WasmFunction>,
+    /// The checks of a test library, whose calls in the root package go to
+    /// other functions, see `WasmCheck`. The calls in a module that `run` or
+    /// the module of the function of `assert`, `echo` or `inspect` imports,
+    /// directly or not, or in one of these modules, do not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<WasmCheck>,
     /// The function that each `echo` calls instead of printing, with type
     /// `fn(String, Int, Option(String), Dynamic) -> Nil`. It takes the file
     /// and the line of the `echo`, its message and its value. An `echo` in a
@@ -868,6 +874,7 @@ impl Default for WebAssemblyConfig {
             opt_level: WasmOptLevel::default(),
             failure: WasmFailure::default(),
             assert: None,
+            check: None,
             echo: None,
             inspect: None,
             start: None,
@@ -913,6 +920,18 @@ pub enum WasmIntOverflow {
 pub struct WasmFunction {
     pub module: EcoString,
     pub function: EcoString,
+}
+
+/// The module of the checks of a test library, and the module that runs them, like
+/// `{ module = "my/check", run = "my/check/run" }`. For each public function
+/// of `module`, like `fn(a, b) -> Bool`, `run` has a public function with the same
+/// name, with type `fn(String, String, Int, fn() -> a, fn() -> b) -> Bool`. It
+/// takes the file, the function and the line of the call first.
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct WasmCheck {
+    pub module: EcoString,
+    pub run: EcoString,
 }
 
 /// What a `panic`, a `todo`, a `let assert` that does not match or a false
@@ -1557,6 +1576,26 @@ assert = { module = "my/check", function = "run" }
     );
     let config = toml::from_str::<PackageConfig>("name = \"one_two\"").unwrap();
     assert_eq!(config.webassembly.assert, None);
+}
+
+#[test]
+fn webassembly_check() {
+    let input = r#"
+name = "one_two"
+
+[webassembly]
+check = { module = "my/check", run = "my/check/run" }
+"#;
+    let config = toml::from_str::<PackageConfig>(input).unwrap();
+    assert_eq!(
+        config.webassembly.check,
+        Some(WasmCheck {
+            module: "my/check".into(),
+            run: "my/check/run".into(),
+        })
+    );
+    let config = toml::from_str::<PackageConfig>("name = \"one_two\"").unwrap();
+    assert_eq!(config.webassembly.check, None);
 }
 
 #[test]

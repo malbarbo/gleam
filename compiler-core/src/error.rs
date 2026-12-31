@@ -5906,6 +5906,16 @@ public function with this name."
             None,
             None,
         ),
+        Error::UnknownCheckModule { module } => (
+            "Unknown module of checks",
+            wrap_format!(
+                "The `check` option of the `[webassembly]` section of \
+`gleam.toml` names the module `{module}`, but the program has no module with \
+this name."
+            ),
+            None,
+            None,
+        ),
         Error::HookFunctionWithoutWebAssembly {
             option,
             module,
