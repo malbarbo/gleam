@@ -11,32 +11,15 @@
 //! module of the function of `assert`, `echo` or `inspect` imports, directly
 //! or not, or in one of these modules, is not wrapped, see `hook_imports`.
 
-use vec1::vec1;
-
-use super::rewrite::{Rewrite, import, rewrite_statement, source_file};
+use super::rewrite::{Place, Rewrite, import, rewrite_statement, thunk};
 use super::*;
-use crate::{
-    ast::{FunctionLiteralKind, TypedAssert},
-    type_::expression::Purity,
-};
+use crate::ast::TypedAssert;
 
 /// The function of `assert = { module, function }`, found in its module.
 pub(super) struct AssertFunction {
-    module: EcoString,
-    name: EcoString,
+    function: WasmFunction,
+    /// Where it is defined.
     location: SrcSpan,
-    type_: Arc<Type>,
-}
-
-impl AssertFunction {
-    pub(super) fn new(assert: &WasmFunction, location: SrcSpan) -> Self {
-        AssertFunction {
-            module: assert.module.clone(),
-            name: assert.function.clone(),
-            location,
-            type_: assert_function_type(),
-        }
-    }
 }
 
 /// `fn(String, String, Int, fn() -> Nil) -> Nil`.
@@ -62,8 +45,11 @@ pub(super) fn assert_function(
     if failure != WasmFailure::Exception {
         return Err(Error::AssertWithoutException);
     }
-    let function = hook_function("assert", assert, all_modules, &assert_function_type())?;
-    Ok(AssertFunction::new(assert, function.location))
+    let definition = hook_function("assert", assert, all_modules, &assert_function_type())?;
+    Ok(AssertFunction {
+        function: assert.clone(),
+        location: definition.location,
+    })
 }
 
 /// Wraps each `assert` of `module`, whose lines are `lines`, in a call of
@@ -76,23 +62,17 @@ pub(super) fn wrap_asserts(
 ) -> bool {
     let mut wrap = Wrap {
         function,
-        file: source_file(module),
-        name: EcoString::new(),
-        lines,
+        place: Place::new(module, lines),
         wrapped: false,
     };
     for definition in &mut module.definitions.functions {
-        wrap.name = definition
-            .name
-            .as_ref()
-            .map(|(_, name)| name.clone())
-            .unwrap_or_default();
+        wrap.place.function = function_name(definition).clone();
         for statement in &mut definition.body {
             wrap.statement(statement);
         }
     }
     if wrap.wrapped {
-        import(module, &function.module);
+        import(module, &function.function.module);
     }
     wrap.wrapped
 }
@@ -100,11 +80,7 @@ pub(super) fn wrap_asserts(
 /// The function of the `assert`s and where they are.
 struct Wrap<'a> {
     function: &'a AssertFunction,
-    /// The path of the module from the root of its package.
-    file: EcoString,
-    /// The function at the top level of the module that is being wrapped.
-    name: EcoString,
-    lines: &'a LineNumbers,
+    place: Place<'a>,
     wrapped: bool,
 }
 
@@ -119,72 +95,22 @@ impl Rewrite for Wrap<'_> {
 }
 
 /// `function(file, name, line, fn() { assert })`. The anonymous function has the location of
-/// the `assert`, where no other function starts, as the name of a function
-/// comes from its location. The `assert` keeps its location, so its failure
-/// has the line and the function of the source.
+/// the `assert`, where no other function starts. The `assert` keeps its
+/// location, so its failure has the line and the function of the source.
 fn call(assert: TypedAssert, wrap: &Wrap<'_>) -> TypedExpr {
-    let function = wrap.function;
     let location = assert.location;
-    let line = wrap.lines.line_number(location.start);
-    let string = |value: &EcoString| TypedExpr::String {
+    let assertion = thunk(location, Statement::Assert(assert), type_::nil());
+    let AssertFunction {
+        function,
+        location: definition,
+    } = wrap.function;
+    wrap.place.call(
         location,
-        type_: type_::string(),
-        value: value.clone(),
-    };
-    let line = TypedExpr::Int {
-        location,
-        type_: type_::int(),
-        value: line.to_string().into(),
-        int_value: line.into(),
-    };
-    let nil = type_::nil();
-    let run = TypedExpr::ModuleSelect {
-        location,
-        field_start: location.start,
-        type_: function.type_.clone(),
-        label: function.name.clone(),
-        module_name: function.module.clone(),
-        module_alias: function
-            .module
-            .split('/')
-            .next_back()
-            .unwrap_or_default()
-            .into(),
-        constructor: ModuleValueConstructor::Fn {
-            location: function.location,
-            module: function.module.clone(),
-            name: function.name.clone(),
-            external_erlang: None,
-            external_javascript: None,
-            field_map: None,
-            documentation: None,
-            purity: Purity::Impure,
-        },
-    };
-    let assertion = TypedExpr::Fn {
-        location,
-        type_: type_::fn_(vec![], nil.clone()),
-        kind: FunctionLiteralKind::Anonymous { head: location },
-        arguments: vec![],
-        body: vec1![Statement::Assert(assert)],
-        return_annotation: None,
-        purity: Purity::Impure,
-    };
-    TypedExpr::Call {
-        location,
-        type_: nil,
-        fun: Box::new(run),
-        arguments: [string(&wrap.file), string(&wrap.name), line, assertion]
-            .into_iter()
-            .map(|value| CallArg {
-                label: None,
-                location,
-                value,
-                implicit: None,
-            })
-            .collect(),
-        open_parenthesis: None,
-    }
+        function,
+        *definition,
+        vec![assertion],
+        type_::nil(),
+    )
 }
 
 impl<'a> Generator<'a> {

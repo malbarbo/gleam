@@ -4,8 +4,13 @@
 //! The walk of a rewrite of the code of a module before it is generated, such as
 //! the one of `asserts`.
 
+use vec1::vec1;
+
 use super::*;
-use crate::ast::{BitArrayOption, Import, Module, TypedDefinitions};
+use crate::{
+    ast::{BitArrayOption, FunctionLiteralKind, Import, Module, TypedDefinitions},
+    type_::expression::Purity,
+};
 
 /// A change of the code of a module. A method that does not change its argument
 /// gives it to the function of the walk, which goes to what it has inside.
@@ -16,6 +21,108 @@ pub(super) trait Rewrite: Sized {
 
     fn expression(&mut self, expression: &mut TypedExpr) {
         rewrite_expression(self, expression);
+    }
+
+    /// A guard has only constants, with no `assert` nor call.
+    fn guard(&mut self, _guard: &mut TypedClauseGuard) {}
+}
+
+/// The place in the source of what a rewrite changes.
+pub(super) struct Place<'a> {
+    /// The path of the module from the root of its package.
+    file: EcoString,
+    /// The function at the top level of the module, empty in a constant.
+    pub(super) function: EcoString,
+    lines: &'a LineNumbers,
+}
+
+impl<'a> Place<'a> {
+    pub(super) fn new(module: &TypedModule, lines: &'a LineNumbers) -> Self {
+        Place {
+            file: source_file(module),
+            function: EcoString::new(),
+            lines,
+        }
+    }
+
+    /// `function(file, name, line, ..arguments)`, with the place of `location`,
+    /// where `function` is defined at `definition` and gives a `return_`.
+    pub(super) fn call(
+        &self,
+        location: SrcSpan,
+        function: &WasmFunction,
+        definition: SrcSpan,
+        arguments: Vec<TypedExpr>,
+        return_: Arc<Type>,
+    ) -> TypedExpr {
+        let string = |value: &EcoString| TypedExpr::String {
+            location,
+            type_: type_::string(),
+            value: value.clone(),
+        };
+        let line = self.lines.line_number(location.start);
+        let line = TypedExpr::Int {
+            location,
+            type_: type_::int(),
+            value: line.to_string().into(),
+            int_value: line.into(),
+        };
+        let values = [string(&self.file), string(&self.function), line]
+            .into_iter()
+            .chain(arguments)
+            .collect_vec();
+        let fun = TypedExpr::ModuleSelect {
+            location,
+            field_start: location.start,
+            type_: type_::fn_(values.iter().map(|v| v.type_()).collect(), return_.clone()),
+            label: function.function.clone(),
+            module_name: function.module.clone(),
+            module_alias: function
+                .module
+                .split('/')
+                .next_back()
+                .unwrap_or_default()
+                .into(),
+            constructor: ModuleValueConstructor::Fn {
+                location: definition,
+                module: function.module.clone(),
+                name: function.function.clone(),
+                external_erlang: None,
+                external_javascript: None,
+                field_map: None,
+                documentation: None,
+                purity: Purity::Impure,
+            },
+        };
+        TypedExpr::Call {
+            location,
+            type_: return_,
+            fun: Box::new(fun),
+            arguments: values
+                .into_iter()
+                .map(|value| CallArg {
+                    label: None,
+                    location,
+                    value,
+                    implicit: None,
+                })
+                .collect(),
+            open_parenthesis: None,
+        }
+    }
+}
+
+/// `fn() { statement }`, with the result `return_`. The name of a function
+/// comes from `location`, so no other function has it.
+pub(super) fn thunk(location: SrcSpan, statement: TypedStatement, return_: Arc<Type>) -> TypedExpr {
+    TypedExpr::Fn {
+        location,
+        type_: type_::fn_(vec![], return_),
+        kind: FunctionLiteralKind::Anonymous { head: location },
+        arguments: vec![],
+        body: vec1![statement],
+        return_annotation: None,
+        purity: Purity::Impure,
     }
 }
 
@@ -85,7 +192,12 @@ pub(super) fn rewrite_expression(rewrite: &mut impl Rewrite, expression: &mut Ty
             subjects, clauses, ..
         } => {
             subjects.iter_mut().for_each(&mut go);
-            clauses.iter_mut().for_each(|clause| go(&mut clause.then));
+            for clause in clauses {
+                rewrite.expression(&mut clause.then);
+                if let Some(guard) = &mut clause.guard {
+                    rewrite.guard(guard);
+                }
+            }
         }
         TypedExpr::RecordAccess { record, .. } | TypedExpr::PositionalAccess { record, .. } => {
             go(record)
