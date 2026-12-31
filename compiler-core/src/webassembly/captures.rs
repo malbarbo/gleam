@@ -177,7 +177,8 @@ impl<'a> Variables<'a> {
     }
 }
 
-fn is_generated(name: &str) -> bool {
+/// Whether `name` is of a variable that the compiler makes, as `_pipe`.
+pub(super) fn is_generated(name: &str) -> bool {
     name.starts_with('_')
 }
 

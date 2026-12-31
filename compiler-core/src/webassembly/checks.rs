@@ -17,6 +17,7 @@
 
 use vec1::Vec1;
 
+use super::captures::is_generated;
 use super::rewrite::{Place, Rewrite, import, rewrite_expression, rewrite_statement, thunk};
 use super::*;
 use crate::{
@@ -471,7 +472,7 @@ fn is_generated_variable(value: &TypedExpr) -> bool {
     matches!(
         value,
         TypedExpr::Var { name, constructor, .. }
-            if name.starts_with('_') && constructor.is_local_variable()
+            if is_generated(name) && constructor.is_local_variable()
     )
 }
 
@@ -504,13 +505,6 @@ impl Variable {
         }
     }
 
-    fn origin() -> VariableOrigin {
-        VariableOrigin {
-            syntax: VariableSyntax::Generated,
-            declaration: VariableDeclaration::Generated,
-        }
-    }
-
     /// `let variable = value`
     fn bind(self, value: TypedExpr) -> TypedStatement {
         let Variable {
@@ -527,7 +521,7 @@ impl Variable {
                 location,
                 name,
                 type_,
-                origin: Self::origin(),
+                origin: VariableOrigin::generated(),
             },
             kind: AssignmentKind::Generated,
             annotation: None,
@@ -559,7 +553,7 @@ impl Variable {
             location: self.location,
             constructor: ValueConstructor::local_variable(
                 self.location,
-                Self::origin(),
+                VariableOrigin::generated(),
                 self.type_.clone(),
             ),
             name: self.name.clone(),
