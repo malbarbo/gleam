@@ -425,3 +425,46 @@ fn wrong_run_function_signature() {
         );
     }
 }
+
+/// A record update in a constant copies the check of the base with its place in
+/// the other module, where this module has another check.
+#[test]
+fn a_record_update_copies_the_check_of_another_module() {
+    let table = r#"import my/check
+pub type Box {
+  Box(run: fn(Int, Int) -> Bool, name: String)
+}
+pub const base = Box(check.eq, "a")
+"#;
+    let start = r#"import my/check
+import my/table.{Box}
+"#;
+    let near = "const t = [";
+    let padding = table.find("check.eq").expect("the check") - start.len() - near.len() - 4;
+    let src = format!(
+        r#"{start}//{:padding$}
+{near} check.near]
+const other = Box(..table.base, name: "b")
+pub fn main() {{
+  let assert [near] = t
+  near(1, 2, 3)
+  other.run(1, 1)
+  table.base.run(1, 2)
+}}
+"#,
+        ""
+    );
+    assert_eq!(
+        src.find("check.near"),
+        table.find("check.eq"),
+        "the two checks have the same place"
+    );
+    let results = checks_with(&src, vec![(TEST_PACKAGE, "my/table", table)], config())
+        .into_iter()
+        .map(|check| check.rsplit(' ').next().map(str::to_string))
+        .collect_vec();
+    assert_eq!(
+        results,
+        ["ok", "ok", "false"].map(|result| Some(result.to_string()))
+    );
+}

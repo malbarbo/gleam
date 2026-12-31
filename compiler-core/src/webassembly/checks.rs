@@ -99,7 +99,7 @@ pub(super) fn rewrite_checks(
         changed: false,
     };
     for constant in &mut module.definitions.constants {
-        checks.constant(&mut constant.value);
+        checks.constant(&constant.name, &mut constant.value);
     }
     for definition in &mut module.definitions.functions {
         checks.place.function = function_name(definition).clone();
@@ -176,11 +176,12 @@ impl Rewrite for Checks<'_> {
             self.literal(&mut constructor.variant);
         } else if let TypedExpr::ModuleSelect {
             module_name,
+            label,
             constructor: ModuleValueConstructor::Constant { literal, .. },
             ..
         } = expression
         {
-            self.literal_of(module_name, literal);
+            self.literal_of(module_name, label, literal);
         } else {
             rewrite_expression(self, expression);
         }
@@ -198,10 +199,15 @@ impl Rewrite for Checks<'_> {
             ClauseGuard::FieldAccess { container, .. } => self.guard(container),
             ClauseGuard::ModuleSelect {
                 module_name,
+                label,
                 literal,
                 ..
-            } => self.literal_of(module_name, literal),
-            ClauseGuard::Constant(constant) => self.constant(constant),
+            } => self.literal_of(module_name, label, literal),
+            ClauseGuard::Constant(constant) => {
+                // No constant has a name with `@`, and each guard is seen once.
+                let name = ecow::eco_format!("guard@{}", self.new_functions.len());
+                self.constant(&name, constant);
+            }
             ClauseGuard::Var { .. } | ClauseGuard::Invalid { .. } => {}
         }
     }
@@ -320,11 +326,13 @@ impl Checks<'_> {
         }
     }
 
-    /// Changes the checks in a constant of the module into new functions.
-    fn constant(&mut self, constant: &mut TypedConstant) {
+    /// Changes the checks in `constant`, the value of the constant `name` of the
+    /// module, into new functions.
+    fn constant(&mut self, name: &EcoString, constant: &mut TypedConstant) {
         let mut found = vec![];
-        self.rename(&self.module.clone(), constant, &mut found);
+        self.rename(&self.module.clone(), name, constant, &mut found);
         for Found {
+            name,
             location,
             check,
             type_,
@@ -335,7 +343,7 @@ impl Checks<'_> {
                 location,
                 body_start: None,
                 end_position: location.end,
-                name: Some((location, new_function_name(location))),
+                name: Some((location, name)),
                 arguments,
                 body: vec![Statement::Expression(call)],
                 // Another module calls it when it uses the constant.
@@ -358,22 +366,37 @@ impl Checks<'_> {
     /// Changes the value of the constant that `variant` names.
     fn literal(&mut self, variant: &mut ValueConstructorVariant) {
         if let ValueConstructorVariant::ModuleConstant {
-            module, literal, ..
+            module,
+            name,
+            literal,
+            ..
         } = variant
         {
-            self.literal_of(module, literal);
+            self.literal_of(module, name, literal);
         }
     }
 
-    /// Changes `literal`, the value of a constant of `module`, which has the new
-    /// functions.
-    fn literal_of(&mut self, module: &EcoString, literal: &mut TypedConstant) {
-        self.rename(module, literal, &mut vec![]);
+    /// Changes `literal`, the value of the constant `name` of `module`, which has
+    /// the new functions.
+    fn literal_of(&mut self, module: &EcoString, name: &EcoString, literal: &mut TypedConstant) {
+        self.rename(module, name, literal, &mut vec![]);
     }
 
-    /// Changes each check that `constant`, written in `module`, names into its
-    /// new function in `module`, and adds it to `found`.
-    fn rename(&mut self, module: &EcoString, constant: &mut TypedConstant, found: &mut Vec<Found>) {
+    /// Changes each check in `constant`, a part of the value of the constant
+    /// `name` of `module`, into its new function in `module`, and adds it to
+    /// `found`.
+    ///
+    /// The name of the function comes from the one of the constant and the order
+    /// of the check in it. A location would not do, as a record update copies one
+    /// of another module, and a module can come from another version of the source,
+    /// with the same constants, than the modules that have a copy of its value.
+    fn rename(
+        &mut self,
+        module: &EcoString,
+        name: &EcoString,
+        constant: &mut TypedConstant,
+        found: &mut Vec<Found>,
+    ) {
         if !(self.changes)(module) {
             return;
         }
@@ -386,13 +409,15 @@ impl Checks<'_> {
             } => match &mut constructor.variant {
                 ValueConstructorVariant::ModuleFn {
                     module: check_module,
-                    name,
+                    name: check_name,
                     ..
                 } if *check_module == self.functions.check.module => {
                     self.changed = true;
-                    let check = std::mem::replace(name, new_function_name(*location));
+                    let name = ecow::eco_format!("check@{name}@{}", found.len());
+                    let check = std::mem::replace(check_name, name.clone());
                     *check_module = module.clone();
                     found.push(Found {
+                        name,
                         location: *location,
                         check,
                         type_: type_.clone(),
@@ -402,17 +427,17 @@ impl Checks<'_> {
             },
             Constant::Tuple { elements, .. } => {
                 for element in elements {
-                    self.rename(module, element, found);
+                    self.rename(module, name, element, found);
                 }
             }
             Constant::List { elements, tail, .. } => {
                 for element in elements.iter_mut().chain(tail.as_deref_mut()) {
-                    self.rename(module, element, found);
+                    self.rename(module, name, element, found);
                 }
             }
             Constant::Record { arguments, .. } => {
                 for argument in arguments.iter_mut().flatten() {
-                    self.rename(module, &mut argument.value, found);
+                    self.rename(module, name, &mut argument.value, found);
                 }
             }
             // None of these has a function inside, and a record update is a
@@ -434,14 +459,11 @@ impl Checks<'_> {
 
 /// A check used as a value in a constant.
 struct Found {
+    /// The name of its new function.
+    name: EcoString,
     location: SrcSpan,
     check: EcoString,
     type_: Arc<Type>,
-}
-
-/// The name of the new function for the check at `location` of a constant.
-fn new_function_name(location: SrcSpan) -> EcoString {
-    ecow::eco_format!("check@{}", location.start)
 }
 
 /// Whether `value` is a variable that the compiler makes, as `_pipe`.
