@@ -5,7 +5,9 @@
 
 # One closure for each function in a session
 
-Status: reviewed, on 2026-12-31
+Status: in progress, from 503f7e127
+
+The user approved it on 2026-12-31.
 
 Two subagents reviewed the draft of 544434fd6. One read the design against the
 compiler and tried the import and the export of the closures in a copy, on node,
