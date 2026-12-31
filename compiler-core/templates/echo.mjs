@@ -1,10 +1,7 @@
 function echo(value, message, file, line) {
   const grey = "\u001b[90m";
   const reset_color = "\u001b[39m";
-  // A host that generates the module it compiles knows the place by another
-  // name than the file it wrote, and says so here.
-  const file_line =
-    globalThis.gleam_echo_location?.(file, line) ?? `${file}:${line}`;
+  const file_line = `${file}:${line}`;
   const inspector = new Echo$Inspector();
   const string_value = inspector.inspect(value);
   const string_message = message === undefined ? "" : " " + message;
@@ -139,10 +136,6 @@ class Echo$Inspector {
   }
 
   #customType(record) {
-    // A host that gives a type a text of its own, such as a value that holds
-    // functions and state the user never wrote, answers here.
-    const text = globalThis.gleam_inspect?.(record);
-    if (text !== undefined) return text;
     const props = globalThis.Object.keys(record)
       .map((label) => {
         const value = this.inspect(record[label]);
@@ -162,12 +155,7 @@ class Echo$Inspector {
       return "[]";
     }
 
-    // A host whose users never write a charlist, such as one for teaching,
-    // turns it off, and a list of printable codes prints as a list.
-    let char_out =
-      globalThis.gleam_inspect_charlist === false
-        ? null
-        : 'charlist.from_string("';
+    let char_out = 'charlist.from_string("';
     let list_out = "[";
 
     let current = list;
