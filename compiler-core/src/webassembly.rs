@@ -536,8 +536,8 @@ pub struct Generated {
     /// The names of the exports that a later program of the session can import
     /// from the module `repl`.
     pub exports: Vec<EcoString>,
-    /// Whether the program computes a value of the session or sets the global, so
-    /// a later program can call its code, even without an export or after it
+    /// Whether the program computes a value of the session, or can set the global,
+    /// so a later program can call its code, even without an export or after it
     /// fails.
     pub leaves_values: bool,
 }
@@ -600,6 +600,8 @@ struct Generator<'a> {
     session_exports: Vec<EcoString>,
     /// The closures of `closure_of_target` in a session, by name.
     session_closures: IndexMap<EcoString, GlobalId>,
+    /// Whether the program has a function that sets the global.
+    sets_state: bool,
     /// Whether the program can leave a value to the later ones of its session,
     /// see `generate_session_closures`.
     leaves_values: bool,
@@ -687,6 +689,7 @@ impl<'a> Generator<'a> {
             state_global: None,
             session_exports: vec![],
             session_closures: IndexMap::new(),
+            sets_state: false,
             leaves_values: false,
             stack_depth: None,
             interrupt_check: None,

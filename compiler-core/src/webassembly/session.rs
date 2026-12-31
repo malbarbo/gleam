@@ -41,6 +41,11 @@ pub(super) const STACK_POINTER: &str = "stack_pointer";
 /// The global of `global_get` and `global_set`, which has no dot either.
 const STATE: &str = "state";
 
+/// The same global, exported by a program that sets it and can leave a function
+/// that does to the later ones. Each of these that reads a value can then call
+/// the function, and leave its own closures in the global.
+const STATE_SETTER: &str = "state_setter";
+
 /// How a program is linked to the programs that ran before it in the same
 /// session. It needs `failure = "exception"`, and `stack_overflow = "trap"`, as
 /// each program would count the depth of its own calls.
@@ -229,7 +234,7 @@ impl<'a> Generator<'a> {
         let Some(session) = self.session else {
             return self.closure_of(function, type_);
         };
-        let name = self.closure_name(target, function, type_);
+        let name = self.closure_name(target, type_);
         if let Some(global) = self.session_closures.get(&name) {
             return *global;
         }
@@ -243,30 +248,26 @@ impl<'a> Generator<'a> {
         global
     }
 
-    /// The name of the closure of `target`, whose function is `function`, used
-    /// with type `type_`: the same in every program of the session, and of no
-    /// other function. The space keeps it apart from the other exports.
-    fn closure_name(
-        &self,
-        target: StaticTarget<'_>,
-        function: FunctionId,
-        type_: &Arc<Type>,
-    ) -> EcoString {
+    /// The name of the closure of `target` used with type `type_`: the same in
+    /// every program of the session, and of no other function. The space keeps it
+    /// apart from the other exports.
+    fn closure_name(&self, target: StaticTarget<'_>, type_: &Arc<Type>) -> EcoString {
         let type_name = qualified_type_name(type_);
         match target {
             StaticTarget::Function { module, name } => {
-                if self
-                    .program
-                    .function(module, name)
-                    .external_webassembly
-                    .is_none()
-                {
-                    return ecow::eco_format!("fn {module}.{name}: {type_name}");
+                match &self.program.function(module, name).external_webassembly {
+                    None => ecow::eco_format!("fn {module}.{name}: {type_name}"),
+                    // Two externals of one function are equal, but a builtin can
+                    // be another function in the runtime, see `function_external`.
+                    Some((external_module, name, _)) => {
+                        let place = if self.program.is_runtime(module) {
+                            "runtime external"
+                        } else {
+                            "external"
+                        };
+                        ecow::eco_format!("{place} {external_module} {name}: {type_name}")
+                    }
                 }
-                // Two externals of one builtin have the same function.
-                let name = self.wasm_module.funcs.get(function).name.as_deref();
-                let name = name.expect("the name of an external function");
-                ecow::eco_format!("external {name}: {type_name}")
             }
             // The type has the module, and a constructor is one in it.
             StaticTarget::Constructor(name) => {
@@ -279,7 +280,20 @@ impl<'a> Generator<'a> {
     /// them a value with one: when it computes a value of the session or sets
     /// the global.
     pub(super) fn generate_session_closures(&mut self) {
-        if self.session.is_none() || !self.leaves_values {
+        let Some(session) = self.session else {
+            return;
+        };
+        // The shared functions set the global, and the first program gives no
+        // function that does, unless it computes a value.
+        let gives_functions = match session.place {
+            Place::First => session.computes.is_some(),
+            Place::Later { .. } => true,
+        };
+        if self.sets_state && gives_functions && !session.has_exported(&STATE_SETTER.into()) {
+            let global = self.state_global();
+            self.export_to_session(STATE_SETTER.into(), global);
+        }
+        if !self.leaves_values {
             return;
         }
         for (name, global) in std::mem::take(&mut self.session_closures) {
@@ -445,6 +459,9 @@ impl<'a> Generator<'a> {
         global: GlobalId,
         type_id: TypeId,
     ) -> FunctionId {
+        self.leaves_values |= self
+            .session
+            .is_some_and(|session| session.has_exported(&STATE_SETTER.into()));
         let mut code = Function::new(self, name, &[], &[val_type_ref(type_id)]);
         let _ = code.extend_instructions(self).global_as_non_null(global);
         code.finish(self)

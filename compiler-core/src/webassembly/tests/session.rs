@@ -89,6 +89,7 @@ fn program_with(
     session: &Session<'_>,
 ) -> Result<Generated, Error> {
     let mut deps = failure_modules();
+    deps.push((TEST_PACKAGE, "gleam/dynamic", DYNAMIC));
     deps.push((TEST_PACKAGE, name, source));
     let lines = all_line_numbers(main, &deps);
     let (module, dep_modules) = compile(main, deps);
@@ -190,6 +191,12 @@ pub(super) fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmO
     }
     output.into()
 }
+
+/// The type that the function of `inspect` receives.
+const DYNAMIC: &str = r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+"#;
 
 pub(super) const READ: &str = "import values pub fn main() { values.values() }";
 
@@ -1024,6 +1031,81 @@ pub fn main() {
 "#;
     let output = run(values, READ, &[set, get]);
     assert_success(&output);
+}
+
+/// A closure of an earlier program sets the global with a function that only the
+/// second program has as a value.
+#[test]
+fn closure_of_an_earlier_program_sets_the_global() {
+    let values = r#"
+@external(webassembly, "builtins", "Dynamic")
+pub type Dynamic
+@external(webassembly, "builtins", "global_get")
+pub fn get() -> Dynamic
+@external(webassembly, "builtins", "global_set")
+fn global_set(value: Dynamic) -> Nil
+@external(webassembly, "builtins", "dynamic_cast")
+pub fn cast(value: a) -> Dynamic
+
+pub fn inc(x: Int) { x + 1 }
+pub fn values() { #(fn(value) { global_set(value) }) }
+"#;
+    let set = "import values pub fn main() { values.values().0(values.cast(values.inc)) }";
+    let get = "import values pub fn main() { assert values.get() == values.cast(values.inc) }";
+    let output = run(values, READ, &[set, get]);
+    assert_success(&output);
+}
+
+/// The functions of `inspect` with a hook and of `int_to_string` have the same
+/// name in the WebAssembly module, with an `Int` of any size.
+#[test]
+fn externals_with_the_same_type_are_different() {
+    let config = WebAssemblyConfig {
+        inspect: Some(WasmFunction {
+            module: VALUES.into(),
+            function: "hook".into(),
+        }),
+        ..config()
+    };
+    let values = r#"
+import gleam/dynamic.{type Dynamic}
+
+@external(webassembly, "builtins", "inspect")
+pub fn inspect(value: a) -> String
+@external(webassembly, "builtins", "int_to_string")
+pub fn to_string(value: Int) -> String
+
+pub fn hook(_value: Dynamic) -> String { "hook" }
+pub fn values() { #(inspect) }
+"#;
+    let main = r#"
+import values
+
+pub fn main() {
+  let inspect: fn(Int) -> String = values.values().0
+  let functions = [values.to_string, values.inspect]
+  let assert [to_string, again] = functions
+  assert inspect == again && inspect != to_string
+  assert inspect(1) == "hook" && to_string(1) == "1"
+}
+"#;
+    let output = run_also_with_big(config, |config| {
+        run_with(&config, values, READ, &[main, main])
+    });
+    assert_success(&output);
+}
+
+/// The import of such a function is used as it is, and has no name.
+#[test]
+fn function_of_the_environment_is_a_value() {
+    let functions = r#"
+@external(webassembly, "env", "sqrt")
+pub fn sqrt(value: Float) -> Float
+pub fn values() { #(sqrt) }
+"#;
+    let program = first(functions, READ).expect("wasm codegen failed");
+    let name = "external env sqrt: fn(Float) -> Float";
+    assert!(program.exports.iter().any(|export| export == name));
 }
 
 /// Only a program that can leave a closure to the later ones exports it, and

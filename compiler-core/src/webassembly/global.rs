@@ -29,6 +29,7 @@ impl Generator<'_> {
 
     /// `global_set(value)`.
     pub(super) fn code_global_set(&mut self) -> FunctionId {
+        self.sets_state = true;
         self.leaves_values = true;
         let global = self.state_global();
         let dynamic_vt = self.val_type(&dynamic_type());
