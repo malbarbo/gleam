@@ -32,7 +32,7 @@ impl<'a> Generator<'a> {
                         let local = scope.local(&capture.name);
                         scope = scope.insert_local(info.hidden_name(&capture.name), local);
                     }
-                    if info.is_value && !captures.is_empty() {
+                    if info.is_value {
                         self.push_local_function_value(instructions, &scope, &info);
                         let val_type = self.val_type(&info.type_());
                         let local = self.wasm_local(val_type);
@@ -252,13 +252,8 @@ impl<'a> Generator<'a> {
                     arguments,
                     body,
                 });
-                if captures.is_empty() {
-                    let closure = self.closure_global(id, &closure);
-                    let _ = instructions.global_get(closure);
-                } else {
-                    let locals = scope.captures_locals(&captures);
-                    self.push_new_closure(instructions, &closure, id, &captures, locals);
-                }
+                let locals = scope.captures_locals(&captures);
+                self.push_new_closure(instructions, &closure, id, &captures, locals);
             }
             TypedExpr::Case {
                 type_,

@@ -304,7 +304,7 @@ pub fn double(n: Int) -> Int {
 }
 
 #[test]
-fn function_values_are_shared_singletons() {
+fn values_of_a_module_function_share_a_closure() {
     let wasm = super::compile_wasm(
         r#"
 fn apply(f: fn(Int) -> Int, x: Int) -> Int {
@@ -338,16 +338,14 @@ pub fn main() {
         .into_iter()
         .filter(|name| name.contains("@closure") || name.starts_with("anonymous@"))
         .count();
-    assert_eq!(closures, 2);
+    assert_eq!(closures, 1);
+    let mut allocations = vec![];
     super::for_each_operator(&wasm, |function, op| {
-        assert!(
-            !matches!(
-                op,
-                wasmparser::Operator::StructNew { .. } | wasmparser::Operator::RefFunc { .. }
-            ),
-            "{function} allocates a closure"
-        );
+        if matches!(op, wasmparser::Operator::StructNew { .. }) {
+            allocations.push(function.to_string());
+        }
     });
+    assert_eq!(allocations, ["two"]);
 }
 
 #[test]
@@ -781,6 +779,47 @@ pub fn main() {
   assert negate(fn(x: Int) -> Bool { x > 0 })(-3)
   assert !negate(fn(x: String) -> Bool { x == "" })("")
   assert negative(fn(x: Int) { x + 1 }, 1) == -2
+}
+"#,
+    );
+}
+
+/// A function of a module and a constructor are equal to themselves, and each
+/// evaluation of an `fn` makes a new function, with captures or not. The
+/// specialization of `p` by its argument does not show.
+#[test]
+fn equality_of_functions() {
+    super::run_ok(
+        r#"
+type W { W(Int) }
+
+fn inc(x: Int) { x + 1 }
+fn dec(x: Int) { x - 1 }
+fn id(x) { x }
+fn p(f: fn(Int) -> Int) { let _ = f(1) fn(x: Int) { x } }
+fn q(f: fn(Int) -> Int) { fn(x: Int) { f(x) } }
+fn equal(a: a, b: a) { a == b }
+fn local() { let f = fn(x: Int) { x } #(equal(f, f), [f] == [f], f) }
+
+const constant = inc
+
+pub fn main() {
+  assert equal(inc, inc)
+  assert equal(constant, inc)
+  assert equal(W, W)
+  let id_int: fn(Int) -> Int = id
+  assert equal(id_int, id)
+  assert !equal(inc, dec)
+  let f = p(inc)
+  assert equal(f, f)
+  assert !equal(p(inc), p(inc))
+  assert !equal(p(inc), p(dec))
+  assert !equal(q(inc), q(inc))
+  assert !equal(fn(x: Int) { x }, fn(x: Int) { x })
+  let #(same, in_list, first) = local()
+  assert same && in_list
+  assert !equal(first, local().2)
+  assert first(1) == 1
 }
 "#,
     );

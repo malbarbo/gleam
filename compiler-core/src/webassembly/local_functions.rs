@@ -22,9 +22,9 @@ pub(super) struct LocalFunction {
     pub(super) body: Vec<TypedStatement>,
     /// See `Generator::local_function_captures`.
     captures: OnceCell<Rc<[Capture]>>,
-    /// Whether the function is used as a value, and not only called. With
-    /// captures, the definition then creates its closure, bound to the hidden
-    /// name `closure_name`, so every use is the same value.
+    /// Whether the function is used as a value, and not only called. The
+    /// definition then creates its closure, bound to the hidden name
+    /// `closure_name`, so every use is the same value.
     pub(super) is_value: bool,
 }
 
@@ -107,7 +107,7 @@ impl<'a> Generator<'a> {
             let captures = if let Some(info) = self.context.local_functions.get(&capture.definition)
             {
                 let captures = self.local_function_captures(info);
-                let closure = (capture.is_value && !captures.is_empty()).then(|| Capture {
+                let closure = capture.is_value.then(|| Capture {
                     name: info.closure_name(),
                     type_: info.type_(),
                     definition: info.definition,
@@ -165,10 +165,9 @@ impl<'a> Generator<'a> {
         scope.locals(names)
     }
 
-    /// Pushes the value of the local function `info`. With captures, it is
-    /// the closure created by the definition, or a new one when the function
-    /// is not used as a value, but is the result of the block that defines
-    /// it.
+    /// Pushes the value of the local function `info`: the closure created by
+    /// the definition, or a new one when the function is not used as a value,
+    /// but is the result of the block that defines it.
     pub(super) fn push_local_function_value(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -182,15 +181,11 @@ impl<'a> Generator<'a> {
         let type_ = info.type_();
         let id = self.function_local(info);
         let captures = self.local_function_captures(info);
-        if captures.is_empty() {
-            self.push_closure_of(instructions, id, &type_);
-        } else {
-            let (params, return_) = type_.fn_types().expect("function type");
-            let closure = self.closure_type(params, return_);
-            let adapter = self.function_closure_adapter(id, &type_, &captures);
-            let locals = self.local_function_captures_locals(scope, info);
-            self.push_new_closure(instructions, &closure, adapter, &captures, locals);
-        }
+        let (params, return_) = type_.fn_types().expect("function type");
+        let closure = self.closure_type(params, return_);
+        let adapter = self.function_closure_adapter(id, &type_, &captures);
+        let locals = self.local_function_captures_locals(scope, info);
+        self.push_new_closure(instructions, &closure, adapter, &captures, locals);
     }
 
     /// Calls the function literal `function` directly, without creating its

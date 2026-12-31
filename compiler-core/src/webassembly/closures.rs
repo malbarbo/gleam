@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
 //! The closures, the values of the function types: a struct with the code and,
-//! in a subtype, the captures. A function without captures that is used as a
-//! value has a single closure, and the adapter that it calls ignores the
-//! closure.
+//! in a subtype, the captures. A function of a module that is used as a value
+//! has a single closure, and the adapter that it calls ignores the closure. Each
+//! evaluation of a function literal makes a new one.
 
 use super::*;
 
@@ -22,8 +22,8 @@ impl Instructions<'_, '_> {
     }
 }
 
-/// The closures of the functions without captures, and the codes that they
-/// call.
+/// The closures of the functions of the modules, and the codes that all the
+/// closures call.
 #[derive(Default)]
 pub(super) struct Closures {
     /// The closure singleton of each code function.
@@ -222,9 +222,9 @@ impl<'a> Generator<'a> {
         id
     }
 
-    /// Pushes a new closure of `closure` with the code `code` and an
-    /// environment with `captures`, whose values are in `locals`. The
-    /// captures of unit types are not stored.
+    /// Pushes a new closure of `closure` with the code `code` and, when there
+    /// are `captures`, an environment with them, whose values are in `locals`.
+    /// The captures of unit types are not stored.
     pub(super) fn push_new_closure(
         &mut self,
         instructions: &mut Instructions<'_, '_>,
@@ -233,7 +233,11 @@ impl<'a> Generator<'a> {
         captures: &[Capture],
         locals: impl IntoIterator<Item = LocalId>,
     ) {
-        let environment = self.closure_environment_type(closure, captures);
+        let environment = if captures.is_empty() {
+            closure.type_id
+        } else {
+            self.closure_environment_type(closure, captures)
+        };
         let _ = instructions.ref_func(code);
         for (capture, local) in captures.iter().zip(locals) {
             if !self.is_unit(&capture.type_) {
