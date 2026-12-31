@@ -93,11 +93,6 @@ What is open, one line each, with where its detail lives.
   before `record_return` knows what `make` returns, so `f(n)(5)` calls the
   result through its closure. Rare; a fix would find the returned identity
   before the body, or generate the specialization again.
-- **A constant with a function inside a list, a tuple or a record** crashes the
-  compiler when that function uses another constant: `const three = [1]` and
-  `const table = [g]`, with `fn g() { three }`, stop with "a constant created
-  after the function of the constants" (`webassembly.rs`). It runs on
-  JavaScript. Step 5 of `plans/014-remove-quickjs.md` of sgleam needs the fix.
 - **The sum of the segment sizes of a bit array** is a plain `int_add`, so
   under `int_overflow = "fail"` it wraps instead of failing: with an `I32`
   `Int`, `<<x:size(2_000_000_000), x:size(2_000_000_000)>>` asks for 8 GB and

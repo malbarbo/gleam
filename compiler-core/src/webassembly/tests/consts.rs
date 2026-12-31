@@ -805,3 +805,70 @@ pub const answer = 42
         result.stderr
     );
 }
+
+/// The value of `table` generates `g`, the first one to use the other constants,
+/// and the value of `later` generates `h`, which uses one more.
+#[test]
+fn const_with_a_function_that_uses_other_constants() {
+    let result = run_wasm(
+        r#"
+import thepackage/helpers
+
+const three = [1]
+
+const table = [g]
+
+fn g() { three }
+
+pub fn main() {
+    let assert [f] = table
+    assert f() == [1]
+    let assert [f] = helpers.table
+    assert f() == [5, 1, 2]
+    assert helpers.pair.1() == [5, 1, 2]
+    assert helpers.boxed.run() == [5, 1, 2]
+    0
+}
+"#,
+        vec![(
+            "thepackage",
+            "thepackage/helpers",
+            r#"
+pub type Box {
+  Box(run: fn() -> List(Int))
+}
+
+pub const table = [g]
+
+pub const pair = #(1, g)
+
+pub const boxed = Box(g)
+
+const numbers = [1, 2]
+
+const names = #("a", numbers)
+
+const later = [h]
+
+const five = #(5)
+
+fn g() {
+  let assert [f] = later
+  [f(names.0), ..names.1]
+}
+
+fn h(name) {
+  case name == "a" {
+    True -> five.0
+    False -> 6
+  }
+}
+"#,
+        )],
+    );
+    assert!(
+        result.status.success(),
+        "WASM execution failed:\n{}",
+        result.stderr
+    );
+}

@@ -462,20 +462,25 @@ impl<'a> Generator<'a> {
     pub(super) fn code_constants(&mut self) -> FunctionId {
         let mut function = Function::new(self, "$constants", &[], &[]);
         let mut instructions = function.extend_instructions(self);
-        for const_ in std::mem::take(&mut self.consts) {
-            match const_ {
-                WasmConst::Global { dest, src } => {
-                    let _ = instructions.global_get(src).global_set(dest);
-                }
-                WasmConst::Constant {
-                    global_id,
-                    module,
-                    value,
-                } => {
-                    self.in_function(FunctionContext::outside(&module), |s| {
-                        let _ = instructions.constant(s, &Scope::default(), &value);
-                    });
-                    let _ = instructions.global_set(global_id);
+        // A value with a function in it generates the function, which can be the
+        // first one to use another constant. Only the function reads it, so it
+        // can come after.
+        while !self.consts.is_empty() {
+            for const_ in std::mem::take(&mut self.consts) {
+                match const_ {
+                    WasmConst::Global { dest, src } => {
+                        let _ = instructions.global_get(src).global_set(dest);
+                    }
+                    WasmConst::Constant {
+                        global_id,
+                        module,
+                        value,
+                    } => {
+                        self.in_function(FunctionContext::outside(&module), |s| {
+                            let _ = instructions.constant(s, &Scope::default(), &value);
+                        });
+                        let _ = instructions.global_set(global_id);
+                    }
                 }
             }
         }
