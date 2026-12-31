@@ -53,6 +53,7 @@ mod panic;
 mod patterns;
 mod program;
 mod records;
+mod rewrite;
 mod runtime;
 mod scope;
 mod session;
@@ -472,7 +473,7 @@ pub fn module(
             })
             .filter_map(|m| {
                 let lines = all_line_numbers.get(&m.name)?;
-                let mut wrapped = asserts::clone_module(m);
+                let mut wrapped = rewrite::clone_module(m);
                 asserts::wrap_asserts(&mut wrapped, function, lines).then_some(wrapped)
             })
             .collect(),

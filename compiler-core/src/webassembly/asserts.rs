@@ -13,9 +13,10 @@
 
 use vec1::vec1;
 
+use super::rewrite::{Rewrite, import, rewrite_statement, source_file};
 use super::*;
 use crate::{
-    ast::{BitArrayOption, FunctionLiteralKind, Import, Module, TypedAssert, TypedDefinitions},
+    ast::{FunctionLiteralKind, TypedAssert},
     type_::expression::Purity,
 };
 
@@ -65,25 +66,6 @@ pub(super) fn assert_function(
     Ok(AssertFunction::new(assert, function.location))
 }
 
-/// A copy of `module`, whose `assert`s `wrap_asserts` can change.
-pub(super) fn clone_module(module: &TypedModule) -> TypedModule {
-    let definitions = &module.definitions;
-    Module {
-        name: module.name.clone(),
-        documentation: module.documentation.clone(),
-        type_info: module.type_info.clone(),
-        definitions: TypedDefinitions {
-            imports: definitions.imports.clone(),
-            constants: definitions.constants.clone(),
-            custom_types: definitions.custom_types.clone(),
-            type_aliases: definitions.type_aliases.clone(),
-            functions: definitions.functions.clone(),
-        },
-        names: module.names.clone(),
-        unused_definition_positions: module.unused_definition_positions.clone(),
-    }
-}
-
 /// Wraps each `assert` of `module`, whose lines are `lines`, in a call of
 /// `function`. Returns `true` if `module` has an `assert`, `false`
 /// otherwise.
@@ -94,11 +76,7 @@ pub(super) fn wrap_asserts(
 ) -> bool {
     let mut wrap = Wrap {
         function,
-        file: ecow::eco_format!(
-            "{}/{}.gleam",
-            module.type_info.origin.folder_name(),
-            module.name
-        ),
+        file: source_file(module),
         name: EcoString::new(),
         lines,
         wrapped: false,
@@ -109,20 +87,12 @@ pub(super) fn wrap_asserts(
             .as_ref()
             .map(|(_, name)| name.clone())
             .unwrap_or_default();
-        statements(definition.body.iter_mut(), &mut wrap);
+        for statement in &mut definition.body {
+            wrap.statement(statement);
+        }
     }
     if wrap.wrapped {
-        // A module calls only the functions of the modules it imports.
-        module.definitions.imports.push(Import {
-            documentation: None,
-            location: SrcSpan::default(),
-            module_location: SrcSpan::default(),
-            module: function.module.clone(),
-            as_name: None,
-            unqualified_values: vec![],
-            unqualified_types: vec![],
-            package: EcoString::new(),
-        });
+        import(module, &function.module);
     }
     wrap.wrapped
 }
@@ -138,126 +108,13 @@ struct Wrap<'a> {
     wrapped: bool,
 }
 
-fn statements<'a>(statements: impl Iterator<Item = &'a mut TypedStatement>, wrap: &mut Wrap<'_>) {
-    for statement in statements {
-        match statement {
-            Statement::Expression(expression) => expr(expression, wrap),
-            Statement::Assignment(assignment) => {
-                expr(&mut assignment.value, wrap);
-                if let AssignmentKind::Assert {
-                    message: Some(message),
-                    ..
-                } = &mut assignment.kind
-                {
-                    expr(message, wrap);
-                }
-            }
-            Statement::Use(use_) => expr(&mut use_.call, wrap),
-            Statement::Assert(assert) => {
-                expr(&mut assert.value, wrap);
-                if let Some(message) = &mut assert.message {
-                    expr(message, wrap);
-                }
-                let call = call(assert.clone(), wrap);
-                *statement = Statement::Expression(call);
-                wrap.wrapped = true;
-            }
+impl Rewrite for Wrap<'_> {
+    fn statement(&mut self, statement: &mut TypedStatement) {
+        rewrite_statement(self, statement);
+        if let Statement::Assert(assert) = statement {
+            *statement = Statement::Expression(call(assert.clone(), self));
+            self.wrapped = true;
         }
-    }
-}
-
-fn expr(expression: &mut TypedExpr, wrap: &mut Wrap<'_>) {
-    let mut go = |expression: &mut TypedExpr| expr(expression, wrap);
-    match expression {
-        TypedExpr::Block {
-            statements: body, ..
-        }
-        | TypedExpr::Fn { body, .. } => statements(body.iter_mut(), wrap),
-        TypedExpr::Pipeline {
-            first_value,
-            assignments,
-            finally,
-            ..
-        } => {
-            go(&mut first_value.value);
-            for (assignment, _) in assignments {
-                go(&mut assignment.value);
-            }
-            go(finally);
-        }
-        TypedExpr::List { elements, tail, .. } => {
-            elements.iter_mut().for_each(&mut go);
-            if let Some(tail) = tail {
-                go(tail);
-            }
-        }
-        TypedExpr::Call { fun, arguments, .. } => {
-            go(fun);
-            arguments
-                .iter_mut()
-                .for_each(|argument| go(&mut argument.value));
-        }
-        TypedExpr::BinOp { left, right, .. } => {
-            go(left);
-            go(right);
-        }
-        TypedExpr::Case {
-            subjects, clauses, ..
-        } => {
-            subjects.iter_mut().for_each(&mut go);
-            clauses.iter_mut().for_each(|clause| go(&mut clause.then));
-        }
-        TypedExpr::RecordAccess { record, .. } | TypedExpr::PositionalAccess { record, .. } => {
-            go(record)
-        }
-        TypedExpr::Tuple { elements, .. } => elements.iter_mut().for_each(&mut go),
-        TypedExpr::TupleIndex { tuple, .. } => go(tuple),
-        TypedExpr::Todo { message, .. } | TypedExpr::Panic { message, .. } => {
-            if let Some(message) = message {
-                go(message);
-            }
-        }
-        TypedExpr::Echo {
-            expression,
-            message,
-            ..
-        } => {
-            if let Some(expression) = expression {
-                go(expression);
-            }
-            if let Some(message) = message {
-                go(message);
-            }
-        }
-        TypedExpr::BitArray { segments, .. } => {
-            for segment in segments {
-                go(&mut segment.value);
-                for option in &mut segment.options {
-                    if let BitArrayOption::Size { value, .. } = option {
-                        go(value);
-                    }
-                }
-            }
-        }
-        TypedExpr::RecordUpdate {
-            updated_record,
-            constructor,
-            arguments,
-            ..
-        } => {
-            go(updated_record);
-            go(constructor);
-            arguments
-                .iter_mut()
-                .for_each(|argument| go(&mut argument.value));
-        }
-        TypedExpr::NegateBool { value, .. } | TypedExpr::NegateInt { value, .. } => go(value),
-        TypedExpr::Int { .. }
-        | TypedExpr::Float { .. }
-        | TypedExpr::String { .. }
-        | TypedExpr::Var { .. }
-        | TypedExpr::ModuleSelect { .. }
-        | TypedExpr::Invalid { .. } => {}
     }
 }
 

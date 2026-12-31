@@ -93,8 +93,7 @@ impl<'a> Program<'a> {
 
     /// The path of the source file of `module`, relative to its package.
     pub(super) fn source_file(&self, module: &EcoString) -> EcoString {
-        let origin = self.module_named(module).type_info.origin;
-        ecow::eco_format!("{}/{module}.gleam", origin.folder_name())
+        rewrite::source_file(self.module_named(module))
     }
 
     /// The lines of the source of `module`.
