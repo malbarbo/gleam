@@ -11,9 +11,8 @@
 //! `==` takes functions by reference, so a program that leaves values for the
 //! later ones also gives them the closures of the functions of the modules and
 //! of the constructors, and they use these in place of their own, see
-//! `closure_of_target`. The first program gives its own only if it sets the
-//! global, so a shared function must not return nor keep the closure of such a
-//! function.
+//! `closure_of_target`. The first program always does, for what the
+//! shared functions return.
 //!
 //! The programs share one linear memory, which the first one defines, with the
 //! stack pointer and the data of the functions in Rust. Each program has a copy
@@ -157,9 +156,9 @@ impl Once {
 }
 
 impl<'a> Generator<'a> {
-    /// Generates and exports the shared functions, in the first program of a
-    /// session.
-    pub(super) fn generate_shared_functions(&mut self) {
+    /// Generates and exports, in the first program of a session, what all the
+    /// programs use.
+    pub(super) fn generate_session_items(&mut self) {
         let Some(Session {
             place: Place::First,
             shared,
@@ -168,6 +167,12 @@ impl<'a> Generator<'a> {
         else {
             return;
         };
+        // The later ones call the shared functions.
+        self.leaves_values = true;
+        // `link` exports these.
+        self.session_exports
+            .extend([MEMORY_EXPORT, STACK_POINTER].map(EcoString::from));
+        let _ = self.state_global();
         for WasmFunction { module, function } in *shared {
             let type_ = function_type(self.program.function(module, function));
             let id = self.function_named(module, function, &type_);
@@ -181,38 +186,30 @@ impl<'a> Generator<'a> {
         self.session_exports.push(name);
     }
 
-    /// Exports, in the first program of a session, what every one has.
-    pub(super) fn generate_session_state(&mut self) {
-        if let Some(Session {
-            place: Place::First,
-            ..
-        }) = self.session
-        {
-            self.session_exports
-                .extend([MEMORY_EXPORT, STACK_POINTER].map(EcoString::from));
-            let _ = self.state_global();
-        }
-    }
-
     /// The global of `global_get` and `global_set`, whose type is the reference
     /// `type_id` or null. A session has a single one, of its first program.
     pub(super) fn add_state_global(&mut self, type_id: TypeId) -> GlobalId {
-        if let Some(Session {
-            place: Place::Later { .. },
-            ..
-        }) = self.session
-        {
-            return self.import_from_session(STATE, val_type_ref_nullable(type_id), true);
-        }
-        let global = self.add_global(
-            "_global",
-            val_type_ref_nullable(type_id),
-            const_expr_ref_null(type_id),
-            true,
-        );
         if self.session.is_some() {
-            self.export_to_session(STATE.into(), global);
+            self.session_global(STATE.into(), type_id)
+        } else {
+            let null = const_expr_ref_null(type_id);
+            self.add_global("_global", val_type_ref_nullable(type_id), null, true)
         }
+    }
+
+    /// The global `export` of the session, a reference `type_id` that is null
+    /// until a program sets it: the one of an earlier program, if any has it, or
+    /// a new one, which the later ones use.
+    fn session_global(&mut self, export: EcoString, type_id: TypeId) -> GlobalId {
+        let val_type = val_type_ref_nullable(type_id);
+        if self
+            .session
+            .is_some_and(|session| session.has_exported(&export))
+        {
+            return self.import_from_session(&export, val_type, true);
+        }
+        let global = self.add_global(&export, val_type, const_expr_ref_null(type_id), true);
+        self.export_to_session(export, global);
         global
     }
 
@@ -283,8 +280,8 @@ impl<'a> Generator<'a> {
         let Some(session) = self.session else {
             return;
         };
-        // The shared functions set the global, and the first program gives no
-        // function that does, unless it computes a value.
+        // The shared functions can set the global, but return no function that
+        // does, so the first program gives one only in a value that it computes.
         let gives_functions = match session.place {
             Place::First => session.computes.is_some(),
             Place::Later { .. } => true,
@@ -297,11 +294,7 @@ impl<'a> Generator<'a> {
             return;
         }
         for (name, global) in std::mem::take(&mut self.session_closures) {
-            let is_local = matches!(
-                self.wasm_module.globals.get(global).kind,
-                walrus::GlobalKind::Local(_)
-            );
-            if is_local {
+            if !session.has_exported(&name) {
                 self.export_to_session(name, global);
             }
         }
@@ -392,7 +385,7 @@ impl<'a> Generator<'a> {
         };
         let id = self.allocate_placeholder_function(name, &[], &[val_type]);
         self.register_function(name, id);
-        let global = self.once_global(export, type_id);
+        let global = self.session_global(export, type_id);
         let code = if is_open && !computes {
             self.code_read_once(name, global, type_id)
         } else {
@@ -400,22 +393,6 @@ impl<'a> Generator<'a> {
         };
         replace_function_body(&mut self.wasm_module, id, code);
         Some(id)
-    }
-
-    /// The global with the value `export` of a function that is computed once,
-    /// which is the one of an earlier program, if any has it. It is null until a
-    /// program calls the function.
-    fn once_global(&mut self, export: EcoString, type_id: TypeId) -> GlobalId {
-        let val_type = val_type_ref_nullable(type_id);
-        if self
-            .session
-            .is_some_and(|session| session.has_exported(&export))
-        {
-            return self.import_from_session(&export, val_type, true);
-        }
-        let global = self.add_global(&export, val_type, const_expr_ref_null(type_id), true);
-        self.export_to_session(export, global);
-        global
     }
 
     /// The function that computes the value of `global` in the first call. A

@@ -536,9 +536,9 @@ pub struct Generated {
     /// The names of the exports that a later program of the session can import
     /// from the module `repl`.
     pub exports: Vec<EcoString>,
-    /// Whether the program computes a value of the session, or can set the global,
-    /// so a later program can call its code, even without an export or after it
-    /// fails.
+    /// Whether a later program of the session can call the code of this one: it is
+    /// the first, computes a value of the session, or can set the global. The last
+    /// two hold also without an export, or after the program fails.
     pub leaves_values: bool,
 }
 
@@ -752,8 +752,7 @@ impl<'a> Generator<'a> {
         self.export_enum_values();
         self.register_constants();
         self.generate_functions();
-        self.generate_session_state();
-        self.generate_shared_functions();
+        self.generate_session_items();
         self.generate_computed_value();
         let constants = self.code_constants();
         self.generate_command_start();

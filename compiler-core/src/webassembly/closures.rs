@@ -92,7 +92,7 @@ impl<'a> Generator<'a> {
     }
 
     /// The closure of the code function `code`, a singleton global.
-    pub(super) fn closure_global(&mut self, code: FunctionId, closure: &ClosureType) -> GlobalId {
+    fn closure_global(&mut self, code: FunctionId, closure: &ClosureType) -> GlobalId {
         if let Some(global) = self.closures.globals.get(&code) {
             return *global;
         }

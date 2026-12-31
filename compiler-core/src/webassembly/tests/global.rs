@@ -5,16 +5,16 @@
 
 use super::run_ok;
 
-const GLOBAL: &str = r#"
+pub(super) const GLOBAL: &str = r#"
 @external(webassembly, "builtins", "Dynamic")
 pub type Dynamic
 
 @external(webassembly, "builtins", "global_get")
-fn global_get() -> Dynamic
+pub fn global_get() -> Dynamic
 @external(webassembly, "builtins", "global_set")
-fn global_set(value: Dynamic) -> Nil
+pub fn global_set(value: Dynamic) -> Nil
 @external(webassembly, "builtins", "dynamic_cast")
-fn cast(value: a) -> Dynamic
+pub fn cast(value: a) -> Dynamic
 "#;
 
 #[track_caller]

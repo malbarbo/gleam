@@ -4,9 +4,10 @@
 //! The programs of a session, see `session`. The host is node, which links
 //! the programs by the names that they export.
 
+use super::global::GLOBAL;
 use super::{
-    MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session, compile,
-    failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
+    DYNAMIC, MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session,
+    compile, failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
 };
 use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
 use crate::webassembly::{Error, Generated, Once, Place, Session};
@@ -191,12 +192,6 @@ pub(super) fn run_programs(programs: impl IntoIterator<Item = Vec<u8>>) -> WasmO
     }
     output.into()
 }
-
-/// The type that the function of `inspect` receives.
-const DYNAMIC: &str = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-"#;
 
 pub(super) const READ: &str = "import values pub fn main() { values.values() }";
 
@@ -452,7 +447,10 @@ fn exports_of_each_place() {
             mut exports,
             leaves_values,
         } = program((SHARED, deps), "pub fn main() { 1 }", &session).expect("wasm codegen failed");
-        assert_eq!(leaves_values, computes.is_some());
+        assert_eq!(
+            leaves_values,
+            computes.is_some() || matches!(place, Place::First)
+        );
         let mut names: Vec<_> = wasm_exports(&wasm)
             .into_iter()
             .map(|(name, ..)| name)
@@ -977,24 +975,16 @@ fn function_with_an_open_type_is_equal_to_itself() {
     let main = r#"
 import values
 
-@external(webassembly, "builtins", "Dynamic")
-type Dynamic
-@external(webassembly, "builtins", "global_get")
-fn global_get() -> Dynamic
-@external(webassembly, "builtins", "global_set")
-fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_cast")
-fn cast(value: a) -> Dynamic
-
 fn int() -> fn(Int) -> Int { values.values().0 }
 fn string() -> fn(String) -> String { values.values().0 }
 
 pub fn main() {
   assert int() == int() && string() == string()
 "#;
-    let set = format!("{main} global_set(cast(int())) }}");
-    let get = format!("{main} assert global_get() == cast(int()) }}");
-    let output = run("pub fn values() { #(fn(x) { x }) }", READ, &[&set, &get]);
+    let set = format!("{main} values.global_set(values.cast(int())) }}");
+    let get = format!("{main} assert values.global_get() == values.cast(int()) }}");
+    let values = format!("{GLOBAL} pub fn values() {{ #(fn(x) {{ x }}) }}");
+    let output = run(&values, READ, &[&set, &get]);
     assert_success(&output);
 }
 
@@ -1002,34 +992,26 @@ pub fn main() {
 /// and a program that sets it gives its closures.
 #[test]
 fn programs_share_the_global() {
-    let values = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-@external(webassembly, "builtins", "global_get")
-pub fn get() -> Dynamic
-@external(webassembly, "builtins", "global_set")
-fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_cast")
-pub fn cast(value: a) -> Dynamic
-
-pub fn set(value: Dynamic) -> Nil { global_set(value) }
-pub fn inc(x: Int) { x + 1 }
-pub fn values() { #(set, get) }
-"#;
+    let values = format!(
+        "{GLOBAL}
+pub fn set(value: Dynamic) -> Nil {{ global_set(value) }}
+pub fn inc(x: Int) {{ x + 1 }}
+pub fn values() {{ #(set, global_get) }}"
+    );
     let set = "import values pub fn main() { values.set(values.cast(values.inc)) }";
     let get = r#"
 import values
 
 pub fn main() {
-  assert values.get() == values.cast(values.inc)
+  assert values.global_get() == values.cast(values.inc)
   let #(set, get) = values.values()
   set(values.cast(1))
-  assert values.get() == values.cast(1)
+  assert values.global_get() == values.cast(1)
   values.set(values.cast(2))
   assert get() == values.cast(2)
 }
 "#;
-    let output = run(values, READ, &[set, get]);
+    let output = run(&values, READ, &[set, get]);
     assert_success(&output);
 }
 
@@ -1037,22 +1019,15 @@ pub fn main() {
 /// second program has as a value.
 #[test]
 fn closure_of_an_earlier_program_sets_the_global() {
-    let values = r#"
-@external(webassembly, "builtins", "Dynamic")
-pub type Dynamic
-@external(webassembly, "builtins", "global_get")
-pub fn get() -> Dynamic
-@external(webassembly, "builtins", "global_set")
-fn global_set(value: Dynamic) -> Nil
-@external(webassembly, "builtins", "dynamic_cast")
-pub fn cast(value: a) -> Dynamic
-
-pub fn inc(x: Int) { x + 1 }
-pub fn values() { #(fn(value) { global_set(value) }) }
-"#;
+    let values = format!(
+        "{GLOBAL}
+pub fn inc(x: Int) {{ x + 1 }}
+pub fn values() {{ #(fn(value) {{ global_set(value) }}) }}"
+    );
     let set = "import values pub fn main() { values.values().0(values.cast(values.inc)) }";
-    let get = "import values pub fn main() { assert values.get() == values.cast(values.inc) }";
-    let output = run(values, READ, &[set, get]);
+    let get =
+        "import values pub fn main() { assert values.global_get() == values.cast(values.inc) }";
+    let output = run(&values, READ, &[set, get]);
     assert_success(&output);
 }
 
