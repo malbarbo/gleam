@@ -134,26 +134,27 @@ fn export_name(module: &EcoString, function: &EcoString) -> EcoString {
 
 /// A public function without arguments whose value is computed once in a
 /// session. When its type has variables, the program that computes it leaves them
-/// open, and the later ones read the same value at any type. Only the code of a
-/// function depends on the type: a value that has one with an open type is an
-/// error, unless it is an `OnceValue::Function`, which is made again at each type. The value has to be a reference that is never
-/// null, such as a tuple.
+/// open, and the later ones read the same value at any type. A value that is not
+/// the same at each type, as one with a function of an open type, is an error, see
+/// `depends_on_its_variables`. Only a function that is the whole value is made again
+/// at each type, when that runs no code of the program, see `OnceValue`. The value
+/// has to be a reference that is never null, such as a tuple.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Once {
     pub module: EcoString,
     pub function: EcoString,
     pub value: OnceValue,
+    /// Where the expression of the value is.
+    pub location: SrcSpan,
 }
 
-/// What the value of a `Once` is.
+/// The expression of the value of a `Once`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnceValue {
-    /// A tuple with only a function, written there or by its name, so making it at
-    /// another type runs no code of the program. A later program knows it by the
-    /// type.
-    Function,
-    /// Any other, whose expression is at `location`.
-    Computed { location: SrcSpan },
+    /// A `fn` or a name, so making it again runs no code of the program.
+    FunctionOrName,
+    /// Any other, which runs only once.
+    Expression,
 }
 
 impl Once {
@@ -364,12 +365,12 @@ impl<'a> Generator<'a> {
         let type_ = open_type(self.program.function(&once.module, &once.function));
         let _ = self.function_named(&once.module, &once.function, &type_);
         let (_, result) = type_.fn_types().expect("function type");
-        if let OnceValue::Computed { location } = once.value
-            && self.depends_on_its_variables(&result)
-        {
+        let is_made_again =
+            once.value == OnceValue::FunctionOrName && is_only_open_function(&result);
+        if !is_made_again && self.depends_on_its_variables(&result) {
             self.record_error(|_| Error::OpenFunctionInOnce {
                 module: once.module.clone(),
-                location,
+                location: once.location,
             });
         }
     }
@@ -563,9 +564,8 @@ impl<'a> Generator<'a> {
 /// Whether `type_`, of the value of a `Once`, is a tuple with only a function of an
 /// open type.
 fn is_only_open_function(type_: &Arc<Type>) -> bool {
-    type_.tuple_types().is_some_and(
-        |elements| matches!(elements.as_slice(), [element] if element.fn_types().is_some()),
-    ) && mentions_never(type_)
+    let elements = type_.tuple_types().unwrap_or_default();
+    matches!(elements.as_slice(), [element] if element.fn_types().is_some() && mentions_never(element))
 }
 
 /// Whether `never_type` is in `type_`.

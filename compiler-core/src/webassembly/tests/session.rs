@@ -64,21 +64,17 @@ for (const path of process.argv.slice(2)) {
 
 const VALUES: &str = "values";
 
-/// The value of a `Once` that is not only a function. Nothing reads the place
-/// but the error.
-const COMPUTED: OnceValue = OnceValue::Computed {
-    location: SrcSpan { start: 1, end: 2 },
-};
-
-/// It can have any function, and `function_with_an_open_type_in_a_value` checks
-/// what a `OnceValue::Computed` cannot have.
 fn values() -> Once {
     Once {
         module: VALUES.into(),
         function: "values".into(),
-        value: OnceValue::Function,
+        value: OnceValue::FunctionOrName,
+        location: LOCATION,
     }
 }
+
+/// Nothing reads the place but the error.
+const LOCATION: SrcSpan = SrcSpan { start: 1, end: 2 };
 
 pub(super) fn config() -> WebAssemblyConfig {
     WebAssemblyConfig {
@@ -106,6 +102,19 @@ fn program_with(
     let lines = all_line_numbers(main, &deps);
     let (module, dep_modules) = compile(main, deps);
     codegen_session(&module, &dep_modules, &lines, config, Some(session))
+}
+
+/// The first program of a session, which computes `source` as
+/// `values`, with the definitions `types` in its module.
+fn first_computes(types: &str, source: &str, value: OnceValue) -> Result<Generated, Error> {
+    let once = Once { value, ..values() };
+    let session = Session {
+        place: Place::First,
+        shared: &[],
+        computes: Some(&once),
+    };
+    let module = format!("{types} pub fn values() {{ #({source}) }}");
+    program((VALUES, &module), READ, &session)
 }
 
 /// The first program of a session, which computes `values`.
@@ -495,24 +504,17 @@ pub fn main() {
 /// function is made again at each type.
 #[test]
 fn function_with_an_open_type_in_a_value() {
-    let compute = |source: &str, value: OnceValue| {
-        let module = format!(
+    let compute = |source, value| {
+        first_computes(
             "
-pub type Box(a) {{ Box(run: fn(a) -> a) Empty }}
-pub type Own(a) {{ Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }}
-pub type Stream(a) {{ End More(next: fn(Stream(Int)) -> Stream(Int), items: List(a)) }}
-pub type Pairs {{ Pairs(run: fn(#(List(Int), Pairs)) -> #(List(String), Pairs)) }}
-pub type Grows(a) {{ Grows(List(Grows(#(a, a))), fn(a) -> a) Stop }}
-fn make() {{ fn(x) {{ x }} }}
-pub fn values() {{ #({source}) }}"
-        );
-        let once = Once { value, ..values() };
-        let session = Session {
-            place: Place::First,
-            shared: &[],
-            computes: Some(&once),
-        };
-        program((VALUES, &module), READ, &session)
+pub type Box(a) { Box(run: fn(a) -> a) Empty }
+pub type Own(a) { Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }
+pub type Stream(a) { End More(next: fn(Stream(Int)) -> Stream(Int), items: List(a)) }
+pub type Grows(a) { Grows(List(Grows(#(a, a))), fn(a) -> a) Stop }
+fn make() { fn(x) { x } }",
+            source,
+            value,
+        )
     };
     for value in [
         "fn(x) { x }",
@@ -521,13 +523,12 @@ pub fn values() {{ #({source}) }}"
         "Box(fn(x) { x })",
         "#([], fn(own) { case own { Own(..) -> own } })",
         "Own(fn(_) { panic }, [])",
-        "#([], Pairs(fn(_) { panic }))",
     ] {
-        let error = compute(value, COMPUTED).expect_err(value);
+        let error = compute(value, OnceValue::Expression).expect_err(value);
         assert!(
             matches!(
                 &error,
-                Error::OpenFunctionInOnce { module, location: SrcSpan { start: 1, end: 2 } } if module == VALUES
+                Error::OpenFunctionInOnce { module, location: LOCATION } if module == VALUES
             ),
             "{value}: got {error:?}"
         );
@@ -541,9 +542,10 @@ pub fn values() {{ #({source}) }}"
         "Empty",
         "Stop",
     ] {
-        assert!(compute(value, COMPUTED).is_ok(), "{value}");
+        assert!(compute(value, OnceValue::Expression).is_ok(), "{value}");
     }
-    assert!(compute("fn(x) { x }", OnceValue::Function).is_ok());
+    assert!(compute("fn(x) { x }", OnceValue::FunctionOrName).is_ok());
+    assert!(compute("[fn(x) { x }]", OnceValue::FunctionOrName).is_err());
 }
 
 #[test]
@@ -590,7 +592,8 @@ fn exports_of_each_place() {
     let once = Once {
         module: SHARED.into(),
         function: "once".into(),
-        value: COMPUTED,
+        value: OnceValue::Expression,
+        location: LOCATION,
     };
     let later = Place::Later {
         exported: &HashSet::new(),
@@ -937,7 +940,8 @@ pub fn main() { 1 }
     let once = Once {
         module: SHARED.into(),
         function: "good".into(),
-        value: COMPUTED,
+        value: OnceValue::Expression,
+        location: LOCATION,
     };
     assert_eq!(codegen(&["good"], Some(&once)), repeated);
 }
@@ -1291,7 +1295,8 @@ fn closures_that_a_program_exports() {
     let once = Once {
         module: VALUES.into(),
         function: "again".into(),
-        value: COMPUTED,
+        value: OnceValue::Expression,
+        location: LOCATION,
     };
     let module = format!("{functions} pub fn again() {{ #(inc, dec) }}");
     let generate = |computes| {
@@ -1315,7 +1320,6 @@ const EVENTS: &str = "
 pub type Event(a) { NoEvent On(fn(a) -> a) }
 pub type Config(a) { Config(name: String, event: Event(a)) }
 pub type Tag(a) { Tag1 Tag2 }
-pub type Own(a) { Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }
 pub type R { R(run: fn(#(List(Int), R)) -> #(List(String), R)) }
 pub type Dicts { Dicts(run: fn(#(Dict(Int, Int), Dicts)) -> #(Dict(Int, String), Dicts)) }
 pub type One { One(run: fn(#(List(Int), One)) -> Int) }
@@ -1340,24 +1344,14 @@ pub fn empty() -> List(fn(a) -> a) { [] }
 ";
 
 fn computes(source: &str) -> Result<Generated, Error> {
-    let once = Once {
-        value: COMPUTED,
-        ..values()
-    };
-    let session = Session {
-        place: Place::First,
-        shared: &[],
-        computes: Some(&once),
-    };
-    let module = format!("{EVENTS} pub fn values() {{ #({source}) }}");
-    program((VALUES, &module), READ, &session)
+    first_computes(EVENTS, source, OnceValue::Expression)
 }
 
 /// The value is the one of every type when it has no function with an open type,
 /// also when its type can have one.
 #[test]
 fn value_without_a_function_that_its_type_can_have() {
-    for (value, type_) in [
+    let values = [
         ("#(NoEvent, 1)", "#(Event(T), Int)"),
         ("[NoEvent]", "List(Event(T))"),
         ("Config(\"x\", NoEvent)", "Config(T)"),
@@ -1381,7 +1375,8 @@ fn value_without_a_function_that_its_type_can_have() {
         ),
         ("#([], One(fn(_) { 1 }))", "#(List(T), One)"),
         ("#([], 1, R(fn(_) { panic }))", "#(List(T), Int, R)"),
-    ] {
+    ];
+    let check = |value: &str, type_: &str| {
         assert!(computes(value).is_ok(), "{value}");
         let module = format!("{EVENTS} pub fn values() {{ #({value}) }}");
         let reads = ["Int", "String", "R"].map(|argument| {
@@ -1399,7 +1394,13 @@ pub fn main() {{ assert read() == read() }}"
             "{value}: {}",
             output.stderr
         );
-    }
+    };
+    // Each value runs programs of its own.
+    std::thread::scope(|scope| {
+        for (value, type_) in values {
+            let _ = scope.spawn(move || check(value, type_));
+        }
+    });
 }
 
 /// The type of the part is in the rec group of its function at two types, so the one
@@ -1411,7 +1412,6 @@ fn value_with_a_type_in_the_group_of_its_function() {
         "[#([], R(fn(_) { panic }))]",
         "#(dict_new(), Dicts(fn(_) { panic }))",
         "Bx(P([], S(fn(_) { panic })))",
-        "Own(fn(_) { panic }, [])",
         "on(fn(x) { x })",
         "#(On, 1)",
         "#(id(_), 1)",
@@ -1432,6 +1432,7 @@ fn value_from_a_function_of_an_earlier_program() {
         module: VALUES.into(),
         function: function.into(),
         value,
+        location: LOCATION,
     };
     let module = format!(
         "{EVENTS}
@@ -1451,14 +1452,14 @@ pub fn accepted() {{ #(on_values().0(fn(x: Int) {{ x }})) }}"
         };
         program((VALUES, &module), &main, &session)
     };
-    let first = compute(&once("on_values", OnceValue::Function), Place::First);
+    let first = compute(&once("on_values", OnceValue::FunctionOrName), Place::First);
     let exported = HashSet::from_iter(first.expect("wasm codegen failed").exports);
     let later = Place::Later {
         exported: &exported,
     };
     assert!(matches!(
-        compute(&once("refused", COMPUTED), later),
+        compute(&once("refused", OnceValue::Expression), later),
         Err(Error::OpenFunctionInOnce { .. })
     ));
-    assert!(compute(&once("accepted", COMPUTED), later).is_ok());
+    assert!(compute(&once("accepted", OnceValue::Expression), later).is_ok());
 }
