@@ -18,13 +18,6 @@ open bugs, and the closed findings of high or medium severity. The rest was
 checked only by sample. A plan checks a finding again before it uses it, and
 deletes it from this file when it closes it.
 
-## Interface to the outside
-
-- **F090**, low, `compiler-core/templates/wasm_host.mjs:264`: string.inspect
-  of a host object that holds a Dict of the stdlib shows the internals of the
-  Dict. Pass the Dict class and its fold to the inspect of the host, as `kind`
-  and `entries` already receive them, and print dict.from_list([...]).
-
 ## Other
 
 - **F160**, low, `compiler-core/src/webassembly/tests.rs:424`: The test job
