@@ -49,6 +49,9 @@ type Node(k, v) {
     entries: Array(Entry(k, v)),
     children: Array(Node(k, v)),
   )
+  /// The root of the empty dict. It has no array, whose type is the one of its
+  /// items, so the empty dict is the same for any `k` and `v`.
+  Empty
   /// Entries whose 32 bit hashes are all equal to `hash`.
   Collision(hash: Int, entries: List(Entry(k, v)))
 }
@@ -71,11 +74,7 @@ fn hash_key(key: k) -> Int {
 // -- Construction and queries -------------------------------------------------
 
 pub fn dict_new() -> Dict(k, v) {
-  Dict(0, empty_node())
-}
-
-fn empty_node() -> Node(k, v) {
-  Node(0, 0, array_from_list([]), array_from_list([]))
+  Dict(0, Empty)
 }
 
 /// Returns the argument. Used for the transient operations of `Dict`, which
@@ -125,6 +124,7 @@ fn lookup(node: Node(k, v), key: k, hash: Int, shift: Int) -> Result(v, Nil) {
           }
       }
     }
+    Empty -> Error(Nil)
     Collision(entries:, ..) -> find_entry(entries, key)
   }
 }
@@ -217,6 +217,15 @@ fn insert_node(
           }
       }
     }
+    Empty -> #(
+      Node(
+        bitpos(entry.hash, shift),
+        0,
+        array_from_list([entry]),
+        array_from_list([]),
+      ),
+      True,
+    )
     Collision(hash:, entries:) -> {
       let #(entries, added) = collision_insert(entries, entry, [])
       #(Collision(hash, entries), added)
@@ -284,9 +293,11 @@ pub fn dict_delete_with_hash(
   hash: Int,
 ) -> Dict(k, v) {
   let #(root, removed) = delete_node(dict.root, key, hash, 0)
-  case removed {
-    True -> Dict(dict.size - 1, root)
-    False -> dict
+  case removed, dict.size {
+    // An empty dict has no node, see `Empty`.
+    True, 1 -> dict_new()
+    True, size -> Dict(size - 1, root)
+    False, _ -> dict
   }
 }
 
@@ -349,6 +360,7 @@ fn delete_node(
           }
       }
     }
+    Empty -> #(node, False)
     Collision(hash: h, entries:) -> {
       let #(entries, removed) = collision_delete(entries, key, [])
       #(Collision(h, entries), removed)
@@ -399,6 +411,7 @@ fn fold_node(node: Node(k, v), acc: acc, fun: fn(acc, k, v) -> acc) -> acc {
   case node {
     Node(entries:, children:, ..) ->
       fold_children(children, 0, fold_entries(entries, 0, acc, fun), fun)
+    Empty -> acc
     Collision(entries:, ..) -> fold_list(entries, acc, fun)
   }
 }
@@ -455,6 +468,7 @@ fn entries_node(node: Node(k, v), acc: List(Entry(k, v))) -> List(Entry(k, v)) {
   case node {
     Node(entries:, children:, ..) ->
       entries_children(children, 0, entries_array(entries, 0, acc))
+    Empty -> acc
     Collision(entries:, ..) -> reverse_and_prepend(entries, acc)
   }
 }
@@ -497,7 +511,7 @@ pub fn dict_first(dict: Dict(k, v)) -> Result(#(k, v), Nil) {
 fn first_node(node: Node(k, v)) -> Result(#(k, v), Nil) {
   case node {
     Collision(entries: [Entry(key:, value:, ..), ..], ..) -> Ok(#(key, value))
-    Collision(entries: [], ..) -> Error(Nil)
+    Empty | Collision(entries: [], ..) -> Error(Nil)
     Node(entries:, children:, ..) ->
       case array_size(entries) > 0, array_size(children) > 0 {
         True, _ -> {
@@ -576,6 +590,7 @@ fn map_node(node: Node(k, v), fun: fn(k, v) -> a) -> Node(k, a) {
         array_from_list(reverse_and_prepend(children, [])),
       )
     }
+    Empty -> Empty
     Collision(hash:, entries:) -> Collision(hash, map_entries(entries, fun, []))
   }
 }
@@ -700,6 +715,7 @@ fn all_in(node: Node(k, v), other: Dict(k, v)) -> Bool {
   case node {
     Node(entries:, children:, ..) ->
       all_entries_in(entries, 0, other) && all_children_in(children, 0, other)
+    Empty -> True
     Collision(entries:, ..) -> all_list_in(entries, other)
   }
 }
@@ -869,6 +885,11 @@ fn check_node(
   is_root: Bool,
 ) -> Result(Int, Nil) {
   case node {
+    Empty ->
+      case is_root {
+        True -> Ok(0)
+        False -> Error(Nil)
+      }
     Collision(hash:, entries:) -> {
       let count = list_length(entries, 0)
       case
@@ -895,7 +916,7 @@ fn check_node(
         True ->
           case check_children(children, 0, nodemap, 0, shift, prefix, count) {
             Ok(total) ->
-              case is_root || total >= 2 {
+              case total >= 2 || is_root && total == 1 {
                 True -> Ok(total)
                 False -> Error(Nil)
               }
