@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Gleam contributors
 
-use super::{compile_wasm, run_ok, wasm_type_names};
+use super::{compile_wasm, run_ok, run_wasm, wasm_function_imports, wasm_type_names};
 
 #[test]
 fn record_access_shared_generic_field() {
@@ -1254,6 +1254,74 @@ pub fn main() {
 @external(webassembly, "builtins", "inspect")
 fn string_inspect(value: a) -> String
 "#,
+    );
+}
+
+/// Nothing gives a value of a type without constructors when the program does not
+/// run in a JavaScript host, so a program that only mentions it does not need the
+/// functions of the host that compare and show its values. The type is in a
+/// package of the user, as the standard library has to declare its
+/// representation.
+#[test]
+fn type_without_constructors_has_no_values() {
+    let src = r##"
+import states.{type Foo, Busy, Idle}
+
+pub fn main() {
+    assert states.nothing() == states.none
+    assert Idle == Idle
+    assert #(states.nothing(), Idle) == #([], Idle)
+    assert hash(states.nothing()) == hash(states.none)
+    assert string_inspect(states.nothing()) == "[]"
+    assert string_inspect(#(Idle, states.nothing())) == "#(Idle, [])"
+    let assert Idle = states.next(Idle)
+    case states.nothing() {
+        [] -> Nil
+        _ -> {
+            let _ = Busy(states.make(), 1)
+            Nil
+        }
+    }
+}
+
+@external(webassembly, "builtins", "inspect")
+fn string_inspect(value: a) -> String
+
+@external(webassembly, "builtins", "hash")
+fn hash(value: a) -> Int
+"##;
+    let states = r#"
+pub type Foo
+
+pub type State {
+    Idle
+    Busy(handle: Foo, n: Int)
+}
+
+pub const none: List(Foo) = []
+
+pub fn nothing() -> List(Foo) {
+    []
+}
+
+pub fn make() -> Foo {
+    todo
+}
+
+pub fn next(state: State) -> State {
+    case state {
+        Idle -> Idle
+        Busy(handle:, n:) -> Busy(handle:, n: n + 1)
+    }
+}
+"#;
+    let deps = vec![("app", "states", states)];
+    let result = run_wasm(src, deps.clone());
+    assert!(result.status.success(), "{}", result.stderr);
+    let imports = wasm_function_imports(&compile_wasm(src, deps));
+    assert!(
+        imports.iter().all(|(module, _)| module != "gleam:js"),
+        "{imports:?}"
     );
 }
 

@@ -284,8 +284,9 @@ impl<'a> Generator<'a> {
     /// `type_`, when it has one.
     pub(super) fn hooked_type(&self, type_: &Arc<Type>) -> Option<RuntimeType> {
         // The values of the host are compared, hashed and shown by the host,
-        // as the values of `JsValue`.
-        if self.external_val_type(type_) == Some(EXTERNREF) {
+        // as the values of `JsValue`. Without a JavaScript host nothing gives
+        // one, so the type has no values.
+        if self.javascript_host && self.external_val_type(type_) == Some(EXTERNREF) {
             Some(RuntimeType::JsValue)
         } else {
             RuntimeType::of(type_)

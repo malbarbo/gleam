@@ -64,7 +64,8 @@ impl Generator<'_> {
             ValueKind::UtfCodepoint
         } else {
             match self.custom_type(&type_) {
-                None => ValueKind::Never,
+                // A type of values of the host is here only without one.
+                None | Some((CustomType::External(WasmExternal::JsValue), _)) => ValueKind::Never,
                 Some((CustomType::External(WasmExternal::Number(number)), _)) => {
                     ValueKind::Number(number)
                 }
@@ -86,8 +87,7 @@ impl Generator<'_> {
                         | WasmExternal::Words
                         | WasmExternal::Cell
                         | WasmExternal::Digits
-                        | WasmExternal::CheckedInteger
-                        | WasmExternal::JsValue,
+                        | WasmExternal::CheckedInteger,
                     )
                     | CustomType::Runtime { .. },
                     _,

@@ -17,9 +17,6 @@ What is open, one line each, with where its detail lives.
   repl`, `@external(webassembly, "builtins", "nope") fn g() -> Int` and then
   `g()` panics with "a validated external function" (`function_external` of
   `webassembly/externals.rs`), instead of an error.
-- **A type without constructors in a list, in a session**: with `type Foo` and
-  `fn f() -> List(Foo) { [] }`, `f()` in `sgleam repl` imports `equal` of
-  `gleam:js`, which sgleam refuses. JavaScript prints `[]`.
 - **Who may declare each builtin**: the table of `webassembly/externals.rs`
   does not say if a function is for the standard library or only for the
   runtime, so the library could use `hash` or `string_to_memory`.
