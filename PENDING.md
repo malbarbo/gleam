@@ -45,12 +45,6 @@ What is open, one line each, with where its detail lives.
   `decode.list` of 1000 ints. `plans/010-dynamic-is.md`, reviewed and not
   started, saves it with five `dynamic_is_*`; put off by the user, as it
   helps only the programs that decode.
-- **What only sgleam used in the JavaScript of `gleam-stdlib`**: the flag
-  `globalThis.__sgleam_bigint` in `gleam_stdlib.mjs` and `dict.mjs`, and
-  `globalThis.gleam_inspect`. sgleam no longer runs JavaScript, so they can go.
-- **The JavaScript tests of `gleam-stdlib` warn** that two ints of
-  `test/gleam/int_test.gleam` (lines 801 and 802, from the fork's `77cb371`)
-  are outside the safe range of JavaScript.
 - **Compile-time caches**: `union_layout`, `variant_record`,
   `variant_type_id`, `tuple_record` and `custom_type` compute again or clone
   on each call, `union_layout` on each `val_type` of a union. Put off by a
