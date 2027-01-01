@@ -369,9 +369,11 @@ pub fn dynamic_view(
 
 // -- Type hooks ---------------------------------------------------------------
 
-/// Structural equality on the variants. Two `DOther` values are equal when
-/// they have the same type and its `equal` says so, and a `DOther` with
-/// `fields`, a plain object of the host, is equal to the dict of its fields.
+/// Structural equality on the variants. Two `DOther` values of one type are equal
+/// when its `equal` says so, and two of types that differ in the arguments, such as
+/// `None` of `Option(Int)` and of `Option(String)`, when they have the same
+/// constructor and equal fields. A `DOther` with `fields`, a plain object of the
+/// host, is equal to the dict of its fields.
 pub fn dynamic_equal(a: Dynamic, b: Dynamic) -> Bool {
   case a, b {
     DInt(x), DInt(y) -> x == y
@@ -386,13 +388,27 @@ pub fn dynamic_equal(a: Dynamic, b: Dynamic) -> Bool {
     DList(xs), DList(ys) -> xs == ys
     DArray(xs), DArray(ys) -> xs == ys
     DDict(x), DDict(y) -> x == y
-    DOther(x, vx), DOther(y, vy) -> vx.name == vy.name && vx.equal(x, y)
+    DOther(x, vx), DOther(y, vy) ->
+      case vx.name == vy.name {
+        True -> vx.equal(x, y)
+        False -> equal_records(vx.view(x), vy.view(y))
+      }
     DOther(x, vx), DDict(d) | DDict(d), DOther(x, vx) -> vx.fields(x) == Ok(d)
     _, _ -> False
   }
 }
 
-/// A hash consistent with `dynamic_equal`.
+fn equal_records(a: Reflection, b: Reflection) -> Bool {
+  case a, b {
+    RRecord(module: module_a, name: name_a, constructor: a, fields: xs, ..),
+      RRecord(module: module_b, name: name_b, constructor: b, fields: ys, ..)
+    -> a == b && name_a == name_b && module_a == module_b && xs == ys
+    _, _ -> False
+  }
+}
+
+/// A hash consistent with `dynamic_equal`, so the one of a record comes from its
+/// fields as `Dynamic`, whatever the arguments of its type.
 pub fn dynamic_hash(value: Dynamic) -> Int {
   case value {
     DInt(x) -> mix(1, hash(x))
@@ -408,7 +424,12 @@ pub fn dynamic_hash(value: Dynamic) -> Int {
     DOther(x, vtable) ->
       case vtable.fields(x) {
         Ok(fields) -> mix(8, hash(fields))
-        Error(Nil) -> mix(9, vtable.hash(x))
+        Error(Nil) ->
+          case vtable.view(x) {
+            RRecord(constructor:, fields:, ..) ->
+              mix(mix(9, hash(constructor)), hash(fields))
+            RFunction(_) | RExternal(..) -> mix(9, vtable.hash(x))
+          }
       }
   }
 }

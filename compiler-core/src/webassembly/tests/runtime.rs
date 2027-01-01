@@ -441,6 +441,65 @@ pub fn main() {
     );
 }
 
+/// The type arguments do not count, as on JavaScript and Erlang, which gave these
+/// results.
+#[test]
+fn dynamic_equality_and_hash_of_values_of_different_types() {
+    let _ = run_dynamic(
+        r#"
+import dict
+import dynamic
+
+pub type Option(a) {
+  Some(a)
+  None
+}
+
+pub type Two(a, b) {
+  Two(a: a, b: b)
+}
+
+pub type Empty {
+  None2
+  Some2(Int)
+}
+
+fn same(a, b) {
+  let a = dynamic.cast(a)
+  let b = dynamic.cast(b)
+  let d = dict.from_list([#(a, 1)])
+  let found = dict.get(d, b) == Ok(1)
+  let equal = a == b
+  assert found == equal
+  equal
+}
+
+pub fn main() {
+  let open = Error(Nil)
+  let closed: Result(Int, Nil) = Error(Nil)
+  let int: Option(Int) = None
+  let string: Option(String) = None
+  let ints: List(Int) = []
+  let strings: List(String) = []
+  assert same(open, closed)
+  assert same([open], [closed])
+  assert same(int, string)
+  assert same(Two(1, ints), Two(1, strings))
+  assert same(Two(int, "a"), Two(string, "a"))
+  assert same(Ok(1), Ok(dynamic.cast(1)))
+  assert same(Some(dynamic.cast(1)), Some(1))
+  assert same(Some(Some(1)), Some(dynamic.cast(Some(1))))
+  assert !same(Two(1, ints), Two(2, strings))
+  assert !same(Two(1, ints), Two(1, ["a"]))
+  assert !same(Some(1), Some("1"))
+  assert !same(Ok(1), Some(1))
+  assert !same(Some2(1), Some(1))
+  assert !same(None2, int)
+}
+"#,
+    );
+}
+
 /// A bit array has its own variant, as on JavaScript.
 #[test]
 fn dynamic_of_bit_arrays() {
