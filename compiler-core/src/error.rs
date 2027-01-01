@@ -5882,6 +5882,16 @@ which needs a value that is never null, such as a tuple."
             None,
             Some(*location),
         ),
+        Error::OpenFunctionInOnce { location, .. } => (
+            "Function of an unknown type",
+            wrap(
+                "This value has a function with a type that is not known. The value \
+is computed only once, and the code of a function depends on its type. Annotate \
+it with a type without variables, such as `fn(Int) -> Int`.",
+            ),
+            None,
+            Some(*location),
+        ),
         Error::ReservedExportName { name, location, .. } => (
             "Reserved export name",
             wrap_format!(

@@ -1,0 +1,13 @@
+---
+source: compiler-core/src/error/tests.rs
+expression: error.pretty_string()
+---
+error: Function of an unknown type
+  ┌─ src/my/mod.gleam:1:5
+  │
+1 │ pub fn main() {}
+  │     ^^^^
+
+This value has a function with a type that is not known. The value is
+computed only once, and the code of a function depends on its type.
+Annotate it with a type without variables, such as `fn(Int) -> Int`.

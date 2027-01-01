@@ -10,8 +10,9 @@ use super::{
     compile, failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
 };
 use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
-use crate::webassembly::{Error, Generated, Once, Place, Session};
+use crate::webassembly::{Error, Generated, Once, OnceValue, Place, Session};
 use pretty_assertions::assert_eq;
+use src_span::SrcSpan;
 use std::collections::HashSet;
 
 /// Runs the programs in order. A program that ends with an exit code other
@@ -62,10 +63,19 @@ for (const path of process.argv.slice(2)) {
 
 const VALUES: &str = "values";
 
+/// The value of a `Once` that is not only a function. Nothing reads the place
+/// but the error.
+const COMPUTED: OnceValue = OnceValue::Computed {
+    location: SrcSpan { start: 1, end: 2 },
+};
+
+/// It can have any function, and `function_with_an_open_type_in_a_value` checks
+/// what a `OnceValue::Computed` cannot have.
 fn values() -> Once {
     Once {
         module: VALUES.into(),
         function: "values".into(),
+        value: OnceValue::Function,
     }
 }
 
@@ -328,36 +338,179 @@ pub fn main() {
     assert_eq!(output.stderr.matches("computed").count(), 2);
 }
 
-/// The value is computed once for each type, by the first program that reads it.
+/// The value is computed once, and read at any type.
 #[test]
 fn value_with_an_open_type() {
-    let values = r#"pub fn values() { echo "computed" #(1, [], fn(x) { x }) }"#;
+    let values = r#"
+@external(webassembly, "builtins", "Dict")
+pub type Dict(k, v)
+
+@external(webassembly, "builtins", "dict_new")
+fn dict_new() -> Dict(k, v)
+
+@external(webassembly, "builtins", "dict_insert")
+pub fn insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
+
+@external(webassembly, "builtins", "dict_delete")
+fn delete(dict: Dict(k, v), key: k) -> Dict(k, v)
+
+@external(webassembly, "builtins", "dict_map_values")
+fn map_values(dict: Dict(k, v), with: fn(k, v) -> a) -> Dict(k, a)
+
+pub type Three(a) { None3 One(a) Two(a, Int) }
+pub type Box(a) { Box(Int, List(a), Result(a, Nil)) }
+pub type Shared(a) { Left(items: List(a), n: Int) Right(items: List(a)) }
+
+pub fn values() {
+  echo "computed"
+  #(
+    #(Ok(1), Error(Ok([])), None3, [None3]),
+    #(Box(3, [], Error(Nil)), Left([], 1), [[]]),
+    #(dict_new(), map_values(delete(insert(dict_new(), 1, 2), 1), fn(_, _) { [] })),
+    fn(x: Int) { x + 1 },
+  )
+}
+"#;
     let open = r#"
 import values
 
 pub fn main() {
-  let #(n, _, _) = values.values()
-  assert n == 1
+  let #(data, _, _, _) = values.values()
+  assert data.0 == Ok(1)
 }
 "#;
-    let output = run(values, READ, &[open, open]);
-    assert!(output.status.success(), "{}", output.stderr);
-    assert_eq!(output.stderr.matches("computed").count(), 1);
+    // Each type of the variables, and a value of it.
+    let read = |type_: &str, value: &str| {
+        format!(
+            r#"
+import values.{{
+  type Box, type Dict, type Shared, type Three, Box, Left, None3, One, Right, Two,
+  insert,
+}}
 
-    let types = r#"
+type T = {type_}
+
+fn read() -> #(
+  #(Result(Int, T), Result(Nil, Result(List(T), T)), Three(T), List(Three(T))),
+  #(Box(T), Shared(T), List(List(T))),
+  #(Dict(T, T), Dict(Int, List(T))),
+  fn(Int) -> Int,
+) {{
+  values.values()
+}}
+
+pub fn main() {{
+  let value = {value}
+  let #(#(ok, error, none, nones), #(box, left, lists), #(empty, emptied), add) = read()
+  assert ok == Ok(1) && ok != Error(value)
+  assert error == Error(Ok([])) && error != Error(Error(value))
+  assert none == None3 && none != One(value)
+  assert [Two(value, 1), ..nones] == [Two(value, 1), None3]
+  assert box == Box(3, [], Error(Nil)) && box != Box(3, [value], Ok(value))
+  assert left == Left([], 1) && left != Right([value])
+  assert [[value], ..lists] == [[value], []]
+  assert insert(empty, value, value) != empty
+  assert insert(emptied, 2, [value]) != emptied
+  assert add(1) == 2
+}}
+"#
+        )
+    };
+    let mains = [
+        open.to_string(),
+        read("Int", "1"),
+        read("String", "\"a\""),
+        read("Nil", "Nil"),
+        read("#(Float, Nil)", "#(1.5, Nil)"),
+    ];
+    let mains: Vec<_> = mains.iter().map(String::as_str).collect();
+    let output = run(values, READ, &mains);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(
+        output.stderr.matches("computed").count(),
+        1,
+        "{}",
+        output.stderr
+    );
+    assert!(!output.stderr.contains("exit"), "{}", output.stderr);
+}
+
+/// Two types in one program, which imports the value once.
+#[test]
+fn value_with_an_open_type_at_two_types() {
+    let main = r#"
 import values
 
-fn ints() -> #(Int, List(Int), fn(Int) -> Int) { values.values() }
-fn strings() -> #(Int, List(String), fn(String) -> String) { values.values() }
+fn ints() -> #(List(Int)) { values.values() }
+fn strings() -> #(List(String)) { values.values() }
 
 pub fn main() {
-  assert [ints().2(1), ..ints().1] == [1]
-  assert [strings().2("a"), ..strings().1] == ["a"]
+  assert [1, ..ints().0] == [1]
+  assert ["a", ..strings().0] == ["a"]
 }
 "#;
-    let output = run(values, READ, &[types, types]);
+    let programs = programs_of_values(&config(), "pub fn values() { #([]) }", READ, &[main]);
+    let imports = wasmparser::Parser::new(0)
+        .parse_all(programs.last().expect("a program"))
+        .filter_map(|payload| {
+            if let wasmparser::Payload::ImportSection(reader) = payload.expect("a payload") {
+                Some(reader)
+            } else {
+                None
+            }
+        })
+        .flat_map(|reader| reader.into_imports())
+        .filter(|import| import.as_ref().expect("an import").name == "values.values")
+        .count();
+    assert_eq!(imports, 1);
+    let output = run_programs(programs);
     assert!(output.status.success(), "{}", output.stderr);
-    assert_eq!(output.stderr.matches("computed").count(), 3);
+    assert_eq!(output.stderr, "");
+}
+
+/// The code of a function depends on its type, so only a value that is a
+/// function is made again at each type.
+#[test]
+fn function_with_an_open_type_in_a_value() {
+    let compute = |source: &str, value: OnceValue| {
+        let module = format!(
+            "
+pub type Box(a) {{ Box(run: fn(a) -> a) Empty }}
+pub type Own(a) {{ Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }}
+pub type Grows(a) {{ Grows(List(Grows(#(a, a))), fn(a) -> a) Stop }}
+fn make() {{ fn(x) {{ x }} }}
+pub fn values() {{ #({source}) }}"
+        );
+        let once = Once { value, ..values() };
+        let session = Session {
+            place: Place::First,
+            shared: &[],
+            computes: Some(&once),
+        };
+        program((VALUES, &module), READ, &session)
+    };
+    for value in [
+        "fn(x) { x }",
+        "[fn(x) { x }]",
+        "make()",
+        "Empty",
+        "Stop",
+        "#([], fn(own) { case own { Own(..) -> own } })",
+        "Own(fn(_) { panic }, [])",
+    ] {
+        let error = compute(value, COMPUTED).expect_err(value);
+        assert!(
+            matches!(
+                &error,
+                Error::OpenFunctionInOnce { module, location: SrcSpan { start: 1, end: 2 } } if module == VALUES
+            ),
+            "{value}: got {error:?}"
+        );
+    }
+    for value in ["fn(x: Int) { x }", "#([], fn(items: List(Int)) { items })"] {
+        assert!(compute(value, COMPUTED).is_ok(), "{value}");
+    }
+    assert!(compute("fn(x) { x }", OnceValue::Function).is_ok());
 }
 
 #[test]
@@ -404,6 +557,7 @@ fn exports_of_each_place() {
     let once = Once {
         module: SHARED.into(),
         function: "once".into(),
+        value: COMPUTED,
     };
     let later = Place::Later {
         exported: &HashSet::new(),
@@ -750,6 +904,7 @@ pub fn main() { 1 }
     let once = Once {
         module: SHARED.into(),
         function: "good".into(),
+        value: COMPUTED,
     };
     assert_eq!(codegen(&["good"], Some(&once)), repeated);
 }
@@ -1097,6 +1252,7 @@ fn closures_that_a_program_exports() {
     let once = Once {
         module: VALUES.into(),
         function: "again".into(),
+        value: COMPUTED,
     };
     let module = format!("{functions} pub fn again() {{ #(inc, dec) }}");
     let generate = |computes| {

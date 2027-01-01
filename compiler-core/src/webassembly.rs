@@ -76,7 +76,7 @@ pub use environment::{is_environment_param, is_environment_result, is_wasm_numbe
 pub use externals::{ExternalModule, builtin_function_names};
 pub use lines::{Lines, LinesError, LinesFunction};
 pub use runtime::{RuntimeModule, modules as runtime_modules};
-pub use session::{Once, Place, Session};
+pub use session::{Once, OnceValue, Place, Session};
 
 use array::*;
 use asserts::assert_function;
@@ -341,6 +341,12 @@ pub enum Error {
         function: EcoString,
         location: SrcSpan,
     },
+    /// The value at `location` in `module`, which a session computes once, has a
+    /// function with type variables and is not only that function, see `Once`.
+    OpenFunctionInOnce {
+        module: EcoString,
+        location: SrcSpan,
+    },
     /// The `option = { module, function }` of `[webassembly]` names a
     /// function that is not public in a module of the program.
     UnknownHookFunction {
@@ -389,6 +395,7 @@ impl Error {
             | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
             | Error::WrongOnceFunction { module, .. }
+            | Error::OpenFunctionInOnce { module, .. }
             | Error::WrongSharedFunction { module, .. }
             | Error::UnsupportedUnsafeCast { module, .. }
             | Error::HookFunctionWithoutWebAssembly { module, .. }
@@ -600,6 +607,8 @@ struct Generator<'a> {
     session_exports: Vec<EcoString>,
     /// The closures of `closure_of_target` in a session, by name.
     session_closures: IndexMap<EcoString, GlobalId>,
+    /// The globals of `session_global`, by their names.
+    session_globals: HashMap<EcoString, GlobalId>,
     /// Whether the program has a function that sets the global.
     sets_state: bool,
     /// Whether the program can leave a value to the later ones of its session,
@@ -689,6 +698,7 @@ impl<'a> Generator<'a> {
             state_global: None,
             session_exports: vec![],
             session_closures: IndexMap::new(),
+            session_globals: HashMap::new(),
             sets_state: false,
             leaves_values: false,
             stack_depth: None,

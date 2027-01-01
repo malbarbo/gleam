@@ -653,6 +653,13 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
             },
         ),
         (
+            "open_function_in_once",
+            Error::OpenFunctionInOnce {
+                module: module.clone(),
+                location,
+            },
+        ),
+        (
             "unknown_hook_function",
             Error::UnknownHookFunction {
                 option: "start".into(),

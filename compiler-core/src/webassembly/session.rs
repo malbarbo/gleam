@@ -133,14 +133,27 @@ fn export_name(module: &EcoString, function: &EcoString) -> EcoString {
 }
 
 /// A public function without arguments whose value is computed once in a
-/// session. When its type has variables, it is computed once for each type: the
-/// program that computes it has the value with the variables left open, and the
-/// first one that reads it at another type computes that one. The value has to be
-/// a reference that is never null, such as a tuple.
+/// session. When its type has variables, the program that computes it leaves them
+/// open, and the later ones read the same value at any type. Only the code of a
+/// function depends on the type: a value that has one with an open type is an
+/// error, unless it is an `OnceValue::Function`, which is made again by the first program
+/// that reads it at each type. The value has to be a reference that is never
+/// null, such as a tuple.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Once {
     pub module: EcoString,
     pub function: EcoString,
+    pub value: OnceValue,
+}
+
+/// What the value of a `Once` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnceValue {
+    /// Only a function, written there or by its name, so making it at another
+    /// type runs no code of the program.
+    Function,
+    /// Any other, whose expression is at `location`.
+    Computed { location: SrcSpan },
 }
 
 impl Once {
@@ -201,15 +214,22 @@ impl<'a> Generator<'a> {
     /// until a program sets it: the one of an earlier program, if any has it, or
     /// a new one, which the later ones use.
     fn session_global(&mut self, export: EcoString, type_id: TypeId) -> GlobalId {
-        let val_type = val_type_ref_nullable(type_id);
-        if self
-            .session
-            .is_some_and(|session| session.has_exported(&export))
-        {
-            return self.import_from_session(&export, val_type, true);
+        if let Some(global) = self.session_globals.get(&export) {
+            return *global;
         }
-        let global = self.add_global(&export, val_type, const_expr_ref_null(type_id), true);
-        self.export_to_session(export, global);
+        let val_type = val_type_ref_nullable(type_id);
+        let imported = self
+            .session
+            .is_some_and(|session| session.has_exported(&export));
+        let global = if imported {
+            self.import_from_session(&export, val_type, true)
+        } else {
+            let null = const_expr_ref_null(type_id);
+            let global = self.add_global(&export, val_type, null, true);
+            self.export_to_session(export.clone(), global);
+            global
+        };
+        let _ = self.session_globals.insert(export, global);
         global
     }
 
@@ -359,13 +379,28 @@ impl<'a> Generator<'a> {
         let open = export_name(module, function_name(function));
         let computes = session
             .computes
-            .is_some_and(|once| once.is(module, function_name(function)));
-        if !computes && !session.has_exported(&open) {
+            .filter(|once| once.is(module, function_name(function)));
+        if computes.is_none() && !session.has_exported(&open) {
             return None;
         }
         let (_, result) = type_.fn_types().expect("function type");
-        let is_open = qualified_type_name(type_) == qualified_type_name(&open_type(function));
-        let export = if is_open {
+        let (_, open_result) = open_type(function).fn_types().expect("function type");
+        let is_any_type = !self.depends_on_its_variables(&open_result);
+        if !is_any_type
+            && let Some(Once {
+                value: OnceValue::Computed { location },
+                ..
+            }) = computes
+        {
+            self.record_error(|_| Error::OpenFunctionInOnce {
+                module: module.clone(),
+                location: *location,
+            });
+            return None;
+        }
+        // The value with the variables left open is the one of every type.
+        let reads_open = is_any_type || result.same_as(&open_result);
+        let export = if reads_open {
             open
         } else {
             mangle(&open, &result)
@@ -383,10 +418,15 @@ impl<'a> Generator<'a> {
             });
             return None;
         };
+        let global_type = if reads_open {
+            self.type_id(&open_result)
+        } else {
+            type_id
+        };
         let id = self.allocate_placeholder_function(name, &[], &[val_type]);
         self.register_function(name, id);
-        let global = self.session_global(export, type_id);
-        let code = if is_open && !computes {
+        let global = self.session_global(export, global_type);
+        let code = if reads_open && computes.is_none() {
             self.code_read_once(name, global, type_id)
         } else {
             self.code_compute_once(function, module, type_, name, global, type_id)
@@ -429,7 +469,8 @@ impl<'a> Generator<'a> {
     }
 
     /// The function that reads the value of `global`, which an earlier program
-    /// computed.
+    /// computed, as a `type_id`. Its type has the same definition, but the module
+    /// can have both.
     fn code_read_once(
         &mut self,
         name: &EcoString,
@@ -440,8 +481,95 @@ impl<'a> Generator<'a> {
             .session
             .is_some_and(|session| session.has_exported(&STATE_SETTER.into()));
         let mut code = Function::new(self, name, &[], &[val_type_ref(type_id)]);
-        let _ = code.extend_instructions(self).global_as_non_null(global);
+        let _ = code
+            .extend_instructions(self)
+            .global_get(global)
+            .ref_cast_non_null(HeapType::Concrete(type_id));
         code.finish(self)
+    }
+
+    /// Whether the value of `type_`, with its type variables left open, is not
+    /// the one of any other type. The representation of the data is the same,
+    /// see `unions::NullVariant`, as an open part has no value of its type. But
+    /// the code of a function depends on its type, and so does the wasm type of
+    /// `is_in_group_of_function`.
+    fn depends_on_its_variables(&self, type_: &Arc<Type>) -> bool {
+        let mut seen = HashSet::new();
+        let mut pending = vec![type_.clone()];
+        while let Some(type_) = pending.pop() {
+            if !mentions_never(&type_) || !seen.insert(qualified_type_name(&type_)) {
+                continue;
+            }
+            if type_.fn_types().is_some() || self.is_in_group_of_function(&type_) {
+                return true;
+            }
+            pending.extend(type_arguments(&type_));
+            pending.extend(self.field_types(&type_));
+        }
+        false
+    }
+
+    /// Whether a function in a value of the custom type `type_` takes or gives
+    /// the same custom type. It is then in the rec group of the closure, where
+    /// two structs with the same fields are different types.
+    fn is_in_group_of_function(&self, type_: &Arc<Type>) -> bool {
+        let Some((module, name, _)) = type_.named_type_information() else {
+            return false;
+        };
+        let mut seen = HashSet::new();
+        let mut pending: Vec<_> = self
+            .field_types(type_)
+            .into_iter()
+            .map(|type_| (type_, false))
+            .collect();
+        while let Some((type_, in_function)) = pending.pop() {
+            if !seen.insert((qualified_type_name(&type_), in_function)) {
+                continue;
+            }
+            if in_function
+                && type_
+                    .named_type_information()
+                    .is_some_and(|(m, n, _)| m == module && n == name)
+            {
+                return true;
+            }
+            let in_function = in_function || type_.fn_types().is_some();
+            pending.extend(
+                type_arguments(&type_)
+                    .into_iter()
+                    .chain(self.field_types(&type_))
+                    .map(|type_| (type_, in_function)),
+            );
+        }
+        false
+    }
+
+    /// The types of the fields of the constructors of `type_`, with each argument
+    /// as `never_type` when it is open and as `Nil` otherwise. Only that
+    /// matters here, and a type that grows without bound has a finite number of
+    /// them.
+    fn field_types(&self, type_: &Arc<Type>) -> Vec<Arc<Type>> {
+        let Some((
+            CustomType::Struct { custom_type } | CustomType::Union { custom_type },
+            arguments,
+        )) = self.custom_type(type_)
+        else {
+            return vec![];
+        };
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|argument| match mentions_never(argument) {
+                true => never_type(),
+                false => type_::nil(),
+            })
+            .collect();
+        custom_type
+            .constructors
+            .iter()
+            .flat_map(|constructor| {
+                Monomorphizer::variant_constructor(&custom_type, constructor, &arguments)
+            })
+            .collect()
     }
 
     /// Adds the tag of a failure, whose exception has a value of `type_`. A
@@ -470,4 +598,9 @@ impl<'a> Generator<'a> {
             let _ = self.wasm_module.exports.add(name, item);
         }
     }
+}
+
+/// Whether `never_type` is in `type_`.
+fn mentions_never(type_: &Arc<Type>) -> bool {
+    is_never_type(type_) || type_arguments(type_).iter().any(mentions_never)
 }
