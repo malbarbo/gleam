@@ -1054,7 +1054,7 @@ pub fn main() {
 
 #[test]
 fn recursive_type_instantiations_with_same_type_name() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/a/y as ay
 import thepackage/b/y as by
@@ -1341,7 +1341,7 @@ pub fn main() {
 
 #[test]
 fn enum_value_with_the_name_of_an_imported_value() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/option.{type Option, None}
 import thepackage/policy.{Strict as Restrict}
@@ -1543,7 +1543,7 @@ pub fn main() {
 /// main module prints both with the same name.
 #[test]
 fn types_with_the_same_printed_name() {
-    let result = super::run_wasm(
+    let result = run_wasm(
         r#"
 import thepackage/a/color
 import thepackage/b/make
