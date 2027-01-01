@@ -436,6 +436,36 @@ pub fn main() {{
     assert!(!output.stderr.contains("exit"), "{}", output.stderr);
 }
 
+/// The closure is only in a variant, so the union is not in its rec group.
+#[test]
+fn value_with_an_open_type_and_a_function_of_its_type() {
+    let values = "
+pub type Stream(a) { End More(next: fn(Stream(Int)) -> Stream(Int), items: List(a)) }
+pub fn values() {
+  echo \"computed\"
+  #(More(fn(_) { End }, []), End)
+}";
+    let main = |type_: &str, item: &str| {
+        format!(
+            r#"
+import values.{{type Stream, End, More}}
+
+fn read() -> #(Stream({type_}), Stream({type_})) {{ values.values() }}
+
+pub fn main() {{
+  let assert More(next, items) = read().0
+  assert [{item}, ..items] == [{item}]
+  assert next(End) == End
+  assert read().1 == End
+}}
+"#
+        )
+    };
+    let output = run(values, READ, &[&main("Int", "1"), &main("String", "\"a\"")]);
+    assert!(output.status.success(), "{}", output.stderr);
+    assert_eq!(output.stderr.matches("computed").count(), 1);
+}
+
 /// Two types in one program, which imports the value once.
 #[test]
 fn value_with_an_open_type_at_two_types() {
@@ -470,6 +500,7 @@ fn function_with_an_open_type_in_a_value() {
             "
 pub type Box(a) {{ Box(run: fn(a) -> a) Empty }}
 pub type Own(a) {{ Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }}
+pub type Stream(a) {{ End More(next: fn(Stream(Int)) -> Stream(Int), items: List(a)) }}
 pub type Grows(a) {{ Grows(List(Grows(#(a, a))), fn(a) -> a) Stop }}
 fn make() {{ fn(x) {{ x }} }}
 pub fn values() {{ #({source}) }}"
@@ -500,7 +531,12 @@ pub fn values() {{ #({source}) }}"
             "{value}: got {error:?}"
         );
     }
-    for value in ["fn(x: Int) { x }", "#([], fn(items: List(Int)) { items })"] {
+    for value in [
+        "fn(x: Int) { x }",
+        "#([], fn(items: List(Int)) { items })",
+        "End",
+        "More(fn(_) { End }, [])",
+    ] {
         assert!(compute(value, COMPUTED).is_ok(), "{value}");
     }
     assert!(compute("fn(x) { x }", OnceValue::Function).is_ok());

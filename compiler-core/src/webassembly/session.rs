@@ -509,41 +509,6 @@ impl<'a> Generator<'a> {
         false
     }
 
-    /// Whether a function in a value of the custom type `type_` takes or gives
-    /// the same custom type. It is then in the rec group of the closure, where
-    /// two structs with the same fields are different types.
-    fn is_in_group_of_function(&self, type_: &Arc<Type>) -> bool {
-        let Some((module, name, _)) = type_.named_type_information() else {
-            return false;
-        };
-        let mut seen = HashSet::new();
-        let mut pending: Vec<_> = self
-            .field_types(type_)
-            .into_iter()
-            .map(|type_| (type_, false))
-            .collect();
-        while let Some((type_, in_function)) = pending.pop() {
-            if !seen.insert((qualified_type_name(&type_), in_function)) {
-                continue;
-            }
-            if in_function
-                && type_
-                    .named_type_information()
-                    .is_some_and(|(m, n, _)| m == module && n == name)
-            {
-                return true;
-            }
-            let in_function = in_function || type_.fn_types().is_some();
-            pending.extend(
-                type_arguments(&type_)
-                    .into_iter()
-                    .chain(self.field_types(&type_))
-                    .map(|type_| (type_, in_function)),
-            );
-        }
-        false
-    }
-
     /// The types of the fields of the constructors of `type_`, with each argument
     /// as `never_type` when it is open and as `Nil` otherwise. Only that
     /// matters here, and a type that grows without bound has a finite number of

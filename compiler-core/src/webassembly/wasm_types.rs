@@ -459,6 +459,36 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// Whether the definition of the custom type `type_` references a closure that
+    /// takes or gives the same custom type, whatever its arguments. It can then be
+    /// in the rec group of the closure, see `define_types`, where two structs with
+    /// the same fields are different types.
+    pub(super) fn is_in_group_of_function(&self, type_: &Arc<Type>) -> bool {
+        let Some(custom_type) = type_.named_type_name() else {
+            return false;
+        };
+        let mut seen = HashSet::new();
+        let mut pending = vec![(type_.clone(), false)];
+        while let Some((type_, in_function)) = pending.pop() {
+            if in_function && type_.named_type_name().as_ref() == Some(&custom_type) {
+                return true;
+            }
+            let Some(type_) = self.declared_type(&type_) else {
+                continue;
+            };
+            if !seen.insert((self.canonical_name(&type_), in_function)) {
+                continue;
+            }
+            let in_function = in_function || matches!(type_, DeclaredType::Function { .. });
+            pending.extend(
+                self.referenced_types(&type_)
+                    .into_iter()
+                    .map(|type_| (type_, in_function)),
+            );
+        }
+        false
+    }
+
     /// Defines the type of `root` and the types that it references that are
     /// not defined yet. The types that reference each other, which are the
     /// strongly connected components of the graph of the types, are in a rec
