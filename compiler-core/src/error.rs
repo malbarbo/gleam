@@ -5883,11 +5883,12 @@ which needs a value that is never null, such as a tuple."
             Some(*location),
         ),
         Error::OpenFunctionInOnce { location, .. } => (
-            "Function of an unknown type",
+            "Incomplete type of a value with functions",
             wrap(
-                "This value has a function with a type that is not known. The value \
-is computed only once, and the code of a function depends on its type. Annotate \
-it with a type without variables, such as `fn(Int) -> Int`.",
+                "The type of this value can have a function, and a part of the type is \
+not known. The value is computed only once, and the code of a function depends \
+on its type. Annotate the value with its whole type, without type variables, \
+such as `List(fn(Int) -> Int)`.",
             ),
             None,
             Some(*location),

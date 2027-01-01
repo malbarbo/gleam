@@ -341,8 +341,9 @@ pub enum Error {
         function: EcoString,
         location: SrcSpan,
     },
-    /// The value at `location` in `module`, which a session computes once, has a
-    /// function with type variables and is not only that function, see `Once`.
+    /// The type of the value at `location` in `module`, which a session computes
+    /// once, can have a function with type variables, and the value is not only a
+    /// function, see `Once`.
     OpenFunctionInOnce {
         module: EcoString,
         location: SrcSpan,
