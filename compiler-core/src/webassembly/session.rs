@@ -136,8 +136,7 @@ fn export_name(module: &EcoString, function: &EcoString) -> EcoString {
 /// session. When its type has variables, the program that computes it leaves them
 /// open, and the later ones read the same value at any type. Only the code of a
 /// function depends on the type: a value that has one with an open type is an
-/// error, unless it is an `OnceValue::Function`, which is made again by the first program
-/// that reads it at each type. The value has to be a reference that is never
+/// error, unless it is an `OnceValue::Function`, which is made again at each type. The value has to be a reference that is never
 /// null, such as a tuple.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Once {
@@ -149,8 +148,9 @@ pub struct Once {
 /// What the value of a `Once` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnceValue {
-    /// Only a function, written there or by its name, so making it at another
-    /// type runs no code of the program.
+    /// A tuple with only a function, written there or by its name, so making it at
+    /// another type runs no code of the program. A later program knows it by the
+    /// type.
     Function,
     /// Any other, whose expression is at `location`.
     Computed { location: SrcSpan },
@@ -363,6 +363,15 @@ impl<'a> Generator<'a> {
         };
         let type_ = open_type(self.program.function(&once.module, &once.function));
         let _ = self.function_named(&once.module, &once.function, &type_);
+        let (_, result) = type_.fn_types().expect("function type");
+        if let OnceValue::Computed { location } = once.value
+            && self.depends_on_its_variables(&result)
+        {
+            self.record_error(|_| Error::OpenFunctionInOnce {
+                module: once.module.clone(),
+                location,
+            });
+        }
     }
 
     /// The function of a session that computes or reads the value of `function`
@@ -385,21 +394,10 @@ impl<'a> Generator<'a> {
         }
         let (_, result) = type_.fn_types().expect("function type");
         let (_, open_result) = open_type(function).fn_types().expect("function type");
-        let is_any_type = !self.depends_on_its_variables(&open_result);
-        if !is_any_type
-            && let Some(Once {
-                value: OnceValue::Computed { location },
-                ..
-            }) = computes
-        {
-            self.record_error(|_| Error::OpenFunctionInOnce {
-                module: module.clone(),
-                location: *location,
-            });
-            return None;
-        }
-        // The value with the variables left open is the one of every type.
-        let reads_open = is_any_type || result.same_as(&open_result);
+        // The value with the variables left open is the one of every type, unless
+        // it is only a function.
+        let is_made_again = is_only_open_function(&open_result);
+        let reads_open = !is_made_again || result.same_as(&open_result);
         let export = if reads_open {
             open
         } else {
@@ -426,7 +424,9 @@ impl<'a> Generator<'a> {
         let id = self.allocate_placeholder_function(name, &[], &[val_type]);
         self.register_function(name, id);
         let global = self.session_global(export, global_type);
-        let code = if reads_open && computes.is_none() {
+        // The code of a function is generated even when an earlier program made it, as
+        // `depends_on_its_variables` needs the constructors that it uses.
+        let code = if computes.is_none() && !is_made_again {
             self.code_read_once(name, global, type_id)
         } else {
             self.code_compute_once(function, module, type_, name, global, type_id)
@@ -488,53 +488,48 @@ impl<'a> Generator<'a> {
         code.finish(self)
     }
 
-    /// Whether the value of `type_`, with its type variables left open, is not
-    /// the one of any other type. The representation of the data is the same,
-    /// see `unions::NullVariant`, as an open part has no value of its type. But
-    /// the code of a function depends on its type, and so can the wasm type of
-    /// what is in the rec group of a function, see `has_type_of_each_instance`.
+    /// Whether the value of `type_` that the program computes, with its type
+    /// variables left open, is not the one of any other type. The representation of
+    /// the data is the same, see `unions::NullVariant`, as an open part has no value
+    /// of its type. But the code of a function depends on its type, and so does the
+    /// wasm type of what is in the rec group of a function, see
+    /// `has_type_of_each_instance`.
+    ///
+    /// The program makes the value, so a constructor that it does not use has no part
+    /// in it, such as `On` of `type Event(a) { NoEvent On(fn(a) -> a) }` in
+    /// `#(NoEvent, 1)`. The parts that come from an earlier program are of values for
+    /// which this was asked there.
     fn depends_on_its_variables(&mut self, type_: &Arc<Type>) -> bool {
         let mut seen = HashSet::new();
-        let mut pending = vec![type_.clone()];
+        let mut pending = vec![self.represent(type_)];
         while let Some(type_) = pending.pop() {
             if !mentions_never(&type_) || !seen.insert(qualified_type_name(&type_)) {
                 continue;
             }
-            if type_.fn_types().is_some() || !self.has_type_of_each_instance(&type_) {
+            if type_.fn_types().is_some() {
                 return true;
             }
-            pending.extend(type_arguments(&type_));
-            pending.extend(self.field_types(&type_));
+            let parts = match self.custom_type(&type_) {
+                Some((
+                    CustomType::Struct { custom_type } | CustomType::Union { custom_type },
+                    arguments,
+                )) => self
+                    .constructed(&type_)
+                    .flat_map(|index| {
+                        let constructor = constructor_at(&custom_type, index);
+                        Monomorphizer::variant_constructor(&custom_type, constructor, &arguments)
+                    })
+                    .map(|type_| self.represent(&type_))
+                    .collect_vec(),
+                Some((CustomType::Enum { .. }, _)) => vec![],
+                _ => type_arguments(&type_),
+            };
+            if !parts.is_empty() && !self.has_type_of_each_instance(&type_) {
+                return true;
+            }
+            pending.extend(parts);
         }
         false
-    }
-
-    /// The types of the fields of the constructors of `type_`, with each argument
-    /// as `never_type` when it is open and as `Nil` otherwise. Only that
-    /// matters here, and a type that grows without bound has a finite number of
-    /// them.
-    fn field_types(&self, type_: &Arc<Type>) -> Vec<Arc<Type>> {
-        let Some((
-            CustomType::Struct { custom_type } | CustomType::Union { custom_type },
-            arguments,
-        )) = self.custom_type(type_)
-        else {
-            return vec![];
-        };
-        let arguments: Vec<_> = arguments
-            .iter()
-            .map(|argument| match mentions_never(argument) {
-                true => never_type(),
-                false => type_::nil(),
-            })
-            .collect();
-        custom_type
-            .constructors
-            .iter()
-            .flat_map(|constructor| {
-                Monomorphizer::variant_constructor(&custom_type, constructor, &arguments)
-            })
-            .collect()
     }
 
     /// Adds the tag of a failure, whose exception has a value of `type_`. A
@@ -563,6 +558,14 @@ impl<'a> Generator<'a> {
             let _ = self.wasm_module.exports.add(name, item);
         }
     }
+}
+
+/// Whether `type_`, of the value of a `Once`, is a tuple with only a function of an
+/// open type.
+fn is_only_open_function(type_: &Arc<Type>) -> bool {
+    type_.tuple_types().is_some_and(
+        |elements| matches!(elements.as_slice(), [element] if element.fn_types().is_some()),
+    ) && mentions_never(type_)
 }
 
 /// Whether `never_type` is in `type_`.

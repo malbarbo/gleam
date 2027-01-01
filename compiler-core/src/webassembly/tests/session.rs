@@ -518,8 +518,7 @@ pub fn values() {{ #({source}) }}"
         "fn(x) { x }",
         "[fn(x) { x }]",
         "make()",
-        "Empty",
-        "Stop",
+        "Box(fn(x) { x })",
         "#([], fn(own) { case own { Own(..) -> own } })",
         "Own(fn(_) { panic }, [])",
         "#([], Pairs(fn(_) { panic }))",
@@ -539,6 +538,8 @@ pub fn values() {{ #({source}) }}"
         "#([], fn(pair: #(Int, Int)) { pair.0 })",
         "End",
         "More(fn(_) { End }, [])",
+        "Empty",
+        "Stop",
     ] {
         assert!(compute(value, COMPUTED).is_ok(), "{value}");
     }
@@ -1125,7 +1126,13 @@ fn functions(values: &str) -> String {
 /// every program, and each evaluation of an `fn` is another function.
 #[test]
 fn functions_are_equal_between_programs() {
-    let values = functions("#(inc, dec, W, P, id, show, make(), #(id, 1), constant, [inc])");
+    let values = functions(
+        "let p: fn(Int) -> P(Int) = P
+  let at_int: fn(Int) -> Int = id
+  let at_string: fn(String) -> String = id
+  let show: fn(Int) -> String = show
+  #(inc, dec, W, p, at_int, show, make(), #(at_string, 1), constant, [inc])",
+    );
     let main = r#"
 import values.{type P, P, W, constant, dec, id, inc, make, show, show_again}
 
@@ -1301,4 +1308,157 @@ fn closures_that_a_program_exports() {
     let mut exports = generate(Some(&once)).exports;
     exports.sort();
     assert_eq!(exports, ["fn values.dec: fn(Int) -> Int", "values.again"]);
+}
+
+/// The types of the tests of the values whose type can have a function.
+const EVENTS: &str = "
+pub type Event(a) { NoEvent On(fn(a) -> a) }
+pub type Config(a) { Config(name: String, event: Event(a)) }
+pub type Tag(a) { Tag1 Tag2 }
+pub type Own(a) { Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }
+pub type R { R(run: fn(#(List(Int), R)) -> #(List(String), R)) }
+pub type Dicts { Dicts(run: fn(#(Dict(Int, Int), Dicts)) -> #(Dict(Int, String), Dicts)) }
+pub type One { One(run: fn(#(List(Int), One)) -> Int) }
+pub type P(a, b) { P(items: List(a), b: b) }
+pub type Bx(a, b) { Bx(p: P(a, b)) }
+pub type S { S(run: fn(P(Int, S)) -> P(String, S)) }
+
+@external(webassembly, \"builtins\", \"Dict\")
+pub type Dict(k, v)
+
+@external(webassembly, \"builtins\", \"dict_new\")
+pub fn dict_new() -> Dict(k, v)
+
+@external(webassembly, \"builtins\", \"dict_insert\")
+pub fn insert(dict: Dict(k, v), key: k, value: v) -> Dict(k, v)
+
+pub const config = Config(\"c\", NoEvent)
+pub fn id(x) { x }
+pub fn make(name) { Config(name, NoEvent) }
+pub fn on(f) { On(f) }
+pub fn empty() -> List(fn(a) -> a) { [] }
+";
+
+fn computes(source: &str) -> Result<Generated, Error> {
+    let once = Once {
+        value: COMPUTED,
+        ..values()
+    };
+    let session = Session {
+        place: Place::First,
+        shared: &[],
+        computes: Some(&once),
+    };
+    let module = format!("{EVENTS} pub fn values() {{ #({source}) }}");
+    program((VALUES, &module), READ, &session)
+}
+
+/// The value is the one of every type when it has no function with an open type,
+/// also when its type can have one.
+#[test]
+fn value_without_a_function_that_its_type_can_have() {
+    for (value, type_) in [
+        ("#(NoEvent, 1)", "#(Event(T), Int)"),
+        ("[NoEvent]", "List(Event(T))"),
+        ("Config(\"x\", NoEvent)", "Config(T)"),
+        ("{ echo 1 NoEvent }", "Event(T)"),
+        ("Config(..make(\"x\"), name: \"y\")", "Config(T)"),
+        ("config", "Config(T)"),
+        (
+            "#(make(\"x\").event, NoEvent |> id)",
+            "#(Event(T), Event(T))",
+        ),
+        (
+            "case 1 { 2 -> panic _ -> [make(\"x\")] }",
+            "List(Config(T))",
+        ),
+        ("insert(dict_new(), 1, NoEvent)", "Dict(Int, Event(T))"),
+        ("empty()", "List(fn(T) -> T)"),
+        ("#(Tag2, [])", "#(Tag(fn(T) -> T), List(T))"),
+        (
+            "#([], fn(x: #(Int, Int)) { x.0 })",
+            "#(List(T), fn(#(Int, Int)) -> Int)",
+        ),
+        ("#([], One(fn(_) { 1 }))", "#(List(T), One)"),
+        ("#([], 1, R(fn(_) { panic }))", "#(List(T), Int, R)"),
+    ] {
+        assert!(computes(value).is_ok(), "{value}");
+        let module = format!("{EVENTS} pub fn values() {{ #({value}) }}");
+        let reads = ["Int", "String", "R"].map(|argument| {
+            format!(
+                "import values.{{type Config, type Dict, type Event, type One, type R, type Tag}}
+type T = {argument}
+fn read() -> #({type_}) {{ values.values() }}
+pub fn main() {{ assert read() == read() }}"
+            )
+        });
+        let output = run(&module, READ, &reads.each_ref().map(String::as_str));
+        assert!(output.status.success(), "{value}: {}", output.stderr);
+        assert!(
+            !output.stderr.contains("exit"),
+            "{value}: {}",
+            output.stderr
+        );
+    }
+}
+
+/// The type of the part is in the rec group of its function at two types, so the one
+/// of the value is not the one of both.
+#[test]
+fn value_with_a_type_in_the_group_of_its_function() {
+    for value in [
+        "#([], R(fn(_) { panic }))",
+        "[#([], R(fn(_) { panic }))]",
+        "#(dict_new(), Dicts(fn(_) { panic }))",
+        "Bx(P([], S(fn(_) { panic })))",
+        "Own(fn(_) { panic }, [])",
+        "on(fn(x) { x })",
+        "#(On, 1)",
+        "#(id(_), 1)",
+        "{ let f = fn(x) { x } Config(\"x\", On(f)) }",
+    ] {
+        assert!(
+            matches!(computes(value), Err(Error::OpenFunctionInOnce { .. })),
+            "{value}"
+        );
+    }
+}
+
+/// A function that an earlier program made, and this one calls, can give a value
+/// with a function.
+#[test]
+fn value_from_a_function_of_an_earlier_program() {
+    let once = |function: &str, value| Once {
+        module: VALUES.into(),
+        function: function.into(),
+        value,
+    };
+    let module = format!(
+        "{EVENTS}
+pub fn on_values() {{ #(fn(f) {{ On(f) }}) }}
+pub fn refused() {{ #(on_values().0(fn(x) {{ x }})) }}
+pub fn accepted() {{ #(on_values().0(fn(x: Int) {{ x }})) }}"
+    );
+    let compute = |once: &Once, place| {
+        let main = format!(
+            "import values pub fn main() {{ values.{}() }}",
+            once.function
+        );
+        let session = Session {
+            place,
+            shared: &[],
+            computes: Some(once),
+        };
+        program((VALUES, &module), &main, &session)
+    };
+    let first = compute(&once("on_values", OnceValue::Function), Place::First);
+    let exported = HashSet::from_iter(first.expect("wasm codegen failed").exports);
+    let later = Place::Later {
+        exported: &exported,
+    };
+    assert!(matches!(
+        compute(&once("refused", COMPUTED), later),
+        Err(Error::OpenFunctionInOnce { .. })
+    ));
+    assert!(compute(&once("accepted", COMPUTED), later).is_ok());
 }

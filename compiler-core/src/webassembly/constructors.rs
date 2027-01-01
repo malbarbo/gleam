@@ -201,9 +201,16 @@ impl<'a> Generator<'a> {
         if self.session.is_some() {
             return true;
         }
+        self.constructed(type_).contains(&index)
+    }
+
+    /// The indexes of the constructors of `type_` whose values this program makes.
+    pub(super) fn constructed(&self, type_: &Arc<Type>) -> impl Iterator<Item = usize> {
         self.constructors
             .constructed
             .get(&qualified_type_name(&self.represent(type_)))
-            .is_some_and(|indexes| indexes.contains(&index))
+            .into_iter()
+            .flatten()
+            .copied()
     }
 }
