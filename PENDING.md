@@ -89,11 +89,6 @@ What is open, one line each, with where its detail lives.
   `i32` or `i64` it goes through a `Float`, in `integer_to_f64` and
   `integer_from_f64` of `webassembly/stdlib.rs`, so `16777217` comes back as
   `16777216`. With `int = "big"` it goes through an `f64`.
-- **An inspect hook that reaches `string.inspect`** would call itself
-  without end: the hook is chosen when the external resolves
-  (`externals.rs`), in every module but the runtime, the hook's own module
-  and its imports included. Read in the code, not run.
-
 - **A program of a session that reads an open value stays loaded**: after
   `let xs = []`, each `[1, ..xs]` in `sgleam repl` says that it leaves values
   (`code_compute_once` of `webassembly/session.rs`), and sgleam keeps its bytes. A

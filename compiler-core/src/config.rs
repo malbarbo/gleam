@@ -832,7 +832,8 @@ pub struct WebAssemblyConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo: Option<WasmFunction>,
     /// The function that `string.inspect` calls, with type
-    /// `fn(Dynamic) -> String`.
+    /// `fn(Dynamic) -> String`. It has to show a value with `inspect` of
+    /// `gleam/wasm/reflect`, as `string.inspect` would call it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inspect: Option<WasmFunction>,
     /// The function that `_start` calls with `main`, instead of calling
