@@ -5956,7 +5956,7 @@ the `[webassembly]` section of `gleam.toml` has an incorrect signature."
             "Local variable used with different types",
             wrap_format!(
                 "The variable \"{name}\" is used here with a different type than \
-in another use.
+the one it has.
 
 Gleam does not generalise `let`, but a value whose type has a type variable \
 of an annotation, like the local function `fn(x: a) -> a {{ x }}`, can be used \

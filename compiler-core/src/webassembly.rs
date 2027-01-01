@@ -302,7 +302,7 @@ pub enum Error {
         type_: EcoString,
     },
     /// A local variable used with different types, see
-    /// `Monomorphizer::conflicting_reference`. `location` is a reference in
+    /// `Monomorphizer::bind_local_variables`. `location` is a reference in
     /// `module`.
     GenericLocalVariable {
         module: EcoString,

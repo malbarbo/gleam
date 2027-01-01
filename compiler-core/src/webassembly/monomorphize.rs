@@ -5,6 +5,7 @@
 //! variables of its code by them.
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -22,6 +23,7 @@ use crate::{
         never_type,
     },
 };
+use ecow::EcoString;
 use src_span::SrcSpan;
 
 #[derive(Clone)]
@@ -29,16 +31,6 @@ pub(super) struct Monomorphizer {
     map: HashMap<u64, Arc<Type>>,
     /// With the code of a module of the runtime, see `ints`.
     ints: Option<RuntimeInts>,
-}
-
-/// Which variables `Monomorphizer::bind_pass` binds.
-#[derive(Clone, Copy)]
-enum Pass {
-    /// The ones whose uses have no free type variables.
-    ResolvedUses,
-    /// Also the ones whose uses have type variables that no other variable can
-    /// bind.
-    UnbindableUses,
 }
 
 impl Monomorphizer {
@@ -133,123 +125,135 @@ impl Monomorphizer {
         }
     }
 
-    /// Binds the type variables of each variable bound by a pattern in
-    /// `variables` and used with a single type, like a local function, or a
-    /// block that results in one. A variable not typed where it is bound can be
-    /// unified with them, and then it gets that type. The type of a use can
-    /// depend on the type variables of another variable, like a call in the
-    /// body of a local function, so the variables are bound until none is.
-    /// Then a use can still have type variables that no other variable can
-    /// bind, like the result of a call to a function that never returns, and
-    /// the variable is bound with them as `type_` resolves them.
-    pub(super) fn bind_pattern_variables(&mut self, variables: &Variables<'_>) {
-        let mut uses: HashMap<SrcSpan, Vec<&Arc<Type>>> = HashMap::new();
-        for reference in &variables.references {
-            uses.entry(reference.definition)
-                .or_default()
-                .push(&reference.type_);
-        }
-        let mut unbound: Vec<_> = variables
-            .pattern_variables
-            .iter()
-            .map(|variable| (variable.location, variable.type_.clone()))
-            .collect();
-        while self.bind_pass(&mut unbound, &uses, Pass::ResolvedUses)
-            || self.bind_pass(&mut unbound, &uses, Pass::UnbindableUses)
-        {}
-    }
-
-    /// Binds the variables of `unbound`, each with its location and its type, that
-    /// `pass` allows, by their `uses`, and removes them. Returns whether it
-    /// removed any.
-    fn bind_pass(
+    /// Binds the type variables that the local variables of a function leave
+    /// open, so each use of a variable has the type of the variable. Gleam does
+    /// not generalise `let`, but a variable whose type has a type variable of an
+    /// annotation, like a local function `fn(x: a) -> a { x }`, is instantiated
+    /// at each reference, and the code of its value is generated once. Returns
+    /// the first reference whose type is not the one of its variable.
+    pub(super) fn bind_local_variables<'v>(
         &mut self,
-        unbound: &mut Vec<(SrcSpan, Arc<Type>)>,
-        uses: &HashMap<SrcSpan, Vec<&Arc<Type>>>,
-        pass: Pass,
-    ) -> bool {
-        let count = unbound.len();
-        // The type variables of each variable not bound yet, for the pass that
-        // allows free ones in a use.
-        let pending: Option<Vec<_>> = match pass {
-            Pass::ResolvedUses => None,
-            Pass::UnbindableUses => Some(
-                unbound
-                    .iter()
-                    .map(|(location, type_)| {
-                        let mut ids = HashSet::new();
-                        self.free_variables(type_, &mut ids);
-                        (*location, ids)
-                    })
-                    .collect(),
-            ),
-        };
-        unbound.retain(|(location, type_)| {
-            if !self.has_free_variables(type_) {
-                return false;
-            }
-            let uses = uses.get(location).map_or(&[][..], Vec::as_slice);
-            let mut free = HashSet::new();
-            for use_ in uses {
-                self.free_variables(use_, &mut free);
-            }
-            let allowed = free.is_empty()
-                || pending.as_ref().is_some_and(|pending| {
-                    pending
-                        .iter()
-                        .filter(|(other, _)| other != location)
-                        .all(|(_, ids)| ids.is_disjoint(&free))
-                });
-            !(allowed && self.bind_to_uses(type_, uses))
-        });
-        unbound.len() < count
-    }
-
-    /// Binds the type variables of `type_` by the type of `uses`, if there is a
-    /// single one. Returns whether there is.
-    fn bind_to_uses(&mut self, type_: &Arc<Type>, uses: &[&Arc<Type>]) -> bool {
-        let Some(first) = uses.first().map(|first| self.type_(first)) else {
-            return false;
-        };
-        let single = uses.iter().all(|other| self.type_(other).same_as(&first));
-        if single {
-            self.bind(type_, &first);
-        }
-        single
-    }
-
-    /// A reference of `variables` to a variable that has a different type than
-    /// another reference to it. Gleam does not generalise `let`, but a
-    /// variable whose type has a type variable of an annotation, like a local
-    /// function `fn(x: a) -> a { x }`, is instantiated at each reference. The
-    /// code of a value is generated once, so it can be used with only one
-    /// type. A reference whose type depends on the type variables of a
-    /// variable not bound by `bind_pattern_variables`, like a call in the body
-    /// of a local function, is not considered.
-    pub(super) fn conflicting_reference<'v>(
-        &self,
         variables: &'v Variables<'_>,
     ) -> Option<&'v Reference> {
-        let mut unbound = HashSet::new();
-        for variable in &variables.pattern_variables {
-            self.free_variables(&variable.type_, &mut unbound);
-        }
-        let mut types: HashMap<SrcSpan, Arc<Type>> = HashMap::new();
-        variables
-            .references
+        let types: HashMap<(SrcSpan, EcoString), Arc<Type>> = variables
+            .bound
             .iter()
-            .filter(|reference| {
-                let mut free = HashSet::new();
-                self.free_variables(&reference.type_, &mut free);
-                free.is_disjoint(&unbound)
+            .map(|variable| {
+                let key = (variable.location, variable.name());
+                (key, self.with_ints_replaced(&variable.type_))
             })
-            .find(|reference| {
-                let type_ = self.type_(&reference.type_);
-                !types
-                    .entry(reference.definition)
-                    .or_insert_with(|| type_.clone())
-                    .same_as(&type_)
-            })
+            .collect();
+        let conflict = variables.references.iter().find(|reference| {
+            types
+                .get(&(reference.definition, reference.name.clone()))
+                .is_some_and(|type_| !self.unify(type_, &self.with_ints_replaced(&reference.type_)))
+        });
+        self.map = self
+            .map
+            .iter()
+            .map(|(id, type_)| (*id, self.closed_type(type_)))
+            .collect();
+        conflict
+    }
+
+    fn with_ints_replaced(&self, type_: &Arc<Type>) -> Arc<Type> {
+        match &self.ints {
+            Some(ints) => ints.type_(type_),
+            None => type_.clone(),
+        }
+    }
+
+    /// Binds the type variables of both types so they are the same type.
+    /// Returns whether it can.
+    fn unify(&mut self, one: &Arc<Type>, other: &Arc<Type>) -> bool {
+        let one = self.bound_type(one);
+        let other = self.bound_type(other);
+        match (one.as_ref(), other.as_ref()) {
+            (Type::Var { type_ }, _) => self.bind_variable(variable_id(type_), &other),
+            (_, Type::Var { type_ }) => self.bind_variable(variable_id(type_), &one),
+            (
+                Type::Named {
+                    module,
+                    name,
+                    arguments,
+                    ..
+                },
+                Type::Named {
+                    module: other_module,
+                    name: other_name,
+                    arguments: other_arguments,
+                    ..
+                },
+            ) => {
+                module == other_module
+                    && name == other_name
+                    && self.unify_all(arguments, other_arguments)
+            }
+            (Type::Tuple { elements }, Type::Tuple { elements: other }) => {
+                self.unify_all(elements, other)
+            }
+            (
+                Type::Fn { arguments, return_ },
+                Type::Fn {
+                    arguments: other_arguments,
+                    return_: other_return,
+                },
+            ) => self.unify_all(arguments, other_arguments) && self.unify(return_, other_return),
+            _ => false,
+        }
+    }
+
+    fn unify_all(&mut self, types: &[Arc<Type>], others: &[Arc<Type>]) -> bool {
+        types.len() == others.len()
+            && types
+                .iter()
+                .zip(others)
+                .all(|(one, other)| self.unify(one, other))
+    }
+
+    /// Binds the type variable `id`, which is free, to `type_`, unless it is
+    /// inside `type_`. Returns whether both are the same type.
+    fn bind_variable(&mut self, id: u64, type_: &Arc<Type>) -> bool {
+        if matches!(type_.as_ref(), Type::Var { type_ } if variable_id(type_) == id) {
+            return true;
+        }
+        if self.contains_variable(type_, id) {
+            return false;
+        }
+        let _ = self.map.insert(id, type_.clone());
+        true
+    }
+
+    fn contains_variable(&self, type_: &Arc<Type>, id: u64) -> bool {
+        any_variable(type_, &mut |other| {
+            other == id
+                || self
+                    .map
+                    .get(&other)
+                    .is_some_and(|type_| self.contains_variable(type_, id))
+        })
+    }
+
+    /// `type_` with each type variable replaced by the type that it is bound to,
+    /// at any depth.
+    fn closed_type(&self, type_: &Arc<Type>) -> Arc<Type> {
+        let type_ = self.bound_type(type_);
+        if type_.is_variable() {
+            never_type()
+        } else {
+            map_inner_types(&type_, |type_| self.closed_type(type_))
+        }
+    }
+
+    /// `type_`, or the type that it is bound to when it is a type variable.
+    fn bound_type(&self, type_: &Arc<Type>) -> Arc<Type> {
+        let type_ = collapse_links(type_.clone());
+        if let Type::Var { type_: variable } = type_.as_ref()
+            && let Some(bound) = self.map.get(&variable_id(variable))
+        {
+            return self.bound_type(bound);
+        }
+        type_
     }
 
     /// Adds to `ids` the type variables of `type_` not bound by this
@@ -261,11 +265,6 @@ impl Monomorphizer {
             }
             false
         });
-    }
-
-    /// Whether `type_` has type variables not bound by this monomorphizer.
-    pub(super) fn has_free_variables(&self, type_: &Arc<Type>) -> bool {
-        any_variable(type_, &mut |id| !self.map.contains_key(&id))
     }
 
     pub(super) fn function_local(
@@ -652,6 +651,14 @@ impl Monomorphizer {
                 panic!("invalid guards should not reach code generation")
             }
         }
+    }
+}
+
+/// The id of a type variable that is not a link, see `collapse_links`.
+fn variable_id(variable: &RefCell<TypeVar>) -> u64 {
+    match &*variable.borrow() {
+        TypeVar::Unbound { id } | TypeVar::Generic { id } => *id,
+        TypeVar::Link { .. } => panic!("the link of a type variable was not followed"),
     }
 }
 

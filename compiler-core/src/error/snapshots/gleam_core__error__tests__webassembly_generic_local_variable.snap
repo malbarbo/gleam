@@ -8,8 +8,8 @@ error: Local variable used with different types
 1 │ pub fn main() {}
   │     ^^^^
 
-The variable "identity" is used here with a different type than in another
-use.
+The variable "identity" is used here with a different type than the one it
+has.
 
 Gleam does not generalise `let`, but a value whose type has a type variable
 of an annotation, like the local function `fn(x: a) -> a { x }`, can be

@@ -95,7 +95,7 @@ pub fn main() {
 
 /// Gleam does not generalise `let`, but a value whose type has a type
 /// variable of an annotation is instantiated at each use, see
-/// `Monomorphizer::conflicting_reference`.
+/// `Monomorphizer::bind_local_variables`.
 #[test]
 fn local_function_used_with_two_types() {
     assert_used_with_different_types(
@@ -168,6 +168,170 @@ pub fn main() {
 "#,
         "f",
     );
+}
+
+#[test]
+fn alias_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let k as v = fn(x: a) -> a { x }
+  assert k(1) == 1
+  assert v("a") == "a"
+}
+"#,
+        "v",
+    );
+}
+
+#[test]
+fn alias_of_a_tuple_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let #(k, _) as v = #(fn(x: a) -> a { x }, 1)
+  assert k(1) == 1
+  assert v.0("a") == "a"
+}
+"#,
+        "v",
+    );
+}
+
+#[test]
+fn alias_in_a_case_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  case [fn(x: a) -> a { x }] {
+    [k, ..] as v -> {
+      assert k(1) == 1
+      assert map(v, fn(f) { f("a") }) == ["a"]
+    }
+    _ -> Nil
+  }
+}
+"#,
+        "v",
+    );
+}
+
+#[test]
+fn aliases_captured_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let k as v = fn(x: a) -> a { x }
+  let g = fn() { k(1) }
+  let h = fn() { v("a") }
+  assert g() == 1
+  assert h() == "a"
+}
+"#,
+        "v",
+    );
+}
+
+#[test]
+fn items_of_a_list_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let assert [u, v] = [fn(x: a) -> a { x }, fn(x: a) -> a { x }]
+  assert u(1) == 1
+  assert v("a") == "a"
+}
+"#,
+        "v",
+    );
+}
+
+#[test]
+fn alias_of_a_list_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let l as m = []
+  let f = fn(x: a) { [x, ..l] }
+  assert f("a") == ["a"]
+  assert [1, ..m] == [1]
+}
+"#,
+        "m",
+    );
+}
+
+#[test]
+fn alias_with_a_type_variable_in_the_result_used_with_two_types() {
+    assert_used_with_different_types(
+        r#"
+pub fn main() {
+  let k as v = fn() -> Result(a, String) { Error("x") }
+  assert k() == Ok(1)
+  assert v() == Ok("a")
+}
+"#,
+        "v",
+    );
+}
+
+/// The analyser accepts the call with an `Int`, though `g` takes a `String`, by
+/// https://github.com/gleam-lang/gleam/issues/6580.
+#[test]
+fn function_argument_used_with_another_type() {
+    assert_used_with_different_types(
+        r#"
+fn call(g) {
+  let h = fn(x: a) { g(x) }
+  h(1)
+}
+
+pub fn main() {
+  let assert _ = call(fn(x: String) { x <> "!" })
+}
+"#,
+        "h",
+    );
+}
+
+#[test]
+fn aliases_used_with_an_open_type_and_another_type() {
+    run(r#"
+pub fn main() {
+  let k as v = fn(x: a) -> a { x }
+  let _ = k
+  assert v("a") == "a"
+
+  let k as v = fn(x: a) -> a { x }
+  assert k(1) == 1
+  let r = case 1 {
+    _ if v == v -> 1
+    _ -> 2
+  }
+  assert r == 1
+
+  let k as v = fn(x: List(a)) -> List(a) { x }
+  assert k([1]) == [1]
+  let _ = v([])
+
+  let k as v = fn(x: a) -> List(a) { [x] }
+  assert k(1) == [1]
+  let _ = v
+  Nil
+}
+"#);
+}
+
+#[test]
+fn local_function_used_with_an_open_list_and_another_list() {
+    run(r#"
+pub fn main() {
+  let k = fn(x: List(a)) -> List(a) { x }
+  assert k([1]) == [1]
+  let _ = k([])
+  Nil
+}
+"#);
 }
 
 #[test]

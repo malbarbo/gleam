@@ -343,7 +343,13 @@ impl<'a> Generator<'a> {
         }
         .with_ints(self.module_ints(module));
         let variables = Variables::of(&function.arguments, &function.body);
-        self.bind_pattern_variables(&mut mono, &variables, module);
+        if let Some(reference) = mono.bind_local_variables(&variables) {
+            self.record_error(|_| Error::GenericLocalVariable {
+                module: module.clone(),
+                location: reference.location,
+                name: reference.name.clone(),
+            });
+        }
         let context = FunctionContext {
             module: module.clone(),
             name: function_name(function).clone(),
@@ -362,26 +368,6 @@ impl<'a> Generator<'a> {
             };
             s.code_function(name, function_name(&function).clone(), &code, None, &[])
         })
-    }
-
-    /// Binds the type variables of the variables of a function used with a
-    /// single type (see `Monomorphizer::bind_pattern_variables`), and records
-    /// an error for a variable used with different types. `module` is the
-    /// module of the function.
-    pub(super) fn bind_pattern_variables(
-        &mut self,
-        mono: &mut Monomorphizer,
-        variables: &Variables<'_>,
-        module: &EcoString,
-    ) {
-        mono.bind_pattern_variables(variables);
-        if let Some(reference) = mono.conflicting_reference(variables) {
-            self.record_error(|_| Error::GenericLocalVariable {
-                module: module.clone(),
-                location: reference.location,
-                name: reference.name.clone(),
-            });
-        }
     }
 
     /// The function `name` of the module `module` used with type `type_`.

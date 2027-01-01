@@ -30,7 +30,7 @@ pub(super) struct LocalFunction {
 
 impl LocalFunction {
     /// The type of the function, which is used with a single type, see
-    /// `Monomorphizer::bind_pattern_variables`.
+    /// `Monomorphizer::bind_local_variables`.
     pub(super) fn type_(&self) -> Arc<Type> {
         self.enclosing.type_(&self.type_)
     }

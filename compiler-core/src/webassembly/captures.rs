@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     ast::{
-        ArgNames, AssignName, BoundVariable, FunctionLiteralKind, Pattern,
+        ArgNames, AssignName, BoundVariable, BoundVariableName, FunctionLiteralKind, Pattern,
         StringPrefixLeftSideAssignment, TypeAst, TypedArg, TypedAssignment, TypedClause, TypedExpr,
         TypedPattern, TypedStatement,
         visit::{
@@ -88,8 +88,9 @@ pub(super) struct Variables<'a> {
     pub references: Vec<Reference>,
     /// The functions bound by `let`, in source order.
     pub let_functions: Vec<LetFunction<'a>>,
-    /// The variables bound by the patterns of `let` and of `case`.
-    pub pattern_variables: Vec<BoundVariable>,
+    /// The arguments, and the variables bound by the patterns of `let` and of
+    /// `case`, with their types.
+    pub bound: Vec<BoundVariable>,
     /// How many functions bound by `let` contain the visit.
     depth: usize,
 }
@@ -154,7 +155,14 @@ impl<'a> Variables<'a> {
                 name,
                 name_location: location,
                 ..
-            } => self.bind(name, *location),
+            } => {
+                self.bind(name, *location);
+                self.bound.push(BoundVariable {
+                    name: BoundVariableName::Regular { name: name.clone() },
+                    location: *location,
+                    type_: argument.type_.clone(),
+                });
+            }
             ArgNames::Discard { .. } | ArgNames::LabelledDiscard { .. } => {}
         }
     }
@@ -226,8 +234,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
     }
 
     fn visit_typed_assignment(&mut self, assignment: &'ast TypedAssignment) {
-        self.pattern_variables
-            .extend(assignment.pattern.bound_variables());
+        self.bound.extend(assignment.pattern.bound_variables());
         let is_function = if let Pattern::Variable {
             location: definition,
             name,
@@ -253,7 +260,7 @@ impl<'ast> Visit<'ast> for Variables<'ast> {
     }
 
     fn visit_typed_clause(&mut self, clause: &'ast TypedClause) {
-        self.pattern_variables.extend(clause.bound_variables());
+        self.bound.extend(clause.bound_variables());
         visit_typed_clause(self, clause);
     }
 
