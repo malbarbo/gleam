@@ -746,10 +746,10 @@ pub fn main() { and(1, 2) }
     );
 }
 
-/// The compiler checks the declarations of the main module only, so the use of the
-/// one of another module fails.
+/// The compiler checks the declarations of the main module only, so a wrong one of
+/// another module fails where it is used.
 #[test]
-fn external_function_of_another_module_outside_the_stdlib() {
+fn wrong_external_function_of_another_module_outside_the_stdlib() {
     for declaration in [
         r#"@external(webassembly, "builtins", "nope") pub fn f() -> Int"#,
         r#"@external(webassembly, "builtins", "int_to_string") pub fn f() -> Int"#,

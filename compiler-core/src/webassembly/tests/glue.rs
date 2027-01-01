@@ -205,7 +205,7 @@ pub fn main() {
 }
 "#,
         vec![(
-            "gleam_stdlib",
+            "other_package",
             "other",
             r#"
 @external(webassembly, "builtins", "float_floor")
