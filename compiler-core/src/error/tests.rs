@@ -529,7 +529,10 @@ fn webassembly_errors() -> Vec<(&'static str, crate::webassembly::Error)> {
         ),
         (
             "external_outside_stdlib",
-            Error::ExternalOutsideStdlib { location },
+            Error::ExternalOutsideStdlib {
+                module: module.clone(),
+                location,
+            },
         ),
         (
             "reserved_module_name",

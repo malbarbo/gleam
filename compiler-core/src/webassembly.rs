@@ -240,6 +240,7 @@ pub enum Error {
     /// An external function or type outside the standard library, which
     /// alone reaches the builtins.
     ExternalOutsideStdlib {
+        module: EcoString,
         location: SrcSpan,
     },
     /// A module of the program has the name of a module of the runtime.
@@ -393,6 +394,7 @@ impl Error {
                 ..
             }
             | Error::GenericLocalVariable { module, .. }
+            | Error::ExternalOutsideStdlib { module, .. }
             | Error::ReservedExportName { module, .. }
             | Error::CatchWithoutException { module, .. }
             | Error::WrongOnceFunction { module, .. }
@@ -409,7 +411,6 @@ impl Error {
             | Error::WrongBuiltinFunctionSignature { .. }
             | Error::WrongWasiFunctionSignature { .. }
             | Error::UnknownExternalModule { .. }
-            | Error::ExternalOutsideStdlib { .. }
             | Error::WrongExternalTypeArity { .. }
             | Error::UnsupportedFeature { .. }
             | Error::TypeTooLarge {

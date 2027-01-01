@@ -5703,7 +5703,7 @@ runtime of the WebAssembly target."
             None,
             Some(*location),
         ),
-        Error::ExternalOutsideStdlib { location } => (
+        Error::ExternalOutsideStdlib { location, .. } => (
             "Unsupported external",
             wrap(
                 "On the WebAssembly target, only the standard library can use the \

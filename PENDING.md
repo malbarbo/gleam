@@ -13,10 +13,6 @@ What is open, one line each, with where its detail lives.
   `plans/review-findings.md`: F090, the inspect of a `Dict` in a value of the
   host, and F160, with `ci.yaml`. Its five fronts are done, in the plans 003 to
   007 of `plans/done/`.
-- **A panic with a builtin that does not exist, in a session**: in `sgleam
-  repl`, `@external(webassembly, "builtins", "nope") fn g() -> Int` and then
-  `g()` panics with "a validated external function" (`function_external` of
-  `webassembly/externals.rs`), instead of an error.
 - **Who may declare each builtin**: the table of `webassembly/externals.rs`
   does not say if a function is for the standard library or only for the
   runtime, so the library could use `hash` or `string_to_memory`.

@@ -224,6 +224,7 @@ impl<'a> Generator<'a> {
                 }
                 if !reaches_builtins(&self.program.module.type_info.package) {
                     return Err(Error::ExternalOutsideStdlib {
+                        module: self.program.module.name.clone(),
                         location: function.location,
                     });
                 }
@@ -453,7 +454,15 @@ impl<'a> Generator<'a> {
             .as_ref()
             .expect("an external function");
         match ExternalModule::of(external_module, self.program.module_package(module)) {
-            ExternalModule::Builtins => {}
+            ExternalModule::Builtins if reaches_builtins(self.program.module_package(module)) => {}
+            // `validate_externals` refuses the ones of the main module only.
+            ExternalModule::Builtins => {
+                self.record_error(|_| Error::ExternalOutsideStdlib {
+                    module: module.clone(),
+                    location: function.location,
+                });
+                return self.allocate_placeholder_function(fname, &[], &[]);
+            }
             ExternalModule::JavaScript => {
                 return self.function_host(external_module, fname, module, required_type);
             }

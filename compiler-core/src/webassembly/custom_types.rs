@@ -185,13 +185,7 @@ impl<'a> Generator<'a> {
                     &custom_type.external_webassembly
                 {
                     assert!(custom_type.constructors.is_empty());
-                    match self.external_type(
-                        custom_type,
-                        &module.type_info.package,
-                        external_module,
-                        name,
-                        *span,
-                    ) {
+                    match self.external_type(custom_type, module, external_module, name, *span) {
                         Ok(type_) => type_,
                         Err(error) if is_main => return Err(error),
                         Err(_) => continue,
@@ -220,12 +214,12 @@ impl<'a> Generator<'a> {
         Ok(())
     }
 
-    /// The representation of the external type `custom_type` of `package`,
+    /// The representation of the external type `custom_type` of `declared_in`,
     /// declared as `@external(webassembly, module, name)`.
     fn external_type(
         &self,
         custom_type: &TypedCustomType,
-        package: &EcoString,
+        declared_in: &TypedModule,
         module: &EcoString,
         name: &EcoString,
         location: SrcSpan,
@@ -236,8 +230,12 @@ impl<'a> Generator<'a> {
                 module: module.clone(),
             });
         }
+        let package = &declared_in.type_info.package;
         if !reaches_builtins(package) {
-            return Err(Error::ExternalOutsideStdlib { location });
+            return Err(Error::ExternalOutsideStdlib {
+                module: declared_in.name.clone(),
+                location,
+            });
         }
         if let Some(type_) = wasm_external_type(package, name) {
             return Ok(type_);

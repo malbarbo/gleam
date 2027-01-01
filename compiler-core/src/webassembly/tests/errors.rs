@@ -746,6 +746,45 @@ pub fn main() { and(1, 2) }
     );
 }
 
+/// The compiler checks the declarations of the main module only, so the use of the
+/// one of another module fails.
+#[test]
+fn external_function_of_another_module_outside_the_stdlib() {
+    for declaration in [
+        r#"@external(webassembly, "builtins", "nope") pub fn f() -> Int"#,
+        r#"@external(webassembly, "builtins", "int_to_string") pub fn f() -> Int"#,
+        r#"@external(webassembly, "builtins", "io_print") pub fn f() -> Int"#,
+    ] {
+        let error = super::compile_wasm_error_with(
+            "import wibble\n\npub fn main() { wibble.f() }",
+            vec![("thepackage", "wibble", declaration)],
+        );
+        assert!(
+            matches!(
+                error,
+                crate::webassembly::Error::ExternalOutsideStdlib { ref module, .. }
+                    if module == "wibble"
+            ),
+            "{declaration}: {error:?}"
+        );
+    }
+}
+
+/// A declaration that the program does not use is not an error.
+#[test]
+fn unused_external_function_of_another_module_outside_the_stdlib() {
+    let output = super::run_wasm(
+        "import wibble\n\npub fn main() { assert wibble.one() == 1 }",
+        vec![(
+            "thepackage",
+            "wibble",
+            r#"@external(webassembly, "builtins", "nope") pub fn f() -> Int
+pub fn one() { 1 }"#,
+        )],
+    );
+    assert!(output.status.success(), "{}", output.stderr);
+}
+
 #[test]
 fn external_type_outside_the_stdlib() {
     let error = super::compile_wasm_error_in(
