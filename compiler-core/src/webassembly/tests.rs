@@ -509,12 +509,28 @@ pub fn wasm_exports(wasm_bytes: &[u8]) -> Vec<(String, wasmparser::ExternalKind,
 
 /// The function imports of the wasm binary, as `(module, name)`.
 pub fn wasm_function_imports(wasm_bytes: &[u8]) -> Vec<(String, String)> {
+    wasm_imports(wasm_bytes, |type_| {
+        matches!(type_, wasmparser::TypeRef::Func(_))
+    })
+}
+
+/// The global imports of the wasm binary, as `(module, name)`.
+pub fn wasm_global_imports(wasm_bytes: &[u8]) -> Vec<(String, String)> {
+    wasm_imports(wasm_bytes, |type_| {
+        matches!(type_, wasmparser::TypeRef::Global(_))
+    })
+}
+
+fn wasm_imports(
+    wasm_bytes: &[u8],
+    keep: impl Fn(&wasmparser::TypeRef) -> bool,
+) -> Vec<(String, String)> {
     let mut imports = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm_bytes) {
         if let wasmparser::Payload::ImportSection(reader) = payload.expect("valid wasm") {
             for import in reader.into_imports() {
                 let import = import.expect("valid wasm");
-                if matches!(import.ty, wasmparser::TypeRef::Func(_)) {
+                if keep(&import.ty) {
                     imports.push((import.module.to_string(), import.name.to_string()));
                 }
             }

@@ -8,6 +8,7 @@ use super::global::GLOBAL;
 use super::{
     DYNAMIC, MAIN_MODULE, TEST_PACKAGE, WASM_TRY, WasmOutput, all_line_numbers, codegen_session,
     compile, failure_modules, run_also_with_big, unique_name, wasm_exports, wasm_function_imports,
+    wasm_global_imports,
 };
 use crate::config::{WasmFailure, WasmFunction, WasmStackOverflow, WebAssemblyConfig};
 use crate::webassembly::{Error, Generated, Once, OnceValue, Place, Session};
@@ -450,17 +451,9 @@ pub fn main() {
 }
 "#;
     let programs = programs_of_values(&config(), "pub fn values() { #([]) }", READ, &[main]);
-    let imports = wasmparser::Parser::new(0)
-        .parse_all(programs.last().expect("a program"))
-        .filter_map(|payload| {
-            if let wasmparser::Payload::ImportSection(reader) = payload.expect("a payload") {
-                Some(reader)
-            } else {
-                None
-            }
-        })
-        .flat_map(|reader| reader.into_imports())
-        .filter(|import| import.as_ref().expect("an import").name == "values.values")
+    let imports = wasm_global_imports(programs.last().expect("a program"))
+        .iter()
+        .filter(|(_, name)| name == "values.values")
         .count();
     assert_eq!(imports, 1);
     let output = run_programs(programs);
