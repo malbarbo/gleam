@@ -491,16 +491,16 @@ impl<'a> Generator<'a> {
     /// Whether the value of `type_`, with its type variables left open, is not
     /// the one of any other type. The representation of the data is the same,
     /// see `unions::NullVariant`, as an open part has no value of its type. But
-    /// the code of a function depends on its type, and so does the wasm type of
-    /// `is_in_group_of_function`.
-    fn depends_on_its_variables(&self, type_: &Arc<Type>) -> bool {
+    /// the code of a function depends on its type, and so can the wasm type of
+    /// what is in the rec group of a function, see `has_type_of_each_instance`.
+    fn depends_on_its_variables(&mut self, type_: &Arc<Type>) -> bool {
         let mut seen = HashSet::new();
         let mut pending = vec![type_.clone()];
         while let Some(type_) = pending.pop() {
             if !mentions_never(&type_) || !seen.insert(qualified_type_name(&type_)) {
                 continue;
             }
-            if type_.fn_types().is_some() || self.is_in_group_of_function(&type_) {
+            if type_.fn_types().is_some() || !self.has_type_of_each_instance(&type_) {
                 return true;
             }
             pending.extend(type_arguments(&type_));

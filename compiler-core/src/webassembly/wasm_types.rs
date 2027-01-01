@@ -459,34 +459,29 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Whether the definition of the custom type `type_` references a closure that
-    /// takes or gives the same custom type, whatever its arguments. It can then be
-    /// in the rec group of the closure, see `define_types`, where two structs with
-    /// the same fields are different types.
-    pub(super) fn is_in_group_of_function(&self, type_: &Arc<Type>) -> bool {
-        let Some(custom_type) = type_.named_type_name() else {
-            return false;
-        };
+    /// Whether `type_`, where `never_type` is in the place of an open type, has the
+    /// wasm type of each of its instances. The only ones that can have another are
+    /// those that the definition of `type_` references, through a closure: they are in
+    /// the rec group of the closure, see `define_types`, where two structs with the same
+    /// fields are different types.
+    pub(super) fn has_type_of_each_instance(&mut self, type_: &Arc<Type>) -> bool {
         let mut seen = HashSet::new();
-        let mut pending = vec![(type_.clone(), false)];
-        while let Some((type_, in_function)) = pending.pop() {
-            if in_function && type_.named_type_name().as_ref() == Some(&custom_type) {
-                return true;
-            }
-            let Some(type_) = self.declared_type(&type_) else {
+        let mut pending = vec![type_.clone()];
+        while let Some(referenced) = pending.pop() {
+            let Some(declared) = self.declared_type(&referenced) else {
                 continue;
             };
-            if !seen.insert((self.canonical_name(&type_), in_function)) {
+            if !seen.insert(self.canonical_name(&declared)) {
                 continue;
             }
-            let in_function = in_function || matches!(type_, DeclaredType::Function { .. });
-            pending.extend(
-                self.referenced_types(&type_)
-                    .into_iter()
-                    .map(|type_| (type_, in_function)),
-            );
+            if is_instance(type_, &self.represent(&referenced), &mut HashMap::new())
+                && self.val_type(&referenced) != self.val_type(type_)
+            {
+                return false;
+            }
+            pending.extend(self.referenced_types(&declared));
         }
-        false
+        true
     }
 
     /// Defines the type of `root` and the types that it references that are

@@ -501,6 +501,7 @@ fn function_with_an_open_type_in_a_value() {
 pub type Box(a) {{ Box(run: fn(a) -> a) Empty }}
 pub type Own(a) {{ Own(next: fn(Own(Int)) -> Own(String), items: List(a)) }}
 pub type Stream(a) {{ End More(next: fn(Stream(Int)) -> Stream(Int), items: List(a)) }}
+pub type Pairs {{ Pairs(run: fn(#(List(Int), Pairs)) -> #(List(String), Pairs)) }}
 pub type Grows(a) {{ Grows(List(Grows(#(a, a))), fn(a) -> a) Stop }}
 fn make() {{ fn(x) {{ x }} }}
 pub fn values() {{ #({source}) }}"
@@ -521,6 +522,7 @@ pub fn values() {{ #({source}) }}"
         "Stop",
         "#([], fn(own) { case own { Own(..) -> own } })",
         "Own(fn(_) { panic }, [])",
+        "#([], Pairs(fn(_) { panic }))",
     ] {
         let error = compute(value, COMPUTED).expect_err(value);
         assert!(
@@ -534,6 +536,7 @@ pub fn values() {{ #({source}) }}"
     for value in [
         "fn(x: Int) { x }",
         "#([], fn(items: List(Int)) { items })",
+        "#([], fn(pair: #(Int, Int)) { pair.0 })",
         "End",
         "More(fn(_) { End }, [])",
     ] {

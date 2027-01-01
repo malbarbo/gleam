@@ -135,7 +135,8 @@ pub(super) fn type_pretty_name(names: &Names, type_: &Arc<Type>) -> EcoString {
 }
 
 /// Whether `specific` is `general` with its type variables replaced by some
-/// types, given the replacements already made in `bound`.
+/// types, given the replacements already made in `bound`. Each `never_type` of
+/// `general` is a variable of its own.
 pub(super) fn is_instance(
     general: &Arc<Type>,
     specific: &Arc<Type>,
@@ -145,6 +146,9 @@ pub(super) fn is_instance(
         && let TypeVar::Link { type_ } = &*type_.borrow()
     {
         return is_instance(general, type_, bound);
+    }
+    if is_never_type(general) {
+        return true;
     }
     match general.as_ref() {
         Type::Var { type_ } => match &*type_.borrow() {
