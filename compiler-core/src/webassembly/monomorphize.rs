@@ -4,11 +4,7 @@
 //! The types of a function where it is used: `Monomorphizer` replaces the type
 //! variables of its code by them.
 
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 use crate::{
     ast::{
@@ -20,7 +16,7 @@ use crate::{
     webassembly::{
         LocalFunction, RuntimeInts, any_variable,
         captures::{Reference, Variables},
-        never_type,
+        is_generic_type, never_type,
     },
 };
 use ecow::EcoString;
@@ -54,12 +50,12 @@ impl Monomorphizer {
 
     /// A monomorphizer that binds each type variable of `type_` to `to`.
     pub(super) fn with_variables_bound(type_: &Arc<Type>, to: &Arc<Type>) -> Monomorphizer {
-        let mut ids = HashSet::new();
-        Monomorphizer::new().free_variables(type_, &mut ids);
-        Monomorphizer {
-            map: ids.into_iter().map(|id| (id, to.clone())).collect(),
-            ints: None,
-        }
+        let mut mono = Monomorphizer::new();
+        let _ = any_variable(type_, &mut |id| {
+            let _ = mono.map.insert(id, to.clone());
+            false
+        });
+        mono
     }
 
     pub(super) fn variant_constructor(
@@ -138,6 +134,7 @@ impl Monomorphizer {
         let types: HashMap<(SrcSpan, EcoString), Arc<Type>> = variables
             .bound
             .iter()
+            .filter(|variable| is_generic_type(&variable.type_))
             .map(|variable| {
                 let key = (variable.location, variable.name());
                 (key, self.with_ints_replaced(&variable.type_))
@@ -254,17 +251,6 @@ impl Monomorphizer {
             return self.bound_type(bound);
         }
         type_
-    }
-
-    /// Adds to `ids` the type variables of `type_` not bound by this
-    /// monomorphizer.
-    fn free_variables(&self, type_: &Arc<Type>, ids: &mut HashSet<u64>) {
-        let _ = any_variable(type_, &mut |id| {
-            if !self.map.contains_key(&id) {
-                let _ = ids.insert(id);
-            }
-            false
-        });
     }
 
     pub(super) fn function_local(
