@@ -1488,13 +1488,17 @@ pub fn main() {
             groups.extend(reader.into_iter().map(|group| group.expect("rec group")));
         }
     }
-    // The supertype of the unions with a nullable variant has no fields.
+    // The supertype of `Result(Int, Nil)` has no fields, or only the tag.
+    let fields = usize::from(super::has_session_layout());
     let is_union_supertype = |type_: &wasmparser::SubType| {
         !type_.is_final
             && type_.supertype_idx.is_none()
             && matches!(
                 &type_.composite_type.inner,
-                wasmparser::CompositeInnerType::Struct(struct_) if struct_.fields.is_empty()
+                wasmparser::CompositeInnerType::Struct(struct_) if struct_.fields.len() == fields
+                    && struct_.fields.iter().all(|field| {
+                        field.element_type == wasmparser::StorageType::Val(wasmparser::ValType::I32)
+                    })
             )
     };
     let union_supertype_groups = groups

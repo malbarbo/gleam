@@ -60,9 +60,15 @@ pub fn main() {{
     // Only the tag, as the shared field `u` is of a unit type.
     assert_eq!(field("Shared"), 1);
     assert_eq!(field("List(Nil).Cons"), 1);
-    // `Error(Nil)` is null, and `Ok` has no tag.
-    assert!(!fields.contains_key("Result(Int, Nil).Error"));
-    assert_eq!(field("Result(Int, Nil).Ok"), 1);
+    if super::has_session_layout() {
+        // `Error(Nil)` has only the tag.
+        assert_eq!(field("Result(Int, Nil).Error"), 1);
+        assert_eq!(field("Result(Int, Nil).Ok"), 2);
+    } else {
+        // `Error(Nil)` is null, and `Ok` has no tag.
+        assert!(!fields.contains_key("Result(Int, Nil).Error"));
+        assert_eq!(field("Result(Int, Nil).Ok"), 1);
+    }
 }
 
 #[test]

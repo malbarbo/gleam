@@ -283,6 +283,7 @@ installed, and the build needs the target `wasm32-unknown-unknown`.
 ```sh
 cargo test -p gleam-core --lib webassembly  # the backend, after each change
 GLEAM_WASM_TWO_INTS=1 cargo test -p gleam-core --lib webassembly  # with two `Int`s
+GLEAM_WASM_SESSION_LAYOUT=1 cargo test -p gleam-core --lib webassembly  # as in a session
 cargo test -p gleam-core                    # the rest of the compiler
 make -C test/language webassembly           # the language, on node
 make -C test/language webassembly INT=big   # with an `Int` of any size
@@ -291,7 +292,9 @@ make -C test/language webassembly-stdlib INT=big  # the standard library
 ```
 
 The second one gives the runtime an `Int` of another width than the one of the
-program, see `webassembly/ints.rs`, so taking one for the other fails. Run both.
+program, see `webassembly/ints.rs`, so taking one for the other fails. The third
+gives each program the representation of the unions of a session, see
+`NullVariant` of `webassembly/unions.rs`. Run the three.
 
 These show the warnings of the code of the upstream too. Look only for the
 ones of the backend, which has none:

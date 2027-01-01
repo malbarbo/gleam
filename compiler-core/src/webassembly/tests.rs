@@ -372,6 +372,12 @@ pub fn has_two_ints() -> bool {
     std::env::var_os("GLEAM_WASM_TWO_INTS").is_some()
 }
 
+/// Whether every program has the layout of the one of a session, see
+/// `unions::NullVariant`, with the variable `GLEAM_WASM_SESSION_LAYOUT`.
+pub fn has_session_layout() -> bool {
+    std::env::var_os("GLEAM_WASM_SESSION_LAYOUT").is_some()
+}
+
 fn codegen(
     module: &TypedModule,
     dep_modules: &HashMap<EcoString, TypedModule>,

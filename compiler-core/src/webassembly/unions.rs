@@ -33,6 +33,18 @@ pub(super) enum UnionTag {
     NullOrOther { null: usize, other: usize },
 }
 
+/// Which variant of a union is represented by null, when it is the only one of
+/// its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NullVariant {
+    /// The one without stored fields, such as `Error(Nil)` of `Result(Int, Nil)`.
+    NoStoredFields,
+    /// The one declared without fields, such as `None`. It does not depend on
+    /// the type arguments, so in a session a value whose type is not known yet
+    /// has the representation of the type that it gets later.
+    NoFields,
+}
+
 /// The functions that an operation, such as the equality, has for each variant
 /// of a union, except for the one represented by null.
 pub(super) enum UnionFunctions {
@@ -129,7 +141,11 @@ impl UnionFieldLayout {
 
     /// The layout of `custom_type`, where `units` tells, for each argument of
     /// each constructor, whether it has a unit type.
-    fn compute(custom_type: &TypedCustomType, units: &[Vec<bool>]) -> UnionFieldLayout {
+    fn compute(
+        custom_type: &TypedCustomType,
+        units: &[Vec<bool>],
+        null_variant: NullVariant,
+    ) -> UnionFieldLayout {
         let constructors = &custom_type.constructors;
         // Find shared fields: same position, same label, same type across ALL variants
         let min_fields = constructors
@@ -163,7 +179,10 @@ impl UnionFieldLayout {
 
         let null = units
             .iter()
-            .positions(|units| units.iter().all(|unit| *unit))
+            .positions(|units| match null_variant {
+                NullVariant::NoStoredFields => units.iter().all(|unit| *unit),
+                NullVariant::NoFields => units.is_empty(),
+            })
             .exactly_one()
             .ok();
         let tag = match null {
@@ -232,6 +251,18 @@ impl UnionFieldLayout {
 }
 
 impl<'a> Generator<'a> {
+    fn null_variant(&self) -> NullVariant {
+        #[cfg(test)]
+        if tests::has_session_layout() {
+            return NullVariant::NoFields;
+        }
+        if self.session.is_some() {
+            NullVariant::NoFields
+        } else {
+            NullVariant::NoStoredFields
+        }
+    }
+
     pub(super) fn union_layout(&self, type_: &Arc<Type>) -> UnionFieldLayout {
         let (_, _, args) = type_
             .named_type_information()
@@ -248,7 +279,7 @@ impl<'a> Generator<'a> {
                             .collect()
                     })
                     .collect_vec();
-                UnionFieldLayout::compute(custom_type, &units)
+                UnionFieldLayout::compute(custom_type, &units, self.null_variant())
             }
             CustomType::External(_)
             | CustomType::Runtime { .. }
